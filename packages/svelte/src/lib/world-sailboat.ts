@@ -82,7 +82,8 @@ function drape(
     const point = mix(mix(low, high, v), mix(lowOut, highOut, v), u);
     const chord = Math.hypot(lowOut[0] - low[0], lowOut[2] - low[2]);
     // Roundest a little ahead of the middle, and flat where it is tied.
-    const belly = side * chord * Math.sin(Math.PI * u ** 0.8) * (0.35 + Math.sin(Math.PI * v) * 0.65);
+    const belly =
+      side * chord * Math.sin(Math.PI * u ** 0.8) * (0.35 + Math.sin(Math.PI * v) * 0.65);
     const flap =
       flutter * u * (1 - v * 0.5) * chord * 0.13 * Math.sin(time * 15 - u * 6 + v * 3.5) +
       flutter * u * chord * 0.05 * Math.sin(time * 23 + v * 8);

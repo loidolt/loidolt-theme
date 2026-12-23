@@ -15,7 +15,8 @@ import {
   type Harbour,
   type Helm,
   type Pilot,
-  type PlaneReading,
+  type BoatReading,
+  PlaneReading,
   type Rock,
 } from './world-pilot.js';
 import { createFloat, type Hull } from './world-float.js';
@@ -26,13 +27,7 @@ import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
-import {
-  buildBuoy,
-  buildDock,
-  buildPlane,
-  buildSock,
-  buildStreamer,
-} from './world-vehicles.js';
+import { buildBuoy, buildDock, buildPlane, buildSock, buildStreamer } from './world-vehicles.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
 
@@ -69,6 +64,8 @@ export interface WorldStage {
   steer(helm: Helm): void;
   /** What the instruments of the plane show, while someone flies it. */
   reading(): PlaneReading | null;
+  /** What there is to know at the helm of the boat. */
+  log(): BoatReading | null;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -1199,7 +1196,7 @@ export async function createWorldStage(
       const docked = pilot.step(
         seconds,
         { ...helm, turn: helm.turn || pull.turn, push: helm.push || pull.push },
-        calm ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
+        calm && vehicle === 'plane' ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
       );
       const next = docked ? null : pilot.near();
       if (next !== close) options.onnear((close = next));
@@ -1217,7 +1214,7 @@ export async function createWorldStage(
     }
     const { craft: sailing } = pilots.boat;
     const { craft: flying } = pilots.plane;
-    pilots.boat.ride?.(seconds, calm);
+    pilots.boat.ride?.(seconds, calm, wind.airAt(sailing.x, sailing.z));
     boat.position.set(sailing.x, (sailing.heave ?? 0) - BOAT.sunk, sailing.z);
     boat.rotation.set(sailing.roll ?? 0, -sailing.heading, sailing.pitch ?? 0, 'YXZ');
     disturb(sea, BOAT, sailing, { slam: sailing.slam ?? 0 }, seconds);
@@ -1957,6 +1954,7 @@ export async function createWorldStage(
       dirty = true;
     },
     reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
+    log: () => (vehicle === 'boat' ? (pilots.boat.log?.() ?? null) : null),
     sailTo,
     setWeather(next) {
       const first = !forecast;

@@ -116,6 +116,23 @@ export interface PlaneReading {
   mishap: boolean;
 }
 
+/** What someone who sails the boat wants to know. */
+export interface BoatReading {
+  /** Ahead, in world units a second. */
+  speed: number;
+  /** The helm asked for the engine. Near a dock it runs without being asked. */
+  motor: boolean;
+  /** How far the sails are up, 0 to 1. */
+  hoist: number;
+  /**
+   * The wind as felt on board: where it comes from, in radians from the bow and positive to
+   * starboard, and its metres a second. None while the sails are down.
+   */
+  wind: { angle: number; speed: number } | null;
+  /** It lies head to wind and has stopped: it has to turn away to sail on. */
+  caught: boolean;
+}
+
 export interface Destination {
   x: number;
   z: number;
@@ -130,9 +147,9 @@ export interface Pilot {
   step(seconds: number, helm: Helm, wind?: { x: number; z: number }): string | null;
   /**
    * Bobs on the water, and lets it be turned round at a dock. Goes on when nobody is at the helm.
-   * `still` leaves out all rocking.
+   * `still` leaves out all rocking. With the wind, it trims its sails when nobody does.
    */
-  ride?(seconds: number, still?: boolean): void;
+  ride?(seconds: number, still?: boolean, wind?: { x: number; z: number }): void;
   goTo(destination: Destination | null): void;
   /** Ties up at an island, facing the open water: at once, or gently when it is there already. */
   moor(harbour: string, gently?: boolean): void;
@@ -141,6 +158,8 @@ export interface Pilot {
   near(): string | null;
   /** What the instruments show, in the plane. */
   reading?(): PlaneReading;
+  /** What there is to know at the helm of the boat. */
+  log?(): BoatReading;
 }
 
 export const clamp = (value: number, low: number, high: number) =>
