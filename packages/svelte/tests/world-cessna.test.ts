@@ -97,13 +97,13 @@ describe('the Cessna 195', () => {
     expect(lowest()).toBeLessThan(up - 0.15);
   });
 
-  it('stays light enough for a phone', () => {
+  it('is as plain as the rest of the world, and light enough for a phone', () => {
     const meshes = meshesOf(build().plane);
     expect(meshes.length).toBeLessThan(28);
     const triangles = meshes.reduce(
       (sum, { geometry }) => sum + (geometry.index ?? geometry.attributes.position).count / 3,
       0
     );
-    expect(triangles).toBeLessThan(5200);
+    expect(triangles).toBeLessThan(1800);
   });
 });
