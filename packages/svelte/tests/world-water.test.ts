@@ -53,7 +53,8 @@ describe('the waves', () => {
     expect(highest(1)).toBeLessThan(highest(5));
     expect(highest(5)).toBeLessThan(highest(14));
     expect(highest(60)).toBeLessThan(1);
-    expect(strengthOf(4.4)).toBeCloseTo(1);
+    expect(highest(0)).toBeLessThan(highest(5) * 0.15);
+    expect(strengthOf(5.5)).toBeCloseTo(1);
   });
 
   it('do not jump when the wind turns, even far from the middle of the world', () => {
@@ -104,8 +105,63 @@ describe('the waves', () => {
       least = Math.min(least, heights());
     }
     expect(least).toBeGreaterThan(usual * 0.4);
-    expect(Math.atan2(waves.trains[1], waves.trains[0])).toBeCloseTo(Math.PI / 2 - 0.42);
+    expect(Math.atan2(waves.trains[1], waves.trains[0])).toBeCloseTo(Math.PI / 2 - 0.14);
     expect(heights()).toBeCloseTo(usual);
+  });
+
+  it('run with the wind, all of them together', () => {
+    for (const angle of [0, 1, 2.5, -2]) {
+      const waves = createWaves(open());
+      waves.update(0, { x: Math.cos(angle), z: Math.sin(angle), speed: 6 });
+      let [x, z] = [0, 0];
+      for (let at = 0; at < 24; at += 4) {
+        const [waveX, waveZ, height] = waves.trains.subarray(at, at + 3);
+        x += waveX * Math.hypot(waveX, waveZ) * height ** 2;
+        z += waveZ * Math.hypot(waveX, waveZ) * height ** 2;
+        // None of them against it, or nearly across.
+        expect(
+          (waveX * Math.cos(angle) + waveZ * Math.sin(angle)) / Math.hypot(waveX, waveZ)
+        ).toBeGreaterThan(0.85);
+      }
+      expect(Math.cos(Math.atan2(z, x) - angle)).toBeGreaterThan(0.995);
+    }
+  });
+
+  it('move the way the wind blows', () => {
+    const waves = createWaves(open());
+    const breeze = { x: 0.6, z: -0.8, speed: 6 };
+    waves.update(0, breeze);
+    const before = (x: number, z: number) => waves.heightAt(x, z);
+    const line = Array.from({ length: 200 }, (_, at) =>
+      before(at * 0.3 * 0.6 + 200, at * 0.3 * -0.8)
+    );
+    waves.update(0.2, breeze);
+    const unlike = (shift: number) =>
+      line.reduce(
+        (sum, height, at) =>
+          sum +
+          (waves.heightAt((at * 0.3 + shift) * 0.6 + 200, (at * 0.3 + shift) * -0.8) - height) ** 2,
+        0
+      );
+    expect(unlike(0.4)).toBeLessThan(unlike(0) * 0.5);
+    expect(unlike(0.4)).toBeLessThan(unlike(-0.4) * 0.2);
+  });
+
+  it('build up on their way over a lake', () => {
+    const lake = { x: 0, z: 0, radius: 100 };
+    const waves = createWaves(
+      shoreMap((x, z) => Math.hypot(x, z) > 100, NEAR, 240, 240),
+      lake
+    );
+    const highestAt = (from: number) => {
+      let most = 0;
+      for (let x = 0; x < 20; x += 0.5) {
+        for (let z = -20; z < 20; z += 1) most = Math.max(most, waves.heightAt(from + x, z));
+      }
+      return most;
+    };
+    waves.update(0, { x: 1, z: 0, speed: 6 });
+    expect(highestAt(-85)).toBeLessThan(highestAt(-10) * 0.85);
   });
 
   it('stand still when no time passes', () => {
