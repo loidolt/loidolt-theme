@@ -4,7 +4,7 @@ import { createRipples, type Ripples } from './world-ripples.js';
 import { drawRuffle } from './world-ruffle.js';
 import type { Shores } from './world-shore.js';
 import type { Sky } from './world-sky.js';
-import { between, createWaves, WAVES, type Breeze } from './world-waves.js';
+import { between, createWaves, SLOPES, WAVES, type Breeze } from './world-waves.js';
 import { WIND } from './world-wind.js';
 
 /** What each level draws: corners of the sea, the living water around a boat, and the extras. */
@@ -16,13 +16,41 @@ const LEVELS: Record<
     cells: number;
     cell: number;
     shadows: number;
+    trains: number;
     mirror: number;
     sharp: number;
   }
 > = {
-  low: { around: 80, growth: 1.095, cells: 80, cell: 0.46, shadows: 0, mirror: 0, sharp: 1 },
-  medium: { around: 112, growth: 1.07, cells: 112, cell: 0.38, shadows: 1, mirror: 1, sharp: 2 },
-  high: { around: 160, growth: 1.05, cells: 144, cell: 0.32, shadows: 1, mirror: 2, sharp: 4 },
+  low: {
+    around: 80,
+    growth: 1.095,
+    cells: 80,
+    cell: 0.46,
+    shadows: 0,
+    trains: 4,
+    mirror: 0,
+    sharp: 1,
+  },
+  medium: {
+    around: 112,
+    growth: 1.07,
+    cells: 112,
+    cell: 0.38,
+    shadows: 1,
+    trains: 6,
+    mirror: 1,
+    sharp: 2,
+  },
+  high: {
+    around: 160,
+    growth: 1.05,
+    cells: 144,
+    cell: 0.32,
+    shadows: 1,
+    trains: 6,
+    mirror: 2,
+    sharp: 4,
+  },
 };
 /** Units of the world that the drawing of small water covers, once for each time it is used. */
 const TILES = [13.7, 4.9] as const;
@@ -43,12 +71,16 @@ export interface SeaOptions {
 /** A sheet that is finest in front of its middle, where the camera looks. */
 function sheet(THREE: any, around: number, growth: number) {
   const points: number[] = [0, 0, 0];
+  /** How far it is from each point to the next. */
+  const gaps: number[] = [0.7];
   const faces: number[] = [];
   let radius = 0.7;
   for (let ring = 0; radius < 1000; ring += 1) {
     for (let step = 0; step < around; step += 1) {
       const share = ((step + (ring % 2) / 2) / around) * 2 - 1;
       const angle = Math.PI * (0.35 * share + 0.65 * share ** 3);
+      const wide = ((0.7 + 3.9 * share ** 2) * Math.PI * radius) / around;
+      gaps.push(Math.max(0.5, radius * (growth - 1), wide));
       points.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
       const here = 1 + ring * around + step;
       const next = 1 + ring * around + ((step + 1) % around);
@@ -59,6 +91,7 @@ function sheet(THREE: any, around: number, growth: number) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('gap', new THREE.Float32BufferAttribute(gaps, 1));
   geometry.setIndex(faces);
   return geometry;
 }
@@ -130,8 +163,8 @@ export function createSea(THREE: any, options: SeaOptions) {
       varying vec3 world;
       // Where this water is when it rests: what is drawn on it moves with it.
       varying vec2 rest;
-      // Slope along x and z, how much it is squeezed together, and the gust there.
-      varying vec4 lean;
+      varying float gust;
+      attribute float gap;
       ${shared}
       ${WIND}
       #include <common>
@@ -139,13 +172,10 @@ export function createSea(THREE: any, options: SeaOptions) {
       void main() {
         rest = (modelMatrix * vec4(position, 1.0)).xz;
         vec4 shore = shoreAt(rest);
-        vec3 moved;
-        vec2 slope;
-        float pinch;
-        swell(rest, openAt(shore), moved, slope, pinch);
+        vec3 moved = swell(rest, openAt(shore), gap);
         moved.y += surfAt(rest, shore).x + pondWater(rest + moved.xz).x;
         world = vec3(rest.x, 0.0, rest.y) + moved;
-        lean = vec4(slope, pinch, gustAt(world.xz) * min(1.0, windFlow.w / 8.0));
+        gust = gustAt(world.xz) * min(1.0, windFlow.w / 8.0);
         vec4 worldPosition = vec4(world, 1.0);
         vec3 transformedNormal = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
         #include <shadowmap_vertex>
@@ -162,8 +192,9 @@ export function createSea(THREE: any, options: SeaOptions) {
       uniform sampler2D ruffle;
       varying vec3 world;
       varying vec2 rest;
-      varying vec4 lean;
+      varying float gust;
       ${shared}
+      ${SLOPES}
       ${NOISE}
       uniform vec4 windFlow;
       ${AIR}
@@ -196,6 +227,7 @@ export function createSea(THREE: any, options: SeaOptions) {
       void main() {
         vec2 p = world.xz;
         vec4 shore = shoreAt(p);
+        vec3 lean = swellLean(rest, openAt(shore));
         vec2 slope = lean.xy;
         float pinch = lean.z;
         // Out at sea there is no surf to work out.
@@ -207,6 +239,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         float away = length(back);
         back /= away;
         float fine = 1.0 - smoothstep(50.0, 170.0, away);
+        // From afar the sea lies in rough and quiet patches, or its waves would look like ploughed land.
+        slope *= mix(1.0, 0.35 + 0.65 * smoothstep(0.25, 0.75, noise(p * 0.034)), smoothstep(35.0, 120.0, away));
 
         // Small water, drawn twice at two sizes that drift with the wind.
         vec4 broad, small;
@@ -222,7 +256,6 @@ export function createSea(THREE: any, options: SeaOptions) {
         // Foam is looked up a little aside, so that the squares it is worked out in never show. The
         // slope is not: the lace would be stamped into the waves.
         if (living.w > 0.004) living.w = pondWater(p + vec2(broad.a + small.a - 1.0, small.b - 0.5) * 0.55).w;
-        float gust = lean.w;
         // Behind land the water lies smooth; under a gust it turns rough and dark.
         float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);
         tiny *= ruffled;
@@ -347,7 +380,12 @@ export function createSea(THREE: any, options: SeaOptions) {
     const level = LEVELS[next];
     water.geometry.dispose();
     water.geometry = sheet(THREE, level.around, level.growth);
-    material.defines = { ...sky.defines, SHADOWS: level.shadows, MIRROR: level.mirror };
+    material.defines = {
+      ...sky.defines,
+      SHADOWS: level.shadows,
+      TRAINS: level.trains,
+      MIRROR: level.mirror,
+    };
     ruffle.anisotropy = level.sharp;
     ruffle.needsUpdate = true;
     material.needsUpdate = true;
