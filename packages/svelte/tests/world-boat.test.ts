@@ -141,6 +141,15 @@ describe('the boat among things', () => {
   });
 });
 
+it('brushes past a buoy instead of stopping at it', () => {
+  const buoy = { x: 12, z: 150.2, radius: 1.05, soft: true };
+  const boat = createBoatPilot([home, ann], sea, [buoy]);
+  boat.place({ x: 0, z: 150, heading: 0, speed: 8 });
+  run(boat, 3, { turn: 0, push: 1 });
+  expect(boat.craft.x).toBeGreaterThan(20);
+  expect(boat.craft.z).toBeLessThan(150);
+});
+
 describe('docking', () => {
   it('ties up when it is brought in slowly by hand, and lies with its bow to the sea', () => {
     const boat = createBoatPilot([home, ann], sea);

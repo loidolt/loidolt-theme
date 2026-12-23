@@ -1182,7 +1182,21 @@ export async function createWorldStage(
   // ---------- At the helm ----------
   const spot = new THREE.Vector3();
   const pilots: Record<WorldVehicle, Pilot> = {
-    boat: createPilot('boat', harbours, waters, rocks, sea.swellAt),
+    boat: createPilot(
+      'boat',
+      harbours,
+      waters,
+      [
+        ...rocks,
+        ...markers.map(({ made }) => ({
+          x: made.position.x,
+          z: made.position.z,
+          radius: 1.05,
+          soft: true,
+        })),
+      ],
+      sea.swellAt
+    ),
     plane: createPilot('plane', harbours, waters),
   };
   const first = islands[0]?.id;
@@ -1873,6 +1887,8 @@ export async function createWorldStage(
     visit(island, place = null) {
       if (island !== visiting) closeness = 1;
       const same = island === visiting && place === selected;
+      // Ready to leave, even if it was still being turned round.
+      if (!island && visiting && vehicle) pilots[vehicle].moor(visiting);
       visiting = island;
       selected = place;
       if (island && vehicle) {

@@ -24,6 +24,8 @@ export interface Rock {
   x: number;
   z: number;
   radius: number;
+  /** It gives way, like a buoy: the boat brushes past it and need not steer round it. */
+  soft?: boolean;
 }
 
 export interface Craft {

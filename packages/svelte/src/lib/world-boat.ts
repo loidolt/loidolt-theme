@@ -70,6 +70,7 @@ export function createBoatPilot(
     pitch: 0,
     roll: 0,
   };
+  const solid = rocks.filter(({ soft }) => !soft);
   let destination: Destination | null = null;
   /** On the last straight stretch to a dock. */
   let final = false;
@@ -114,7 +115,7 @@ export function createBoatPilot(
     // Round what is in the way, the nearest first.
     let [nearest, least]: [Rock | null, number] = [null, Infinity];
     const whole = Math.hypot(x - craft.x, z - craft.z);
-    for (const each of [...harbours, ...rocks]) {
+    for (const each of [...harbours, ...solid]) {
       const clear = each.radius + 1;
       const away = Math.hypot(craft.x - each.x, craft.z - each.z);
       if (away - clear > whole) continue;
@@ -226,6 +227,11 @@ export function createBoatPilot(
       const away = Math.hypot(offX, offZ) || 1;
       if (away >= rock.radius) continue;
       const [nx, nz] = [offX / away, offZ / away];
+      if (rock.soft) {
+        craft.x += nx * (rock.radius - away) * 0.4;
+        craft.z += nz * (rock.radius - away) * 0.4;
+        continue;
+      }
       // Where along the hull it hit, so that the bow is turned aside.
       const bow = Math.sign(craft.speed) * 0.9;
       const [x, z] = [Math.cos(craft.heading) * bow, Math.sin(craft.heading) * bow];
