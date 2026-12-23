@@ -184,11 +184,48 @@ describe('the helm of IslandWorld', () => {
     const helm = await takeHelm();
     await fireEvent.keyDown(helm, { key: 'ArrowUp', code: 'ArrowUp' });
     await fireEvent.keyDown(helm, { key: 'a', code: 'KeyA' });
-    expect(stage.steer).toHaveBeenLastCalledWith({ turn: -1, push: 1 });
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: -1, push: 1, motor: false });
     await fireEvent.keyUp(helm, { key: 'a', code: 'KeyA' });
-    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 1 });
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 1, motor: false });
     await fireEvent.blur(helm);
-    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0 });
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: false });
+  });
+
+  it('goes by sail or by motor, and remembers which', async () => {
+    const helm = await takeHelm();
+    await fireEvent.keyDown(helm, { key: 'm', code: 'KeyM' });
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: true });
+    expect(screen.getByRole('switch', { name: 'Motor' })).toBeChecked();
+    // Sending it somewhere doesn't change the choice.
+    await fireEvent.click(screen.getByRole('link', { name: /Ann/ }));
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: true });
+    cleanup();
+    await takeHelm();
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: true });
+    await fireEvent.click(screen.getByRole('switch', { name: 'Motor' }));
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: false });
+  });
+
+  it('has a lever that stays for the motor, and springs back under sail', async () => {
+    const helm = await takeHelm();
+    const lever = screen.getByRole<HTMLInputElement>('slider', { name: 'Sails, filled or loose' });
+    await fireEvent.input(lever, { target: { value: '1' } });
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 1, motor: false });
+    await fireEvent.pointerUp(lever);
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 0, motor: false });
+    await fireEvent.keyDown(helm, { key: 'm', code: 'KeyM' });
+    await fireEvent.input(lever, { target: { value: '1' } });
+    await fireEvent.pointerUp(lever);
+    expect(stage.steer).toHaveBeenLastCalledWith({ turn: 0, push: 1, motor: true });
+  });
+
+  it('shows the wind, and says when the boat lies head to it', async () => {
+    const wind = { angle: -Math.PI / 2, speed: 5 };
+    stage.log.mockReturnValue({ speed: 0, motor: false, hoist: 1, wind, caught: true });
+    await takeHelm();
+    expect(await screen.findByText('Head to wind: turn away.')).toBeVisible();
+    expect(screen.getByText('from the left')).toBeInTheDocument();
+    stage.log.mockReturnValue(null);
   });
 
   it('offers the dock that is close, as a button and on Enter', async () => {
