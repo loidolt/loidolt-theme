@@ -849,6 +849,7 @@
   position: relative;
   width: 8rem;
   height: 8rem;
+  flex: none;
   border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
   border-radius: var(--loidolt-border-radius-pill);
   background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
@@ -864,7 +865,28 @@
   background: var(--ldt-on-water);
   translate: calc(var(--x) * 2.4rem) calc(var(--y) * 2.4rem);
 }
+.ldt-world__pedals {
+  width: 6.5rem;
+  height: 3rem;
+
+  > span {
+    inset: calc(50% - 1rem);
+    translate: calc(var(--x) * 2rem) 0;
+  }
+  > b {
+    position: absolute;
+    inset: auto 0 100%;
+    color: var(--ldt-on-water);
+    font-family: var(--loidolt-font-utility);
+    font-size: var(--loidolt-font-size-sm);
+    font-weight: inherit;
+    text-align: center;
+    text-shadow: 0 0 4px var(--ldt-water); /* @literal keeps it readable over foam */
+    user-select: none;
+  }
+}
 .ldt-world__lever {
+  position: relative;
   padding: var(--loidolt-space-2) var(--loidolt-space-3);
   border-radius: var(--loidolt-border-radius-pill);
   background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
@@ -877,6 +899,23 @@
   direction: rtl;
   accent-color: var(--ldt-on-water);
   touch-action: none;
+}
+/* On the lever, beside where it has to be. */
+.ldt-world__mark {
+  position: absolute;
+  inset-block-end: calc(
+    var(--loidolt-space-2) + 0.5rem + (100% - 2 * var(--loidolt-space-2) - 1rem) * var(--at)
+  );
+  inset-inline-start: 100%;
+  padding: 0 var(--loidolt-space-2);
+  border-inline-start: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  color: var(--ldt-on-water);
+  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+  font-family: var(--loidolt-font-utility);
+  font-size: var(--loidolt-font-size-sm);
+  line-height: 1.2;
+  translate: 0 50%;
+  pointer-events: none;
 }
 @media (any-pointer: coarse) {
   .ldt-world__grips {
@@ -901,6 +940,9 @@
   .ldt-world__plain a {
     min-height: 2.75rem;
     align-content: center;
+  }
+  .ldt-world .ldt-world__helm {
+    grid-template-rows: 2.75rem auto 1fr auto auto;
   }
   .ldt-world .ldt-icon-button {
     width: 2.75rem;
@@ -1001,7 +1043,10 @@
     justify-self: end;
     justify-content: end;
   }
-  .ldt-world__stick {
+}
+/* The smallest phones, and larger ones with everything zoomed in. */
+@container ldt-world (max-height: 26rem) or ((max-width: 30rem) and (max-height: 32rem)) {
+  .ldt-world__stick:not(.ldt-world__pedals) {
     width: 6.5rem;
     height: 6.5rem;
   }
@@ -1012,15 +1057,31 @@
   @media (pointer: coarse) {
     .ldt-world__hint:not(:focus-visible) {
       position: absolute;
-      opacity: 0;
-      pointer-events: none;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
 }
-/* The smallest phones, and larger ones with everything zoomed in. */
+@container ldt-world (max-width: 30rem) and (max-height: 38rem) {
+  .ldt-world__panel dl {
+    flex-wrap: nowrap;
+  }
+  .ldt-world__pedals {
+    width: 4.5rem;
+  }
+  .ldt-world__panel dd {
+    min-width: 0;
+  }
+}
 @container ldt-world ((max-width: 44rem) and (max-height: 38rem)) or (max-height: 19rem) {
   .ldt-world__view {
     grid-template-columns: auto auto;
+  }
+  .ldt-world__helm + .ldt-world__view {
+    grid-template-columns: auto;
   }
 }
 /* Enlarged so far that a screen holds a few lines: the page scrolls, from the sea to the text. */

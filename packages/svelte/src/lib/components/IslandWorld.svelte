@@ -333,13 +333,16 @@
       });
       const of = (name: string) => boxes.find(({ each }) => each.dataset.covers === name)?.box;
       const card = of('card');
-      const grips = of('grips');
+      // On a phone on its side, there is more room between the thumbs than above them.
+      const grips = height > 416 ? of('grips') : undefined;
       const wide = !card || card[2] - card[0] < width * 0.6;
       drawn.setMargins({
         left: card && wide ? card[2] : 0,
         top: of('top')?.[3] ?? 0,
         bottom: card && !wide ? height - card[1] : grips ? height - grips[1] : 0,
-        taken: boxes.map(({ box }) => box as [number, number, number, number]),
+        taken: boxes
+          .filter(({ each }) => each.dataset.covers !== 'grips')
+          .map(({ box }) => box as [number, number, number, number]),
       });
     };
     const sizes = new ResizeObserver(read);

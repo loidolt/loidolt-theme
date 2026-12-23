@@ -228,24 +228,44 @@ describe('the helm of IslandWorld', () => {
     expect(stage.drive).toHaveBeenLastCalledWith(null);
   });
 
+  it('flies with power, rudder and yoke', async () => {
+    const helm = await takeHelm('Fly the Cessna');
+    await fireEvent.keyDown(helm, { key: 'w', code: 'KeyW' });
+    await fireEvent.keyDown(helm, { key: 'a', code: 'KeyA' });
+    await fireEvent.keyDown(helm, { key: 'ArrowRight', code: 'ArrowRight' });
+    const flown = { turn: 1, push: 0, power: 1, rudder: -1, throttle: undefined };
+    expect(stage.steer).toHaveBeenLastCalledWith(flown);
+    await fireEvent.keyUp(helm, { key: 'w', code: 'KeyW' });
+    await fireEvent.keyUp(helm, { key: 'a', code: 'KeyA' });
+    expect(stage.steer).toHaveBeenLastCalledWith({ ...flown, power: 0, rudder: undefined });
+  });
+
+  it('has a power lever that is only sent while someone holds it', async () => {
+    await takeHelm('Fly the Cessna');
+    const lever = screen.getByRole('slider', { name: 'Power' });
+    await fireEvent.pointerDown(lever);
+    await fireEvent.input(lever, { target: { value: '0.6' } });
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.6 }));
+    await fireEvent.pointerUp(lever);
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }));
+    // With the keyboard there is nothing to let go of.
+    await fireEvent.input(lever, { target: { value: '0.7' } });
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.7 }));
+    await waitFor(() =>
+      expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }))
+    );
+  });
+
   it('gives a plane its real controls, and remembers that', async () => {
     const helm = await takeHelm('Fly the Cessna');
-    expect(screen.queryByRole('slider', { name: 'Throttle' })).toBeNull();
     await fireEvent.click(screen.getByRole('switch', { name: 'Real controls' }));
-    await fireEvent.input(screen.getByRole('slider', { name: 'Throttle' }), {
-      target: { value: '0.5' },
-    });
     await fireEvent.keyDown(helm, { key: 'ArrowDown', code: 'ArrowDown' });
-    await fireEvent.keyDown(helm, { key: 'd', code: 'KeyD' });
-    await fireEvent.keyDown(helm, { key: 'f', code: 'KeyF' });
-    expect(stage.steer).toHaveBeenLastCalledWith({
-      real: true,
-      turn: 0,
-      push: -1,
-      throttle: 0.5,
-      rudder: 1,
-      flaps: 0.5,
-    });
+    for (const shiftKey of [false, false, true]) {
+      await fireEvent.keyDown(helm, { key: 'f', code: 'KeyF', shiftKey });
+    }
+    expect(stage.steer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ real: true, push: -1, flaps: 0.5 })
+    );
     cleanup();
     await takeHelm('Fly the Cessna');
     expect(screen.getByRole('switch', { name: 'Real controls' })).toBeChecked();

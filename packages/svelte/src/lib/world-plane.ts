@@ -501,7 +501,8 @@ export function createPlanePilot(
       if (seconds <= 0) return null;
       mishap = Math.max(0, mishap - seconds);
       craft.slam = Math.max(0, (craft.slam ?? 0) - 2 * seconds);
-      if (helm.turn || helm.push || helm.power || helm.rudder) {
+      const { turn, push, power, throttle, rudder } = helm;
+      if (turn || push || power || rudder || throttle !== undefined) {
         destination = null;
         final = false;
       }

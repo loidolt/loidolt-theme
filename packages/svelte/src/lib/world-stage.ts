@@ -1811,6 +1811,15 @@ export async function createWorldStage(
     // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
     const placed = [...margins.taken];
+    if (vehicle) {
+      // Nothing is in the way of what someone steers.
+      const { x, y, z } = pilots[vehicle].craft;
+      spot.set(x, y + 0.6, z);
+      const size = height / (2 * HALF * spot.distanceTo(camera.position));
+      spot.project(camera);
+      const [left, top] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
+      placed.push([left - size * 1.5, top - size, left + size * 1.5, top + size]);
+    }
     const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].flatMap(
       (element) => {
         const path = element.dataset.label!;
@@ -1883,8 +1892,9 @@ export async function createWorldStage(
         [0, -2 * h - 10],
         [0, 2 * h + 10],
       ].find(fits);
-      if (!aside && focused) {
-        // Whoever moves through the names by keyboard always sees the one they are at.
+      if (!aside && kept) {
+        // Whoever moves through the names by keyboard always sees the one they are at, and an
+        // island can always be found.
         const free: number[][] = [];
         for (let down = margins.top + edge; down + h < bottom; down += 12) {
           for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
