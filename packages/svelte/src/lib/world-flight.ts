@@ -27,6 +27,8 @@ export interface Controls {
   brake?: number;
   /** Times the lift of the real wing, for turns that fit between small islands. */
   grip?: number;
+  /** Drag on top of that of the real airplane, to keep the speed down where islands are close. */
+  spoil?: number;
 }
 
 export interface Flight {
@@ -48,6 +50,8 @@ export interface Flight {
   readonly attack: number;
   /** How far it slides to the right, as an angle. */
   readonly slip: number;
+  /** Thrust that is left after drag, as a share of the weight: what it can climb or speed up with. */
+  readonly surplus: number;
   /** How much of its weight the water carries, 0 to about 1. */
   readonly afloat: number;
   /** How fast it was coming down when it last touched, until it is read. */
@@ -148,10 +152,21 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
   let [rollRate, pitchRate, yawRate] = [0, 0, 0];
   let [airspeed, attack, slip, afloat, touched] = [0, INCIDENCE, 0, 1, 0];
   let wet = true;
+  let surplus = 0;
 
   function advance(seconds: number, controls: Controls, air: Vector) {
     const right = cross(forward, up);
-    const { aileron, elevator, rudder, throttle, flaps, boost = 1, brake = 0, grip = 1 } = controls;
+    const {
+      aileron,
+      elevator,
+      rudder,
+      throttle,
+      flaps,
+      boost = 1,
+      brake = 0,
+      grip = 1,
+      spoil = 0,
+    } = controls;
 
     // ---------- Air ----------
     const past = { x: velocity.x - air.x, y: velocity.y - air.y, z: velocity.z - air.z };
@@ -189,9 +204,12 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
       WING *
       ((floats ? DRAG_FLOATS : DRAG_WHEELS) +
         flaps * 0.065 +
-        INDUCED * lift * lift * cushion +
+        spoil +
+        // Whatever a wing carries more has to be paid for.
+        INDUCED * (lift * grip) ** 2 * cushion +
         stalled * 1.7 * Math.sin(attack) ** 2 +
         0.25 * slip * slip);
+    surplus = (thrust - drag) / (MASS * GRAVITY);
     const wind = airspeed > 0.1 ? unit(past) : forward;
     const lifting = unit(cross(right, wind));
     const sideways = -0.55 * slip * pressure * WING;
@@ -346,6 +364,9 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
     },
     get slip() {
       return slip;
+    },
+    get surplus() {
+      return surplus;
     },
     get afloat() {
       return afloat;
