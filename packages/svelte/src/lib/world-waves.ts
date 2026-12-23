@@ -226,9 +226,10 @@ export const SLOPES = /* glsl */ `
     vec2 down = dFdy(p);
     for (int index = 0; index < TRAINS; index += 1) {
       vec4 train = trains[index];
-      float turn = dot(train.xy, p) - train.w;
       // Far away several waves share a pixel, and even each other out.
       float coarse = abs(dot(train.xy, right)) + abs(dot(train.xy, down));
+      if (coarse > 2.4) continue;
+      float turn = dot(train.xy, p) - train.w;
       float much = train.z * (1.0 - smoothstep(0.7, 2.4, coarse));
       lean += vec3(train.xy * cos(turn), length(train.xy) * sin(turn)) * much;
     }
