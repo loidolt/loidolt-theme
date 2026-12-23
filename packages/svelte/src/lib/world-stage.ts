@@ -51,7 +51,8 @@ import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { THEMES, TINTS, type SiteWish, type Standing, type Theme } from './world-themes.js';
 import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
-import { buildBuoy, buildDock, buildPlane, buildSock, buildStreamer } from './world-vehicles.js';
+import { buildBuoy, buildDock, buildSock, buildStreamer } from './world-vehicles.js';
+import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
 
@@ -146,15 +147,19 @@ const TIME_PER_UNIT = 0.006 * 3_600_000;
 /** How things lie in the water, and how they answer to it. */
 type Keel = Hull & { deep: number; sunk: number };
 const FLOATS: Keel = {
-  length: 1.05,
-  beam: 0.7,
+  length: 1.2,
+  beam: 0.89,
   deep: 0.09,
-  sunk: 0.08,
+  sunk: CESSNA.draught,
   heave: 6.5,
   pitch: 5,
   roll: 4.6,
   steady: 0.42,
 };
+/** The plane's water rudders steer it while it taxis, and come up before it runs faster than this. */
+const TAXI = 2.9;
+/** Over this much height the plane's nose comes down from how it sits on its floats. */
+const LEVELLING = 3;
 const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
@@ -1286,7 +1291,9 @@ export async function createWorldStage(
   const streamer = buildStreamer(kit, streaming, MASTHEAD.x, MASTHEAD.y);
   boat.add(streamer);
   lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
-  const { plane, propeller } = buildPlane(kit);
+  const cessna = buildCessna(kit);
+  const { plane } = cessna;
+  let rudders = 1;
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
   for (const [vehicle, group] of Object.entries(crafts)) {
@@ -1473,7 +1480,7 @@ export async function createWorldStage(
     plane.rotation.set(
       (flying.roll ?? 0) + tilt * riding,
       -flying.heading,
-      (flying.pitch ?? 0) + rock * riding,
+      (flying.pitch ?? 0) - CESSNA.rigging * Math.min(1, flying.y / LEVELLING) + rock * riding,
       'YZX'
     );
     const afloat = flying.y < 0.3;
@@ -1488,7 +1495,9 @@ export async function createWorldStage(
       Math.cos(flying.heading),
       Math.sin(flying.heading)
     );
-    if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
+    rudders += ((afloat && Math.abs(flying.speed) < TAXI ? 1 : 0) - rudders) * smooth(2.5, seconds);
+    cessna.pose(flying.surfaces ?? {}, rudders);
+    if (vehicle === 'plane') cessna.spin(seconds * (9 + (flying.throttle ?? 0) * 32));
     boatShade.lay(boat.position.y + 0.14);
     if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
@@ -1550,18 +1559,27 @@ export async function createWorldStage(
   /** Looking around from the helm, which eases back once someone is under way again. */
   const glance = { theta: 0, phi: 0, since: 9 };
 
+  /** Half of what the camera shows around the boat, in units: its mast and wake, and its boom. */
+  const ROOM = { tall: 4.4, wide: 3.6 };
+  /** How far back the whole boat fits in what the controls leave free of the picture. */
+  function roomFor() {
+    const tall = Math.max(120, height - margins.top - margins.bottom) / height;
+    const wide = Math.max(120, width - margins.left) / height;
+    return Math.min(34, Math.max(17, ROOM.tall / (HALF * tall), ROOM.wide / (HALF * wide)));
+  }
+
   /** Keeps the camera behind whatever is being steered. */
   function follow({ x, y, z, heading, speed, pitch = 0, drift = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
     // Halfway between where the boat points and where it is going, so that a slide shows.
     const course = heading + Math.atan2(drift, Math.max(4, Math.abs(speed))) * 0.5;
-    const ahead = calm ? 0 : 2.5;
+    const ahead = calm ? 0 : air ? 2.5 : 1;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = air ? y + 1.8 - Math.min(1, y * 0.07) : y * 0.9 + 3.6;
+    goal.y = air ? y + 1.8 - Math.min(1, y * 0.07) : y * 0.9 + 2.4;
     goal.z = z + Math.sin(heading) * ahead;
     // A little further back at speed, which is most of what makes it feel fast.
     goal.distance =
-      ((air ? 13.5 : 15.5) + (calm ? 0 : Math.abs(speed) * (air ? 0.16 : 0.35))) / closeness;
+      ((air ? 13.5 : roomFor()) + (calm ? 0 : Math.abs(speed) * (air ? 0.16 : 0.3))) / closeness;
     goal.field = air ? FLYING_VIEW : FIELD_OF_VIEW;
     glance.since += seconds;
     if (glance.since > 1.6 && Math.abs(speed) > 1) {
@@ -1570,7 +1588,10 @@ export async function createWorldStage(
     }
     goal.phi = Math.min(
       1.5,
-      Math.max(0.35, (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.4) + glance.phi)
+      Math.max(
+        0.35,
+        (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.35) + glance.phi
+      )
     );
     // A view that swings round with every turn is just what `calm` is there to spare people.
     goal.theta = (calm ? START.theta : -course - Math.PI / 2) + glance.theta;
