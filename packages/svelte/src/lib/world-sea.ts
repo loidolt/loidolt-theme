@@ -179,13 +179,12 @@ export function createSea(THREE: any, options: SeaOptions) {
       void main() {
         vec2 p = world.xz;
         vec4 shore = shoreAt(p);
-        vec4 living = pondWater(p);
         vec2 slope = lean.xy;
         float pinch = lean.z;
         // Out at sea there is no surf to work out.
         vec4 run = vec4(0.0);
         if (shore.x < 7.5) run = surfAt(rest, shore);
-        slope += shore.yz * run.y + living.yz;
+        slope += shore.yz * run.y;
 
         vec3 back = cameraPosition - world;
         float away = length(back);
@@ -197,6 +196,9 @@ export function createSea(THREE: any, options: SeaOptions) {
         vec2 lie = vec2(dot(rest, windFlow.xy), dot(rest, aside));
         vec4 broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
         vec4 small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
+        // Looked up a little aside, by the small water: the squares it is worked out in never show.
+        vec4 living = pondWater(p + vec2(broad.a + small.a - 1.0, small.b - 0.5) * 0.55);
+        slope += living.yz;
         float gust = lean.w;
         // Behind land the water lies smooth; under a gust it turns rough and dark.
         float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);
@@ -237,10 +239,13 @@ export function createSea(THREE: any, options: SeaOptions) {
         #endif
         colour = mix(colour, above, 0.05 + graze * mix(0.62, 0.42, min(1.0, ruffled)));
 
-        // Glints on the way to the sun, in dabs.
+        // Glints on the way to the sun: more of them the closer to it, but never one whole sheet,
+        // and fewer where one looks down on them.
         float toSun = max(dot(bounce, direction), 0.0);
         float dab = 0.5 * small.b + 0.3 * broad.b + 0.2 * small.a;
-        float glint = smoothstep(0.62, 0.7, pow(toSun, 34.0) * 0.72 + dab * 0.34) * pow(toSun, 5.0);
+        float chance = pow(toSun, 30.0) * (0.72 + 0.28 * smoothstep(6.0, 50.0, away));
+        float rare = mix(0.9, 0.44, chance) - 0.07 * smoothstep(25.0, 90.0, away);
+        float glint = smoothstep(rare, rare + 0.12, dab) * smoothstep(0.02, 0.3, chance);
         colour = mix(colour, mix(sun, vec3(1.0), 0.3), glint * risen * open * mix(0.9, 0.3, night) * (1.0 - smoothstep(110.0, 260.0, away)));
 
         // Foam: on waves that break, on the shore, and behind whatever moves.
@@ -257,7 +262,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         float beach = fall(0.8, 5.2, shore.x + (broad.a - 0.5) * 2.0) * (1.0 - shore.w * 0.6);
         float broken = pow(1.0 - since, 2.6) * beach * min(1.1, 0.45 + strength * 0.4);
         float edge = fall(0.28, 0.75, shore.x + (small.a - 0.5) * 0.7 - run.z * 0.45);
-        float much = max(max(caps * 0.85, broken), max(edge * 1.2, living.w * 1.15));
+        float much = max(max(caps * 0.85, broken), max(edge * 1.2, living.w * 0.88));
         float white = laced(much, lace) * mix(0.8, 1.0, tone);
         colour = mix(colour, foam * bright * mix(0.82, 1.0, tone), white * 0.92);
         // The last of it lies as a pale film.
