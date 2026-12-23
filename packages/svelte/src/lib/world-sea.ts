@@ -75,7 +75,7 @@ function sheet(THREE: any, around: number, growth: number) {
   const gaps: number[] = [0.7];
   const faces: number[] = [];
   let radius = 0.7;
-  for (let ring = 0; radius < 1000; ring += 1) {
+  for (let ring = 0; radius < 1900; ring += 1) {
     for (let step = 0; step < around; step += 1) {
       const share = ((step + (ring % 2) / 2) / around) * 2 - 1;
       const angle = Math.PI * (0.35 * share + 0.65 * share ** 3);

@@ -30,6 +30,7 @@ import {
   type PlaceKit,
 } from './world-places.js';
 import { createFloat, type Hull } from './world-float.js';
+import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
 import { shoreMap } from './world-shore.js';
 import { mergeParts } from './world-merge.js';
@@ -352,6 +353,14 @@ const COVERS: Record<string, Record<Cover, string>> = {
     top: 'color-mix(in srgb, var(--loidolt-color-panel) 80%, var(--loidolt-color-info))',
   },
 };
+/** And the land around the lake. */
+const SHORE: Record<(typeof GROUNDS)[number], string> = {
+  sand: COVERS.moss.sand,
+  grass: COVERS.moss.grass,
+  wood: `color-mix(in srgb, ${PAINTS.leaf} 80%, ${COVERS.moss.grass})`,
+  rock: COVERS.moss.rock,
+  snow: 'color-mix(in srgb, var(--loidolt-color-panel) 90%, var(--loidolt-color-info))',
+};
 type Paint = keyof typeof PAINTS;
 
 /** Draws the islands in `container`. Browser only. */
@@ -405,7 +414,7 @@ export async function createWorldStage(
   scene.add(sky.dome);
   const wind = createWind(THREE, calm);
   scene.fog = new THREE.Fog(0xffffff, 60, 200);
-  const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 1500);
+  const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 2400);
 
   // ---------- Colours ----------
   const painted: Array<{ material: any; css: string; palette?: string }> = [];
@@ -465,6 +474,14 @@ export async function createWorldStage(
       probe.style.color = css;
       target.color.set((normalizeColor(getComputedStyle(probe).color) ?? '#888888').slice(0, 7));
     }
+    shore.paint(
+      GROUNDS.map((ground) => {
+        probe.className = 'ldt-terrain--moss';
+        probe.style.color = SHORE[ground];
+        const color = normalizeColor(getComputedStyle(probe).color) ?? '#888888';
+        return new THREE.Color(color.slice(0, 7));
+      })
+    );
     probe.style.color = PAINTS.foam;
     foam.set((normalizeColor(getComputedStyle(probe).color) ?? '#eeeeee').slice(0, 7));
     probe.remove();
@@ -837,7 +854,31 @@ export async function createWorldStage(
   const world = Math.max(
     ...homes.flatMap(({ reach }) => reach.map((point) => point.distanceTo(middle)))
   );
-  const waters = { x: middle.x, z: middle.z, radius: world + 48 };
+  // Room to sail round the islands, and to take off from each dock.
+  const waters = layLake(
+    middle,
+    Math.max(
+      world + 60,
+      ...harbours.map(({ angle, berths: { plane } }) =>
+        Math.hypot(
+          plane.x + Math.cos(angle) * LANE - middle.x,
+          plane.z + Math.sin(angle) * LANE - middle.z
+        )
+      )
+    )
+  );
+  const shore = createShore(THREE, {
+    lake: waters,
+    land: material('#ffffff', 'lake', true),
+    needles: sway(material(PAINTS.leaf, 'lake'), wind),
+    quality,
+    random: randomFrom('lake'),
+  });
+  scene.add(shore.group);
+  /** The larger the lake, the clearer its air, so that its mountains are in sight from anywhere. */
+  const openness = Math.min(2, Math.max(1, waters.radius / 150));
+  /** All there is to stand above. */
+  const grounds = [...harbours, { levelAt: shore.heightAt, step: 1 }];
 
   // ---------- Rocks, islets and buoys: something to steer by, and to steer round ----------
   const rocks: Rock[] = [];
@@ -858,9 +899,9 @@ export async function createWorldStage(
     const somewhere = (radius: number) => {
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const angle = random() * Math.PI * 2;
-        const out = Math.sqrt(random()) * (waters.radius + 25);
+        const out = Math.sqrt(random()) * waters.widest;
         const [x, z] = [waters.x + Math.cos(angle) * out, waters.z + Math.sin(angle) * out];
-        if (free(x, z, radius)) return { x, z };
+        if (leftOf(waters, x, z) > radius + 9 && free(x, z, radius)) return { x, z };
       }
       return null;
     };
@@ -933,9 +974,10 @@ export async function createWorldStage(
     })
   );
 
-  const size = (waters.radius + 30) * 2;
+  const size = (waters.widest + 16) * 2;
   const shores = shoreMap(
     (x, z) =>
+      leftOf(waters, x, z) < 0.3 ||
       lands.some((land) => {
         const [dx, dz] = [x - land.x, z - land.z];
         return Math.abs(dx) < 18 && Math.abs(dz) < 18 && land.heightAt(dx, dz) > -0.1;
@@ -1192,7 +1234,7 @@ export async function createWorldStage(
     if (vehicle === 'plane') cessna.spin(seconds * (9 + (flying.throttle ?? 0) * 32));
     boatShade.lay(boat.position.y + 0.14);
     if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
-    planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
+    planeShade.lay(groundAt(grounds, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 
     if (location && !held) {
       const present = Date.now();
@@ -1226,7 +1268,7 @@ export async function createWorldStage(
     if (destination) {
       buoy.position.set(
         destination.x,
-        groundAt(harbours, destination.x, destination.z) +
+        groundAt(grounds, destination.x, destination.z) +
           sea.heightAt(destination.x, destination.z) +
           0.1,
         destination.z
@@ -1306,7 +1348,7 @@ export async function createWorldStage(
       .setFromSphericalCoords(goal.distance, goal.phi, goal.theta)
       .add(new THREE.Vector3(goal.x, goal.y, goal.z));
     return [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].some((along) => {
-      const land = groundAt(harbours, x + (spot.x - x) * along, z + (spot.z - z) * along);
+      const land = groundAt(grounds, x + (spot.x - x) * along, z + (spot.z - z) * along);
       return land > 0 && land + 2 > y + (spot.y - y) * along;
     });
   }
@@ -1378,7 +1420,9 @@ export async function createWorldStage(
         ...reach,
         group.position.clone().setY(top + 11),
       ]);
-      return frameAll(points, { theta: widestTheta(), phi: START.phi });
+      // From higher up in a tall picture, where the lake would be a narrow strip.
+      const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
+      return frameAll(points, { theta: widestTheta(), phi });
     }
     const slot = slotAt(path);
     if (!slot) return frameAll(home.reach, { theta: START.theta, phi: 1.02 });
@@ -1796,7 +1840,7 @@ export async function createWorldStage(
       if (hit?.path) sailTo(hit.path);
       else if (hit?.vehicle !== vehicle) {
         const spot = onWater(event);
-        if (spot && Math.hypot(spot.x - waters.x, spot.z - waters.z) < waters.radius) head(spot);
+        if (spot && leftOf(waters, spot.x, spot.z) > 4) head(spot);
       }
       return;
     }
@@ -1965,6 +2009,7 @@ export async function createWorldStage(
   function surround(seconds: number) {
     const { x, z } = camera.position;
     sky.dome.position.copy(camera.position);
+    shore.look(camera.position, driving(), calm ? 1 : smooth(3, seconds));
     sky.uniforms.time.value = clock;
     sea.look(camera.position, { x: now.x - x, z: now.z - z });
     // As much fog as there is at this hour, but never between the view and what it is of.
@@ -1973,7 +2018,7 @@ export async function createWorldStage(
     const lookout = vehicle === 'plane' && driving() ? 140 + pilots.plane.craft.y * 6 : 0;
     scene.fog.near = sky.uniforms.clear.value = clear;
     scene.fog.far = sky.uniforms.sight.value =
-      clear + sky.now.sight + now.distance * weather.fog + lookout * (1 - weather.fog);
+      clear + sky.now.sight * openness + now.distance * weather.fog + lookout * (1 - weather.fog);
     if (!calm) {
       // Up there it blows evenly, without the gusts.
       sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
@@ -2029,6 +2074,7 @@ export async function createWorldStage(
     soften();
     sky.setQuality(quality);
     sea.setQuality(quality);
+    shore.setQuality(quality);
     mist.setQuality(quality);
     const size = quality === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
@@ -2122,7 +2168,7 @@ export async function createWorldStage(
       .add(spot.set(now.x, now.y, now.z));
     camera.position.y = Math.max(
       camera.position.y,
-      groundAt(harbours, camera.position.x, camera.position.z) + Math.min(1.2, now.distance * 0.12)
+      groundAt(grounds, camera.position.x, camera.position.z) + Math.min(1.2, now.distance * 0.12)
     );
     camera.lookAt(now.x, now.y, now.z);
     if (Math.abs(banked) > 1e-4) camera.rotateZ(-banked);
@@ -2150,7 +2196,7 @@ export async function createWorldStage(
     letter();
   }
 
-  lamps.enclose(scene, waters, (waters.radius + 30) * 2);
+  lamps.enclose(scene, middle, (world + 48) * 2);
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.

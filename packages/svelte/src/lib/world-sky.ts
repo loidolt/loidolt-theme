@@ -170,16 +170,6 @@ export function createSky(THREE: any, quality: Quality = 'high') {
         varying vec3 look;
         ${NOISE}
         ${AIR}
-        // Far mountains with straight edges, like cut paper.
-        float ridge(float around, float seed, float steps) {
-          // A whole number of them, so that the last one meets the first.
-          float all = floor(steps * 6.2832);
-          float at = around / 6.2832 * all;
-          float from = floor(at);
-          float a = hash(vec2(mod(from, all), seed));
-          float b = hash(vec2(mod(from + 1.0, all), seed));
-          return mix(a, b, fract(at));
-        }
         float puffs(vec2 at) {
           float sum = noise(at) * 0.6 + noise(at * vec2(2.7, 2.3) - blown * 0.7) * 0.4;
           #if AIR_DETAIL > 1
@@ -274,28 +264,9 @@ export function createSky(THREE: any, quality: Quality = 'high') {
           colour = mix(colour, mix(sun, vec3(1.0, 0.97, 0.88), 0.55), disc);
           colour = mix(colour, veil, bank * mix(0.88, 0.96, thick));
 
-          float around = atan(ray.z, ray.x) + 3.1416;
-          float far = ridge(around, 3.0, 5.0) * 0.082 + ridge(around, 5.0, 17.0) * 0.02 - 0.02;
-          float near = ridge(around, 9.0, 3.0) * 0.062 + ridge(around, 11.0, 13.0) * 0.014 - 0.034;
-          // From higher up, the edge of the sea lies lower, and so does all that stands behind it.
+          // Haze over the edge of the land. From higher up, that lies lower.
           float level = ray.y + max(cameraPosition.y, 0.0) / 1100.0;
-          if (level < 0.1) {
-            vec3 stone = mix(foot, zenith * 0.55, 0.45);
-            // The last and first light of the day catches the peaks across from the sun.
-            float across = max(-dot(normalize(ray.xz), normalize(sunward.xz)), 0.0) * (1.0 - night) * risen;
-            float peak = smoothstep(0.035, 0.075, level + ridge(around, 7.0, 40.0) * 0.012);
-            vec3 back = mix(mix(foot, stone, 0.5), mix(foot, mix(sun, vec3(1.0), 0.25), 0.35 + across * 0.5), peak * 0.62 * (1.0 - night * 0.7));
-            back = mix(back, foot, haze * 0.45);
-            vec3 front = mix(foot, stone, 0.8 - haze * 0.3);
-            // Under a full cover they are little more than a shade in the clouds behind them.
-            float sunk = smoothstep(0.5, 1.0, cloud) * 0.85;
-            back = mix(back, colour * 0.9, sunk);
-            front = mix(front, colour * 0.8, sunk);
-            colour = mix(colour, back, step(level, far));
-            colour = mix(colour, front, step(level, near));
-            // Haze over their feet, and the exact colour of the haze where the sea ends.
-            colour = mix(foot, colour, smoothstep(-0.004, 0.034 + haze * 0.02, level));
-          }
+          colour = mix(foot, colour, smoothstep(-0.004, 0.034 + haze * 0.02, level));
           colour = mix(colour, skyAt(ray), murk);
           gl_FragColor = vec4(dither(colour), 1.0);
           #include <colorspace_fragment>

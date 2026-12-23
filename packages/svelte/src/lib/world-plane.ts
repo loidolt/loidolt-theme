@@ -6,6 +6,7 @@ import {
   type Controls,
   type Vector,
 } from './world-flight.js';
+import { inwardOf, leftOf, type Waters } from './world-lake.js';
 import {
   angleTo,
   clamp,
@@ -31,8 +32,10 @@ export const METRES = 5;
  * instruments and the turns stay those of the real airplane.
  */
 export const PACE = 1.6;
-/** How far past the sea the plane may fly before it comes round, in units. */
+/** How far past the water the plane may fly before it comes round, in units, with nothing there. */
 const AIRSPACE = 320;
+/** How deep into the hills behind a shore it may get while it comes round, and how far it looks. */
+const VALLEY = { deep: 72, ahead: 45 };
 
 export type Air = (x: number, z: number, height: number) => Vector;
 const STILL: Air = () => ({ x: 0, y: 0, z: 0 });
@@ -54,7 +57,7 @@ const HARDEST = 5.5;
 /** Flies a Cessna 195: by its controls, with help, or by itself to wherever someone pointed. */
 export function createPlanePilot(
   harbours: Harbour[],
-  sea: { x: number; z: number; radius: number },
+  sea: Waters,
   rocks: Rock[] = [],
   air: Air = STILL
 ): Pilot {
@@ -105,9 +108,12 @@ export function createPlanePilot(
 
   const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
 
+  /** Height of the land at a point. */
+  const landAt = (x: number, z: number) =>
+    Math.max(groundAt(harbours, x, z), sea.shore?.heightAt(x, z) ?? 0);
   /** Height of whatever stands at a point. */
   function obstacle(x: number, z: number) {
-    let top = groundAt(harbours, x, z);
+    let top = landAt(x, z);
     for (const rock of rocks) {
       if (Math.hypot(x - rock.x, z - rock.z) < rock.radius) top = Math.max(top, rock.top ?? 2);
     }
@@ -131,10 +137,18 @@ export function createPlanePilot(
     return 0;
   }
   /** The edge of the airspace, where the plane brings itself round. */
-  function homeward() {
-    const [outX, outZ] = [craft.x - sea.x, craft.z - sea.z];
-    if (Math.hypot(outX, outZ) < sea.radius + AIRSPACE) return 0;
-    const home = angleTo(Math.atan2(-outZ, -outX), craft.heading);
+  function homeward(real: boolean) {
+    const left = leftOf(sea, craft.x, craft.z);
+    // What a turn takes: in a bank of 45 degrees, or as tight as easy mode makes it.
+    const room = real ? flight.airspeed ** 2 / 9.81 / METRES : 20;
+    const from = sea.shore ? clamp(room - VALLEY.deep, -40, 60) : -AIRSPACE;
+    // It takes a moment to roll into it as well.
+    if (left > Math.max(from, room + 10 + (real ? craft.speed * 0.8 : 0))) return 0;
+    const home = angleTo(inwardOf(sea, craft.x, craft.z), craft.heading);
+    if (left > from) {
+      // Along the shore there is room, and so there is over hills that are lower than it flies.
+      if (Math.abs(home) < 1.5 || craft.y > 1 + ahead(room + VALLEY.ahead)) return 0;
+    }
     return Math.abs(home) > 0.6 ? clamp(home * 2, -1, 1) : 0;
   }
 
@@ -396,7 +410,7 @@ export function createPlanePilot(
   function meet(real: boolean) {
     const { at, velocity } = flight;
     const height = at.y / METRES;
-    const land = groundAt(harbours, craft.x, craft.z);
+    const land = landAt(craft.x, craft.z);
     const speed = Math.hypot(velocity.x, velocity.z);
     if (land > 0 && height < land + 0.1) {
       if (real && speed > 6) return crash();
@@ -406,12 +420,15 @@ export function createPlanePilot(
         velocity.y = Math.max(velocity.y, 4);
       } else {
         // Nudged back off the beach.
+        const bank = leftOf(sea, craft.x, craft.z) < 0;
         const harbour = harbours.reduce((a, b) =>
           Math.hypot(b.x - craft.x, b.z - craft.z) < Math.hypot(a.x - craft.x, a.z - craft.z)
             ? b
             : a
         );
-        const off = Math.atan2(craft.z - harbour.z, craft.x - harbour.x);
+        const off = bank
+          ? inwardOf(sea, craft.x, craft.z)
+          : Math.atan2(craft.z - harbour.z, craft.x - harbour.x);
         at.x += Math.cos(off) * 0.4;
         at.z += Math.sin(off) * 0.4;
         velocity.x = Math.cos(off) * 1.5;
@@ -442,10 +459,18 @@ export function createPlanePilot(
   function advance(seconds: number, helm: Helm) {
     if (stale) write();
     const real = helm.real ?? false;
-    const round = homeward();
+    const round = homeward(real);
     if (real) hands(seconds, helm);
     else assist(seconds, round ? { ...helm, turn: round } : helm);
-    if (real && round && flight.afloat === 0) bankTo(round * 0.6);
+    if (real && round && flight.afloat === 0) {
+      bankTo(round * (sea.shore ? 0.78 : 0.6));
+      // Banked that far it sinks, and there is rising land below.
+      if (sea.shore && flight.attack < STALL - 0.06) {
+        const lift = clamp((5 - climbing) * 0.12 - flight.pitchRate * 0.9, 0, 0.7);
+        nose = Math.max(nose, flight.pitch);
+        controls.elevator = clamp(controls.elevator + lift, -1, 1);
+      }
+    }
     flight.step(seconds, controls, feel(seconds, real));
     const hard = flight.touch();
     if (hard > 0) craft.slam = clamp(hard / 4, 0.15, 1);

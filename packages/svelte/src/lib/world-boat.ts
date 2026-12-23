@@ -1,6 +1,7 @@
 import { createFloat } from './world-float.js';
 import { angleTo, clamp, passes } from './world-pilot.js';
 import type { Craft, Destination, Harbour, Helm, Pilot, Rig, Rock } from './world-pilot.js';
+import { inwardOf, leftOf, type Waters } from './world-lake.js';
 import { createSail } from './world-sail.js';
 
 /**
@@ -31,6 +32,9 @@ const HULL = [
 ];
 /** Half the width of a jetty. */
 const JETTY = 0.5;
+/** How close to the bank the helm brings itself round, and where the hull touches it. */
+const BANK = 3;
+const AGROUND = 1;
 /** Steps are never longer than this, so that it handles the same on a slow phone. */
 const STEP = 1 / 60;
 /** Seconds for it to be turned round at the dock. */
@@ -72,7 +76,7 @@ type Wind = { x: number; z: number };
  */
 export function createBoatPilot(
   harbours: Harbour[],
-  sea: { x: number; z: number; radius: number },
+  sea: Waters,
   rocks: Rock[] = [],
   /** Height of the water. Without it the boat lies still on a flat sea. */
   water?: (x: number, z: number) => number
@@ -178,7 +182,7 @@ export function createBoatPilot(
   function clearAhead(heading: number, far: number) {
     const x = craft.x + Math.cos(heading) * far;
     const z = craft.z + Math.sin(heading) * far;
-    if (Math.hypot(x - sea.x, z - sea.z) > sea.radius) return false;
+    if (leftOf(sea, x, z) < BANK) return false;
     return ![...harbours, ...solid].some((each) => {
       const clear = reach(each) + 0.8;
       // What it is moving away from is not in the way.
@@ -350,6 +354,12 @@ export function createBoatPilot(
       const [x, z] = [Math.cos(craft.heading) * bow, Math.sin(craft.heading) * bow];
       touch(craft.x + x, craft.z + z, nx, nz, rock.radius - away);
     }
+    const left = leftOf(sea, craft.x, craft.z);
+    if (left < AGROUND) {
+      const inward = inwardOf(sea, craft.x, craft.z);
+      const [nx, nz] = [Math.cos(inward), Math.sin(inward)];
+      touch(craft.x - nx, craft.z - nz, nx, nz, Math.min(0.2, AGROUND - left));
+    }
     for (const harbour of harbours) {
       if (Math.hypot(craft.x - harbour.x, craft.z - harbour.z) > harbour.radius + 8) continue;
       for (const [out, side] of HULL) {
@@ -412,12 +422,12 @@ export function createBoatPilot(
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
         if (!harbour && left < 2) destination = null;
       } else turn ||= fallOff(helm, wind);
-      // The sea has an edge, where the helm brings itself round, a little before it gets there.
-      const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.4 - sea.x;
-      const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.4 - sea.z;
-      if (!final && Math.hypot(outX, outZ) > sea.radius) {
-        const home = angleTo(Math.atan2(-outZ, -outX), craft.heading);
-        if (Math.abs(home) > 0.6) {
+      // Before it runs onto the bank the helm brings itself round, until it goes along it.
+      const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.8;
+      const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.8;
+      if (!final && leftOf(sea, outX, outZ) < BANK) {
+        const home = angleTo(inwardOf(sea, craft.x, craft.z), craft.heading);
+        if (Math.abs(home) > 1.3 && craft.speed > -0.3) {
           turn = clamp(home * 2, -1, 1);
           push = Math.max(push, 0.5);
         }
