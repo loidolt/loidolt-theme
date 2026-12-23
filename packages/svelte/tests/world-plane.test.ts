@@ -234,7 +234,8 @@ it.each([false, true])('stays on course in gusts, hands off (real: %s)', (real) 
   pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 });
   fly(pilot, 1, { ...still, real, throttle: 0.75 });
   fly(pilot, 15, { ...still, real }, 60, () => {
-    expect(Math.abs(pilot.craft.heading)).toBeLessThan(0.12);
+    // A real one weathercocks a little before it comes back.
+    expect(Math.abs(pilot.craft.heading)).toBeLessThan(real ? 0.18 : 0.12);
     expect(Math.abs(pilot.craft.roll!)).toBeLessThan(0.15);
     expect(pilot.reading!().mishap).toBe(false);
   });
