@@ -29,4 +29,21 @@ import { setHlsLoader } from '@loidolt/theme-svelte';
 setHlsLoader(() => import('hls.js').then((module) => module.default));
 ```
 
+`three` is an optional peer dependency too, needed only by `ModelViewer`. Install it and register
+the parts it uses:
+
+```ts
+import { setThreeLoader } from '@loidolt/theme-svelte';
+
+setThreeLoader(async () => {
+  const [THREE, { GLTFLoader }, { OrbitControls }, { RoomEnvironment }] = await Promise.all([
+    import('three'),
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
+    import('three/examples/jsm/controls/OrbitControls.js'),
+    import('three/examples/jsm/environments/RoomEnvironment.js'),
+  ]);
+  return { THREE, GLTFLoader, OrbitControls, RoomEnvironment };
+});
+```
+
 See the [design-system documentation](https://theme.loidolt.space) for every component.

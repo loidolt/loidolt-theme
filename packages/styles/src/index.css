@@ -5,6 +5,7 @@
  */
 @import './core.css';
 @import './components/media.css' layer(loidolt.components);
+@import './components/showcase.css' layer(loidolt.components);
 @import './components/charts.css' layer(loidolt.components);
 @import './components/maps.css' layer(loidolt.components);
 @import './components/prose.css' layer(loidolt.components);

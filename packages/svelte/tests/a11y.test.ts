@@ -45,6 +45,12 @@ import { createCommands } from '../src/lib/commands.svelte.js';
 import Drawer from '../src/lib/components/Drawer.svelte';
 import DropdownMenu from '../src/lib/components/DropdownMenu.svelte';
 import EmptyState from '../src/lib/components/EmptyState.svelte';
+import Hero from '../src/lib/components/Hero.svelte';
+import MediaCard from '../src/lib/components/MediaCard.svelte';
+import ModelViewer from '../src/lib/components/ModelViewer.svelte';
+import SiteFooter from '../src/lib/components/SiteFooter.svelte';
+import Terrain from '../src/lib/components/Terrain.svelte';
+import Timeline from '../src/lib/components/Timeline.svelte';
 import IconButton from '../src/lib/components/IconButton.svelte';
 import Input from '../src/lib/components/Input.svelte';
 import ImageViewer from '../src/lib/components/ImageViewer.svelte';
@@ -347,6 +353,34 @@ const cases: Array<[string, Parameters<typeof render>[0], Record<string, unknown
   ['MediaEmbed', MediaEmbed, { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Assembly guide' }],
   // The loaded state is an iframe, which axe-core cannot enter under jsdom; its title is
   // asserted in media.test.ts instead.
+  [
+    'Hero',
+    Hero,
+    { title: 'Crater Lake', description: 'Birch', actions: text('<a href="/">See it</a>') },
+  ],
+  [
+    'MediaCard',
+    MediaCard,
+    {
+      href: '/crater',
+      title: 'Crater Lake',
+      meta: 'Wood',
+      media: text('<img src="a.jpg" alt="" />'),
+      headingLevel: 2,
+    },
+  ],
+  ['ModelViewer', ModelViewer, { src: 'bracket.glb', label: 'A shelf bracket' }],
+  [
+    'SiteFooter',
+    SiteFooter,
+    { title: 'Say hello', href: '/contact', navigation: text('<a href="/">Home</a>') },
+  ],
+  ['Terrain', Terrain, { seed: 'crater-lake', animated: true }],
+  [
+    'Timeline',
+    Timeline,
+    { items: [{ id: 'a', title: 'First map', when: '2019', href: '/first' }], headingLevel: 2 },
+  ],
   ['MediaGrid', MediaGrid, { items: gallery, label: 'Cut gallery' }],
   [
     'MediaCarousel',

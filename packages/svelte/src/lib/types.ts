@@ -197,3 +197,17 @@ export interface ImageRegion {
   /** Status colour of the outline; color is never the only signal, so say it in `label` too. */
   variant?: BadgeVariant;
 }
+
+/** One entry on a `Timeline`. */
+export interface TimelineItem {
+  id: string;
+  title: string;
+  /** The date or span, as it should read: "2019 to 2023". */
+  when?: string;
+  /** Who or where: an institution, a place. */
+  meta?: string;
+  description?: string;
+  href?: string;
+  /** Still going on. Its stop is filled in. */
+  current?: boolean;
+}
