@@ -15,6 +15,7 @@ const { stage, sea } = vi.hoisted(() => ({
     recolor: vi.fn(),
     drive: vi.fn(),
     steer: vi.fn(),
+    reading: vi.fn(() => null),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
     live: vi.fn(),
