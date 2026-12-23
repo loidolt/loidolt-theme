@@ -1,8 +1,8 @@
 import { createTerrain } from './terrain.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
-import type { WorldIsland, WorldPlace, WorldVehicle } from './types.js';
-import { cloth, createSmoke, stream, sway } from './world-blown.js';
+import type { WorldIsland, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
+import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
   createPilot,
@@ -15,7 +15,8 @@ import {
   type Rock,
 } from './world-pilot.js';
 import { createSea, shoreMap, swellAt } from './world-sea.js';
-import { ARRIVAL, createSky, HOURS } from './world-sky.js';
+import { guessQuality } from './world-quality.js';
+import { ARRIVAL, createSky, hourAt, HOURS } from './world-sky.js';
 import {
   buildBoat,
   buildBuoy,
@@ -24,7 +25,8 @@ import {
   buildSock,
   buildStreamer,
 } from './world-vehicles.js';
-import { createWind, type WindReport } from './world-wind.js';
+import { createCover, createFall, FAIR, roughness, type Weather } from './world-weather.js';
+import { createWind } from './world-wind.js';
 
 export interface WorldStageOptions {
   islands: WorldIsland[];
@@ -32,6 +34,8 @@ export interface WorldStageOptions {
   labels: () => HTMLElement | null;
   /** Cuts between views instead of flying, and stills the water. */
   calm: boolean;
+  /** Whose time of day it is. Without one, time passes as someone travels. */
+  location?: WorldLocation | null;
   /** Someone picked an island, or a place on the island they are visiting. */
   onpick: (island: string, place: string | null) => void;
   onhover: (island: string | null, place: string | null) => void;
@@ -57,10 +61,11 @@ export interface WorldStage {
   steer(helm: Helm): void;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
-  /** Moves on to the next time of day. */
-  pass(): void;
-  /** Changes the wind. It comes about over some seconds. */
-  blow(wind: WindReport): void;
+  setWeather(weather: Weather): void;
+  /** Moves on to the next time of day, stays there, and says what it is called. */
+  pass(): string;
+  /** Goes back to the time it really is. */
+  live(): void;
   recolor(): void;
   destroy(): void;
 }
@@ -328,8 +333,10 @@ export async function createWorldStage(
   const { islands, labels, calm } = options;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  const small = window.matchMedia('(max-width: 760px)').matches;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
+  const quality = guessQuality();
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality])
+  );
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Nothing that casts a shadow moves by itself.
@@ -348,7 +355,7 @@ export async function createWorldStage(
   const air = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  sun.shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024);
   sun.shadow.normalBias = 0.12;
   sun.shadow.radius = 2;
   scene.add(air, sun, sun.target);
@@ -364,6 +371,7 @@ export async function createWorldStage(
   const cache = new Map<string, any>();
   const foam = new THREE.Color();
 
+  const { cover, amount: covered } = createCover(THREE);
   function material(css: string, palette?: string, grained = false) {
     const key = `${palette ?? ''}|${css}|${grained}`;
     if (!cache.has(key)) {
@@ -373,6 +381,7 @@ export async function createWorldStage(
         flatShading: true,
         vertexColors: grained,
       });
+      cover(made);
       cache.set(key, made);
       painted.push({ material: made, css, palette });
     }
@@ -392,9 +401,18 @@ export async function createWorldStage(
   const vanes: any[] = [];
 
   let scheme: 'light' | 'dark' | null = null;
-  let hour = 12;
+  const location = options.location ?? null;
+  const clockHour = () =>
+    location ? hourAt(Date.now(), location.latitude, location.longitude) : 12;
+  let hour = clockHour();
   /** The hour the light is on its way to. */
-  let wanted = 12;
+  let wanted = hour;
+  /** Someone looks at another time of day than it is. */
+  let held = false;
+  /** The weather there is now, on its way to the one that was asked for. */
+  const weather: Weather = { ...FAIR };
+  let forecast: Weather | null = null;
+  let turning = true;
   function recolor() {
     const probe = document.createElement('span');
     probe.hidden = true;
@@ -410,16 +428,22 @@ export async function createWorldStage(
     const next = colorSchemeOf(container);
     if (next !== scheme) {
       scheme = next;
-      hour = wanted = ARRIVAL[next];
+      if (!location) hour = wanted = ARRIVAL[next];
     }
     light();
   }
 
+  /** The colour of rain and snow in this light. */
+  const glimmer = new THREE.Color();
   let lit = NaN;
+  let rough = 1;
   /** Puts the light of the hour on everything. */
   function light() {
     lit = hour;
-    sky.set(hour);
+    sky.set(hour, weather);
+    covered.value = weather.snowCover;
+    sea.uniforms.rough.value = rough = roughness(weather.wind);
+    sea.uniforms.rain.value = calm ? 0 : weather.rain;
     const { now: there } = sky;
     air.color.copy(there.air);
     air.groundColor.copy(there.deep).lerp(there.air, 0.35);
@@ -436,6 +460,7 @@ export async function createWorldStage(
     sea.uniforms.glow.value = there.lamps;
     sea.uniforms.foam.value.copy(foam);
     const bright = 1 - Math.max(0, there.lamps - 0.4) * 1.05;
+    glimmer.copy(there.horizon).lerp(foam, 0.6 - there.lamps * 0.3);
     spray.color.copy(foam).multiplyScalar(bright);
     buoy.material.color.copy(foam);
     shadows = true;
@@ -1022,11 +1047,15 @@ export async function createWorldStage(
   );
   const sea = createSea(THREE, sky, shoreAt, waters, size);
   scene.add(sea.water);
-  const swell = (x: number, z: number) => swellAt(x, z, calm ? 0 : clock, shoreAt(x, z));
+  const swell = (x: number, z: number) => swellAt(x, z, calm ? 0 : clock, shoreAt(x, z), rough);
+  const fall = createFall(THREE, quality);
+  scene.add(fall.rain, fall.snow);
 
   const smoking = mouths.map((mouth) => mouth.getWorldPosition(new THREE.Vector3()));
   const smoke = createSmoke(THREE, wind, sky.uniforms.time, scene.fog, smoking);
   if (smoking.length > 0) scene.add(smoke.smoke);
+  const mist = createMist(THREE, wind, quality);
+  if (!calm) scene.add(mist.mist);
 
   // Gulls.
   const wing = new THREE.BufferGeometry();
@@ -1228,7 +1257,7 @@ export async function createWorldStage(
   }
 
   /** Turns flags and socks down the wind, and leans on what floats. */
-  function weather() {
+  function catchWind() {
     const { x, z } = wind.now;
     const phase = wind.uniforms.windPhase.value.z;
     vanes.forEach((vane, index) => {
@@ -1307,9 +1336,12 @@ export async function createWorldStage(
     planeShadow.rotation.y = -flying.heading;
     planeShadow.visible = aloft > 0.2;
 
-    if (vehicle && driving()) {
-      const { speed } = pilots[vehicle].craft;
-      const passed = Math.abs(speed) * seconds * HOURS_PER_UNIT;
+    if (location && !held) {
+      // The long way round only when it is really earlier, not when the clock was a little ahead.
+      const ahead = (((clockHour() - hour) % 24) + 24) % 24;
+      wanted = ahead > 23.5 ? hour : hour + ahead;
+    } else if (!location && vehicle && driving()) {
+      const passed = Math.abs(pilots[vehicle].craft.speed) * seconds * HOURS_PER_UNIT;
       hour += passed;
       wanted += passed;
     }
@@ -1319,7 +1351,16 @@ export async function createWorldStage(
         : Math.min(wanted, hour + Math.max(0.2, (wanted - hour) * 1.6) * seconds);
     }
     if (hour >= 48) [hour, wanted] = [hour - 24, wanted - 24];
-    if (Math.abs(hour - lit) > 0.012) light();
+    if (turning && forecast) {
+      turning = false;
+      for (const key of Object.keys(weather) as Array<keyof Weather>) {
+        const left = forecast[key] - weather[key];
+        const there = calm || Math.abs(left) < 0.004;
+        weather[key] = there ? forecast[key] : weather[key] + left * smooth(1.1, seconds);
+        turning ||= !there;
+      }
+      light();
+    } else if (Math.abs(hour - lit) > 0.012) light();
 
     const destination = vehicle && driving() ? pilots[vehicle].destination : null;
     buoy.visible = destination !== null;
@@ -1513,7 +1554,7 @@ export async function createWorldStage(
   async function furnish(home: Home) {
     const wanted = home.slots.filter(
       ({ place, loaded }) =>
-        place.model && !loaded && (place.id === selected || (!small && !saving))
+        place.model && !loaded && (place.id === selected || (quality !== 'low' && !saving))
     );
     wanted.sort((a, b) => Number(b.place.id === selected) - Number(a.place.id === selected));
     for (const slot of wanted) {
@@ -1683,6 +1724,8 @@ export async function createWorldStage(
 
   // ---------- Frames ----------
   function letter() {
+    // An island's name does not float over the haze that hides the island from whoever is out there.
+    const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
     const placed: Array<[number, number, number, number]> = [];
     const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].map(
       (element) => {
@@ -1698,6 +1741,7 @@ export async function createWorldStage(
         return {
           element,
           away: first ? 0 : away,
+          hazy: away > seen,
           x: ((spot.x + 1) / 2) * width,
           y: ((1 - spot.y) / 2) * height,
         };
@@ -1705,10 +1749,11 @@ export async function createWorldStage(
     );
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.away - b.away);
-    for (const { element, x, y } of entries) {
+    for (const { element, x, y, hazy } of entries) {
       const [w, h] = [element.offsetWidth, element.offsetHeight];
       const frame: [number, number, number, number] = [x - w / 2, y - h, x + w / 2, y];
-      const covered =
+      const tucked =
+        hazy ||
         frame[0] < inset ||
         frame[2] > width ||
         frame[1] < 0 ||
@@ -1720,12 +1765,14 @@ export async function createWorldStage(
             frame[1] < other[3] + 4 &&
             frame[3] > other[1] - 4
         );
-      element.toggleAttribute('data-tucked', covered);
+      element.toggleAttribute('data-tucked', tucked);
       element.style.translate = `${Math.round(frame[0])}px ${Math.round(frame[1])}px`;
-      if (!covered) placed.push(frame);
+      if (!tucked) placed.push(frame);
     }
   }
 
+  /** Seconds until the lightning is over. */
+  let bolt = 3;
   /** Everything that moves by itself, or goes along with the camera. */
   function surround(seconds: number) {
     const { x, z } = camera.position;
@@ -1733,9 +1780,23 @@ export async function createWorldStage(
     sky.uniforms.time.value = calm ? 0 : clock;
     sea.water.position.set(x, 0, z);
     // As much fog as there is at this hour, but never between the view and what it is of.
-    scene.fog.near = sea.uniforms.clear.value = now.distance * 0.95;
-    scene.fog.far = sea.uniforms.sight.value = now.distance * 0.95 + sky.now.sight;
+    const clear = now.distance * (0.95 - weather.fog * 0.45);
+    scene.fog.near = sea.uniforms.clear.value = clear;
+    scene.fog.far = sea.uniforms.sight.value = clear + sky.now.sight + now.distance * weather.fog;
     if (!calm) {
+      // Up there it blows evenly, without the gusts.
+      sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
+      sky.uniforms.blown.value.y += wind.now.z * wind.now.speed * seconds * 0.0025;
+      const tall = renderer.domElement.height / (2 * Math.tan((FIELD_OF_VIEW * Math.PI) / 360));
+      fall.step(weather, airAt(camera.position), glimmer, seconds, tall);
+      // Slow, soft and rare: flashing light is a danger to some people.
+      if (weather.thunder > 0.5) {
+        bolt -= seconds;
+        if (bolt < 0) bolt = 7 + Math.random() * 11;
+      } else bolt = 3;
+      const flash = bolt > 0 && bolt < 0.9 ? Math.sin((bolt / 0.9) * Math.PI) ** 2 : 0;
+      sky.uniforms.flash.value = flash * 0.7;
+      air.intensity = sky.now.fill * 1.5 * (1 + flash * 0.5);
       for (const each of beams) each.rotation.y += seconds * 0.45;
       for (const each of markers) {
         each.position.y = swell(each.position.x, each.position.z) * 0.9;
@@ -1748,7 +1809,8 @@ export async function createWorldStage(
       const blown = wind.now.speed / (wind.now.speed + 12);
       for (const { made, left, right, over, phase, wide } of gulls) {
         const along = clock * 0.28 + phase;
-        made.visible = sky.now.lamps < 0.8;
+        made.visible =
+          sky.now.lamps < 0.8 && weather.rain + weather.snow < 0.3 && wind.now.speed < 12;
         made.position.set(
           over.x + Math.cos(along) * wide,
           9 + Math.sin(clock * 0.4 + phase) * 1.4 - blown * 3 + wind.now.gust * 0.05,
@@ -1766,8 +1828,9 @@ export async function createWorldStage(
         right.rotation.x = 0.15 + beat;
       }
     }
-    weather();
+    catchWind();
     smoke.update(sky.now, renderer.domElement.height);
+    mist.update(sky.now, weather.fog, wind.now.speed, camera.position);
     const { lights, beam, beamGlow } = sea.uniforms;
     const nearest = shining
       .map(({ from, width }) => {
@@ -1907,14 +1970,25 @@ export async function createWorldStage(
       dirty = true;
     },
     sailTo,
-    pass() {
-      const at = wanted % 24;
-      const next = HOURS.find((each) => each > at + 0.3) ?? HOURS[0] + 24;
-      wanted += next - at;
+    setWeather(next) {
+      const first = !forecast;
+      forecast = next;
+      // The first news is what it was like all along.
+      if (first) Object.assign(weather, next);
+      wind.set({ speed: next.wind, gusts: next.gusts, from: next.windFrom }, first || calm);
+      turning = true;
       dirty = true;
     },
-    blow(next) {
-      wind.set(next);
+    pass() {
+      held = true;
+      const at = wanted % 24;
+      const next = HOURS.find((each) => each.hour > at + 0.3);
+      wanted += (next ?? HOURS[0]).hour + (next ? 0 : 24) - at;
+      dirty = true;
+      return (next ?? HOURS[0]).name;
+    },
+    live() {
+      held = false;
       dirty = true;
     },
     recolor,

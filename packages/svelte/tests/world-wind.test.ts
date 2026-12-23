@@ -37,7 +37,7 @@ describe('the wind', () => {
       wind.update(1 / 30, eye);
       expect(wind.now.z).toBeGreaterThan(0.95);
       expect(Math.hypot(wind.now.x, wind.now.z)).toBeCloseTo(1);
-      if (time < 1) expect(wind.now.speed).toBeLessThan(4);
+      if (time < 1) expect(wind.now.speed).toBeLessThan(5);
     }
     expect(wind.now.speed).toBeCloseTo(12, 1);
     expect(wind.now.x).toBeCloseTo(-Math.sin(Math.PI / 18), 2);

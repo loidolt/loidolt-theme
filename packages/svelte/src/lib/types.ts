@@ -247,5 +247,37 @@ export interface WorldIsland {
   places: WorldPlace[];
 }
 
+/** Where on Earth an `IslandWorld` takes its time of day from. */
+export interface WorldLocation {
+  /** As it should read: "Denver". */
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** An IANA name, such as "America/Denver". */
+  timeZone: string;
+}
+
+/** Weather for an `IslandWorld`. Amounts go from 0 to 1. */
+export interface WorldWeather {
+  /** The conditions in words, such as "Light snow, 31°F". */
+  summary: string;
+  /** Who the weather comes from, linked next to it. */
+  source?: { name: string; href: string };
+  /** How much of the sky is covered. */
+  cloud?: number;
+  rain?: number;
+  snow?: number;
+  fog?: number;
+  thunder?: number;
+  /** How much of the ground is under snow. */
+  snowCover?: number;
+  /** In metres per second. */
+  wind?: number;
+  /** The strongest gusts, in metres per second. */
+  gusts?: number;
+  /** Where the wind comes from, in degrees: 0 is north, 90 is east. */
+  windFrom?: number;
+}
+
 /** What someone can steer between the islands of an `IslandWorld`. */
 export type WorldVehicle = 'boat' | 'plane';

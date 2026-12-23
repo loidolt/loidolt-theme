@@ -2,9 +2,10 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { observeColorScheme } from '../token-colors.svelte.js';
-  import type { WorldIsland, WorldVehicle } from '../types.js';
+  import type { WorldIsland, WorldLocation, WorldVehicle, WorldWeather } from '../types.js';
   import { cx } from '../utils.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
+  import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
   import Spinner from './Spinner.svelte';
@@ -20,6 +21,10 @@
     homeHref: string;
     /** Lets people steer a boat or a small plane between the islands. */
     vehicles?: boolean;
+    /** Whose time of day it is on the islands. Without one, time passes as people travel. */
+    location?: WorldLocation | null;
+    /** The weather on the islands. It can change at any time. */
+    weather?: WorldWeather | null;
     /** Shown behind the islands until they are there, and instead of them if they cannot be. */
     fallback?: Snippet;
     /** Under the guide, such as a link to a page without 3D. */
@@ -35,6 +40,8 @@
     description,
     homeHref,
     vehicles = true,
+    location = null,
+    weather = null,
     fallback,
     actions,
     class: className,
@@ -68,7 +75,7 @@
   const verb = $derived(vehicle === 'plane' ? 'Land' : 'Dock');
 
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
-  const content = $derived(JSON.stringify(islands));
+  const content = $derived(JSON.stringify([islands, location]));
   const mount = (node: HTMLDivElement) => {
     void content;
     return untrack(() => build(node));
@@ -83,6 +90,7 @@
     createWorldStage(node, {
       islands,
       labels: () => labels,
+      location,
       calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
       onpick(id, place) {
         if (place) {
@@ -184,6 +192,54 @@
     steer();
   }
 
+  /** What someone tries out instead of the real time and weather. */
+  let trial = $state<{ time?: string; weather?: number }>({});
+  const trying = $derived(
+    [trial.time, trial.weather === undefined ? undefined : WEATHERS[trial.weather].name]
+      .filter(Boolean)
+      .join(', ')
+  );
+  function live() {
+    trial = {};
+    stage?.live();
+    // The button that was pressed is gone.
+    void tick().then(() => later?.focus({ preventScroll: true }));
+  }
+  let later = $state<HTMLButtonElement | null>(null);
+  $effect(() => {
+    const tried = trial.weather;
+    stage?.setWeather(tried === undefined ? readWeather(weather) : WEATHERS[tried].weather);
+  });
+
+  /** The time at the location. Only known in the browser: a page can come from a cache. */
+  let time = $state('');
+  $effect(() => {
+    if (!location) return;
+    const { timeZone } = location;
+    const tell = () =>
+      (time = new Date().toLocaleTimeString('en-US', {
+        timeZone,
+        hour: 'numeric',
+        minute: '2-digit',
+      }));
+    tell();
+    const ticking = setInterval(tell, 10_000);
+    return () => clearInterval(ticking);
+  });
+
+  /** Whether the last thing someone used was the keyboard, so that the focus has to be seen. */
+  let keys = $state(false);
+  const watch = (node: HTMLElement) => {
+    const onkey = () => (keys = true);
+    const onpointer = () => (keys = false);
+    node.addEventListener('keydown', onkey, true);
+    node.addEventListener('pointerdown', onpointer, true);
+    return () => {
+      node.removeEventListener('keydown', onkey, true);
+      node.removeEventListener('pointerdown', onpointer, true);
+    };
+  };
+
   /** Next to the picture on a wide screen, below it on a narrow one. */
   const beside = () => guide !== null && getComputedStyle(guide).position === 'absolute';
   const entry = (place: string) =>
@@ -220,6 +276,7 @@
   aria-labelledby={`${uid}-title`}
   data-status={status}
   data-driving={driving || undefined}
+  {@attach watch}
   {...rest}
 >
   <div class="ldt-world__stage">
@@ -342,9 +399,31 @@
           {/if}
         </div>
         <div class="ldt-world__group">
-          <IconButton label="Next time of day" size="sm" onclick={() => stage?.pass()}>
+          {#if trying}
+            <Button size="sm" variant="ghost" onclick={live}>
+              {location || weather ? 'Back to live' : 'Back'}
+            </Button>
+          {/if}
+          <IconButton
+            label="Next time of day"
+            size="sm"
+            onclick={() => (trial = { ...trial, time: stage?.pass() })}
+            bind:ref={later}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true"
               ><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10" /></svg
+            >
+          </IconButton>
+          <IconButton
+            label="Next weather"
+            size="sm"
+            onclick={() =>
+              (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"
+              ><path
+                d="M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2"
+              /></svg
             >
           </IconButton>
           {#if !driving}
@@ -391,11 +470,33 @@
         {vehicle === 'boat' ? 'Sail on' : vehicle === 'plane' ? 'Fly on' : 'All islands'}
       </a>
     {/if}
-    <h1 id={`${uid}-title`} class="ldt-world__title" tabindex="-1" bind:this={heading}>
+    <h1
+      id={`${uid}-title`}
+      class="ldt-world__title"
+      tabindex="-1"
+      data-quiet={keys ? undefined : ''}
+      bind:this={heading}
+    >
       {island?.name ?? title}
     </h1>
     {#if island ? island.description : description}
       <p class="ldt-world__description">{island ? island.description : description}</p>
+    {/if}
+    {#if location || weather || trying}
+      <p class="ldt-world__weather">
+        <span role="status"
+          >{#if trying}Preview: {trying}{/if}</span
+        >
+        {#if !trying}
+          {#if location}{location.name}{#if time}, {time}{/if}.{/if}
+          {#if weather}
+            {weather.summary}.
+            {#if weather.source}
+              <a href={weather.source.href}>Weather by {weather.source.name}</a>
+            {/if}
+          {/if}
+        {/if}
+      </p>
     {/if}
     {#if island?.href}
       <Button

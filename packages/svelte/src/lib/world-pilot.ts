@@ -159,6 +159,8 @@ export function createPilot(
     return { x, z };
   }
 
+  const landAt = (x: number, z: number) => groundAt(harbours, x, z);
+
   /** Lets the wind lean on it, and works out where that carries it. */
   function blow(seconds: number, air: Air) {
     const before = Math.hypot(felt.x, felt.z);
@@ -174,6 +176,13 @@ export function createPilot(
     const out = Math.hypot(outX, outZ);
     // It never carries anyone over the edge of the sea.
     if (outX * felt.x + outZ * felt.z > 0) amount *= clamp((sea.radius - out) / 8, 0, 1);
+    // Nor onto a shore: the water that runs back from it holds a boat off.
+    if (!flying && strength > 0) {
+      const [wayX, wayZ] = [felt.x / strength, felt.z / strength];
+      if ([1.5, 3].some((far) => landAt(craft.x + wayX * far, craft.z + wayZ * far) > 0)) {
+        amount = 0;
+      }
+    }
     const settle = 1 - Math.exp(-2 * seconds);
     drift.x += (felt.x * amount - drift.x) * settle;
     drift.z += (felt.z * amount - drift.z) * settle;
@@ -275,7 +284,7 @@ export function createPilot(
     const blown = carried ? ahead / Math.max(craft.speed, 4) : 0;
     const x = craft.x + Math.cos(craft.heading) * ahead + drift.x * blown;
     const z = craft.z + Math.sin(craft.heading) * ahead + drift.z * blown;
-    return groundAt(harbours, x, z);
+    return landAt(x, z);
   }
 
   return {

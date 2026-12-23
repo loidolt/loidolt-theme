@@ -61,13 +61,13 @@ export function shoreMap(
 }
 
 /** Height of the water, the same as in the shader below. */
-export function swellAt(x: number, z: number, time: number, shore: number) {
+export function swellAt(x: number, z: number, time: number, shore: number, rough = 1) {
   let height = 0;
   for (const each of SWELLS) {
     const wave = (2 * Math.PI) / each.length;
     height += Math.sin((x * each.x + z * each.z) * wave + time * each.pace) * each.height;
   }
-  return height * smoothstep(0.5, REACH - 1, shore);
+  return height * rough * smoothstep(0.5, REACH - 1, shore);
 }
 
 /** The sea: one disc that travels with the camera, finer in the middle. */
@@ -106,6 +106,9 @@ export function createSea(
     /** Where the boat's lamp is, and which way it shines. */
     beam: { value: new THREE.Vector4() },
     beamGlow: { value: 0 },
+    /** How high the swell runs; 1 in a breeze. */
+    rough: { value: 1 },
+    rain: { value: 0 },
   };
   const swells = SWELLS.map(({ x, z, height, length, pace }) => {
     const wave = (2 * Math.PI) / length;
@@ -118,7 +121,7 @@ export function createSea(
   const shared = /* glsl */ `
     uniform sampler2D shores;
     uniform vec3 square;
-    uniform float time;
+    uniform float time, rough;
     float shoreAt(vec2 p) {
       vec2 at = (p - square.xy) / square.z + 0.5;
       vec2 inside = step(vec2(0.0), at) * step(at, vec2(1.0));
@@ -129,7 +132,7 @@ export function createSea(
       vec3 sum = vec3(0.0);
       float s;
       ${swells}
-      return sum * smoothstep(0.5, ${(REACH - 1).toFixed(1)}, shore);
+      return sum * rough * smoothstep(0.5, ${(REACH - 1).toFixed(1)}, shore);
     }`;
 
   // Rings that grow with their distance.
@@ -167,7 +170,7 @@ export function createSea(
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 zenith, horizon, sun, direction, deep, shallow, foam, warm;
-        uniform float night, risen, clear, sight, glow, beamGlow;
+        uniform float night, risen, clear, sight, glow, beamGlow, rain, cloud;
         uniform vec4 lights[${LIGHTS}];
         uniform vec4 beam;
         varying vec3 world;
@@ -211,8 +214,19 @@ export function createSea(
           float bright = mix(1.0, 0.26, night);
           vec2 lie = vec2(dot(p, vec2(0.86, 0.51)), dot(p, vec2(-0.51, 0.86)));
           float stroke = noise(vec2(lie.x * 1.9 + time * 0.9, lie.y * 0.34)) * 0.7 + noise(lie * vec2(4.2, 0.9)) * 0.3;
-          float crest = smoothstep(0.02, 0.26, wave.x) * smoothstep(0.6, 0.72, noise(p * 0.16 + time * 0.04) + 0.12);
-          colour = mix(colour, foam * bright, smoothstep(0.64, 0.7, stroke) * crest * 0.42 * fine);
+          float crest = smoothstep(0.02, 0.26, wave.x) * smoothstep(0.6, 0.72, noise(p * 0.16 + time * 0.04) + rough * 0.32 - 0.2);
+          colour = mix(colour, foam * bright, smoothstep(0.64, 0.7, stroke) * crest * min(0.8, 0.12 + rough * 0.3) * fine);
+
+          // Rain draws small rings, each in its own square of the water.
+          if (rain > 0.01) {
+            vec2 square = floor(p * 1.4);
+            float seed = hash(square);
+            float beat = fract(time * 1.3 + seed * 7.0);
+            vec2 heart = vec2(hash(square + 3.1), hash(square + 8.7)) * 0.5 + 0.25;
+            float round = abs(length(fract(p * 1.4) - heart) - beat * 0.24);
+            float drop = fall(0.015, 0.05, round) * (1.0 - beat) * step(seed, rain * 0.85);
+            colour = mix(colour, mix(horizon, foam, 0.4) * mix(1.0, 0.6, night), drop * 0.6 * (1.0 - smoothstep(14.0, 45.0, away)));
+          }
 
           float rough = noise(p * 1.35 + time * 0.12);
           float lap = shore + (rough - 0.5) * 1.1 + sin(time * 0.8 + noise(p * 0.2) * 6.0) * 0.22;

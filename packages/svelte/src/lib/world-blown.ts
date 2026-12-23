@@ -1,5 +1,6 @@
 /** What the wind moves by itself: trees, cloth and smoke. All of it happens on the graphics chip. */
 
+import type { Quality } from './world-quality.js';
 import { WIND, type WorldWind } from './world-wind.js';
 
 /** Adds the wind to one of three's own materials, moving `transformed`. */
@@ -144,6 +145,91 @@ export function createSmoke(
       uniforms.tint.value.copy(light.air).lerp(light.horizon, 0.45).multiplyScalar(1.1);
       uniforms.tall.value = pixels;
       uniforms.sight.value.set(fog.near, fog.far);
+    },
+  };
+}
+
+/** Side of the square around the camera that mist drifts in. */
+const FIELD = 110;
+
+/** Banks of mist that drift over the water with the wind, on days with fog. */
+export function createMist(THREE: any, wind: WorldWind, quality: Quality) {
+  const count = { low: 8, medium: 16, high: 26 }[quality];
+  const uniforms = {
+    ...wind.uniforms,
+    eye: { value: new THREE.Vector3() },
+    tint: { value: new THREE.Color() },
+    strength: { value: 0 },
+  };
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute(
+    'seed',
+    new THREE.InstancedBufferAttribute(
+      new Float32Array(Array.from({ length: count * 3 }, () => Math.random())),
+      3
+    )
+  );
+  geometry.instanceCount = count;
+  const mist = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 seed;
+        uniform vec2 windDrift;
+        uniform vec3 eye;
+        varying vec2 at;
+        varying float thick;
+        void main() {
+          at = position.xy;
+          vec2 own = windDrift * (0.5 + seed.z * 0.3);
+          vec2 place = mod(seed.xy * ${FIELD.toFixed(1)} + own - eye.xz, ${FIELD.toFixed(1)}) - ${(FIELD / 2).toFixed(1)};
+          float away = length(place);
+          // Gone before it comes too close, and at the edge where it comes back in.
+          thick = smoothstep(9.0, 22.0, away) * (1.0 - smoothstep(${(FIELD * 0.34).toFixed(1)}, ${(FIELD * 0.5).toFixed(1)}, away));
+          vec4 seen = viewMatrix * vec4(place.x + eye.x, 1.3 + seed.z * 1.6, place.y + eye.z, 1.0);
+          seen.xy += position.xy * vec2(9.0 + seed.z * 7.0, 1.5 + seed.x * 1.5);
+          gl_Position = projectionMatrix * seen;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 tint;
+        uniform float strength;
+        varying vec2 at;
+        varying float thick;
+        void main() {
+          float round = max(0.0, 1.0 - dot(at, at));
+          gl_FragColor = vec4(tint, round * round * thick * strength);
+          #include <colorspace_fragment>
+        }`,
+    })
+  );
+  mist.frustumCulled = false;
+  mist.renderOrder = 1;
+  mist.raycast = () => {};
+  mist.visible = false;
+  return {
+    mist,
+    update(
+      light: { horizon: any; air: any },
+      fog: number,
+      speed: number,
+      eye: { x: number; y: number; z: number }
+    ) {
+      // A strong wind tears it apart.
+      uniforms.strength.value = Math.min(1, fog * 1.2) * 0.5 * (1 - Math.min(0.6, speed / 40));
+      mist.visible = fog > 0.05;
+      uniforms.eye.value.set(eye.x, eye.y, eye.z);
+      uniforms.tint.value.copy(light.horizon).lerp(light.air, 0.25).multiplyScalar(1.08);
+    },
+    setQuality(next: Quality) {
+      geometry.instanceCount = Math.min(count, { low: 8, medium: 16, high: 26 }[next]);
     },
   };
 }

@@ -93,7 +93,7 @@ export function createWind(THREE: any, calm = false) {
 
   function update(seconds: number, eye: { x: number; z: number }) {
     if (calm) return;
-    const share = 1 - Math.exp(-seconds / 7);
+    const share = 1 - Math.exp(-seconds / 4);
     now.speed += (goal.speed - now.speed) * share;
     extra += (goal.extra - extra) * share;
     const turn = (((goal.angle - angle) % TURN) + TURN * 1.5) % TURN;
