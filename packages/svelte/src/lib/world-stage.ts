@@ -15,7 +15,7 @@ import {
   type Rock,
 } from './world-pilot.js';
 import { createSea, shoreMap, swellAt } from './world-sea.js';
-import { guessQuality } from './world-quality.js';
+import { createPace, guessQuality } from './world-quality.js';
 import { ARRIVAL, createSky, hourAt, HOURS } from './world-sky.js';
 import {
   buildBoat,
@@ -333,10 +333,13 @@ export async function createWorldStage(
   const { islands, labels, calm } = options;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  const quality = guessQuality();
-  renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality])
-  );
+  let quality = guessQuality();
+  /** How many pixels to draw for each on the page. */
+  const sharpen = (sharpness: number) =>
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality]) * sharpness
+    );
+  sharpen(1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Nothing that casts a shadow moves by itself.
@@ -1829,10 +1832,27 @@ export async function createWorldStage(
     beamGlow.value = 1;
   }
 
+  const pace = createPace(quality, (level) => {
+    quality = level.quality;
+    sharpen(level.sharpness);
+    fall.setQuality(quality);
+    mist.setQuality(quality);
+    const size = quality === 'high' ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.setScalar(size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      shadows = true;
+    }
+    dirty = true;
+  });
+
   let last = 0;
   let clock = 0;
   function frame(time: number) {
     const seconds = Math.min(0.05, (time - last) / 1000);
+    // Without motion, frames come only when something changes, which tells nothing about speed.
+    if (!calm) pace.tick(time - last);
     last = time;
     if (calm && !dirty && !driving()) return;
     dirty = false;

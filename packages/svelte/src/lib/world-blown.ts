@@ -151,10 +151,10 @@ export function createSmoke(
 
 /** Side of the square around the camera that mist drifts in. */
 const FIELD = 110;
+const BANKS: Record<Quality, number> = { low: 8, medium: 16, high: 26 };
 
 /** Banks of mist that drift over the water with the wind, on days with fog. */
 export function createMist(THREE: any, wind: WorldWind, quality: Quality) {
-  const count = { low: 8, medium: 16, high: 26 }[quality];
   const uniforms = {
     ...wind.uniforms,
     eye: { value: new THREE.Vector3() },
@@ -170,11 +170,11 @@ export function createMist(THREE: any, wind: WorldWind, quality: Quality) {
   geometry.setAttribute(
     'seed',
     new THREE.InstancedBufferAttribute(
-      new Float32Array(Array.from({ length: count * 3 }, () => Math.random())),
+      new Float32Array(Array.from({ length: BANKS.high * 3 }, () => Math.random())),
       3
     )
   );
-  geometry.instanceCount = count;
+  geometry.instanceCount = BANKS[quality];
   const mist = new THREE.Mesh(
     geometry,
     new THREE.ShaderMaterial({
@@ -229,7 +229,7 @@ export function createMist(THREE: any, wind: WorldWind, quality: Quality) {
       uniforms.tint.value.copy(light.horizon).lerp(light.air, 0.25).multiplyScalar(1.08);
     },
     setQuality(next: Quality) {
-      geometry.instanceCount = Math.min(count, { low: 8, medium: 16, high: 26 }[next]);
+      geometry.instanceCount = BANKS[next];
     },
   };
 }
