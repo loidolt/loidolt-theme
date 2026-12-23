@@ -280,17 +280,19 @@
     if (!drawn) return;
     const read = () => {
       const { left, top, width, height } = node.getBoundingClientRect();
-      const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].map((each) => {
+      const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
         const box = each.getBoundingClientRect();
+        if (box.width === 0) return [];
         return { each, box: [box.left - left, box.top - top, box.right - left, box.bottom - top] };
       });
       const of = (name: string) => boxes.find(({ each }) => each.dataset.covers === name)?.box;
       const card = of('card');
+      const grips = of('grips');
       const wide = !card || card[2] - card[0] < width * 0.6;
       drawn.setMargins({
         left: card && wide ? card[2] : 0,
         top: of('top')?.[3] ?? 0,
-        bottom: card && !wide ? height - card[1] : 0,
+        bottom: card && !wide ? height - card[1] : grips ? height - grips[1] : 0,
         taken: boxes.map(({ box }) => box as [number, number, number, number]),
       });
     };
@@ -549,7 +551,7 @@
           near={nearby}
           onstop={() => drive(null)}
         />
-      {:else if vehicles}
+      {:else if vehicles && !found.place}
         <div class="ldt-world__start" data-covers="start" role="group" aria-label="Travel">
           <Button
             variant="ghost"

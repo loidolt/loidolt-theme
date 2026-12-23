@@ -1083,8 +1083,6 @@ export async function createWorldStage(
   let helm: Helm = { turn: 0, push: 0 };
   let close: string | null = null;
   const driving = () => vehicle !== null && visiting === null;
-  /** Whether someone is inside a place, where everything is small. */
-  const closeUp = () => selected !== null && now.distance < 14;
 
   function head(destination: Destination | null) {
     if (vehicle) pilots[vehicle].goTo(destination);
@@ -1360,10 +1358,10 @@ export async function createWorldStage(
     const stand = slot.stands.find((each) => each.path === path);
     if (stand) {
       const middle = stand.group.getWorldPosition(new THREE.Vector3());
-      const half = ITEM_SIZE * 0.95;
+      const half = ITEM_SIZE * 1.15;
       return frameAll(
         [-1, 1].flatMap((x) =>
-          [-0.35, 1.25].map((y) => {
+          [-0.75, 1.4].map((y) => {
             const point = new THREE.Vector3(x * half, y * ITEM_SIZE, 0);
             return point.applyAxisAngle(new THREE.Vector3(0, 1, 0), theta).add(middle);
           })
@@ -1566,11 +1564,15 @@ export async function createWorldStage(
               surface.roughness = 0.62;
             }
             surface.side = THREE.DoubleSide;
+            // Pure white would burn out in the sun, and lose its shape with it.
+            const { r = 0, g = 0, b = 0 } = surface.map ? {} : (surface.color ?? {});
+            const glare = Math.max(r, g, b) / 0.5;
             // Bare CAD shapes take the accent, as in ModelViewer.
             surface.envMap = mirror();
             mirrors.push(surface);
             const bare =
               !surface.name && !surface.map && surface.color?.getHexString() === 'ffffff';
+            if (glare > 1) surface.color.multiplyScalar(1 / glare);
             return bare ? paint('accent', true) : surface;
           });
           if (part.material.length === 1) part.material = part.material[0];
