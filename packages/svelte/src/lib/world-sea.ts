@@ -1,267 +1,409 @@
-import { NOISE, type Sky } from './world-sky.js';
+import { AIR, AIR_UNIFORMS, LAMPLIGHT, NOISE } from './world-air.js';
+import type { Quality } from './world-quality.js';
+import { createRipples, type Ripples } from './world-ripples.js';
+import { drawRuffle } from './world-ruffle.js';
+import type { Shores } from './world-shore.js';
+import type { Sky } from './world-sky.js';
+import { createWaves, WAVES, type Breeze } from './world-waves.js';
+import { WIND } from './world-wind.js';
 
-/** Direction, height, length and pace of each swell. Few and simple, so a boat rides them well. */
-const SWELLS = [
-  { x: 0.86, z: 0.51, height: 0.17, length: 21, pace: 1.05 },
-  { x: -0.42, z: 0.91, height: 0.11, length: 12.5, pace: 1.35 },
-  { x: 0.97, z: -0.26, height: 0.06, length: 7.3, pace: 1.8 },
-  { x: 0.24, z: 0.97, height: 0.03, length: 4.1, pace: 2.4 },
-];
-/** Distance from the shore over which the swell comes up, and that the map of shores reaches. */
-const REACH = 12;
-const CELLS = 384;
-export const LIGHTS = 8;
-
-const smoothstep = (from: number, to: number, value: number) => {
-  const along = Math.min(1, Math.max(0, (value - from) / (to - from)));
-  return along * along * (3 - 2 * along);
+/** What each level draws: corners of the sea, the living water around a boat, and the extras. */
+const LEVELS: Record<
+  Quality,
+  {
+    around: number;
+    growth: number;
+    cells: number;
+    cell: number;
+    shadows: number;
+    mirror: number;
+    sharp: number;
+  }
+> = {
+  low: { around: 80, growth: 1.095, cells: 80, cell: 0.46, shadows: 0, mirror: 0, sharp: 1 },
+  medium: { around: 112, growth: 1.07, cells: 112, cell: 0.38, shadows: 1, mirror: 1, sharp: 2 },
+  high: { around: 160, growth: 1.05, cells: 144, cell: 0.32, shadows: 1, mirror: 2, sharp: 4 },
 };
+/** Units of the world that the drawing of small water covers, once for each time it is used. */
+const TILES = [13.7, 4.9] as const;
 
-/** How far each point of the water is from land, on a grid over a square of the world. */
-export function shoreMap(
-  land: (x: number, z: number) => boolean,
-  middle: { x: number; z: number },
-  size: number,
-  cells = CELLS
-) {
-  const cell = size / cells;
-  const far = new Float32Array(cells * cells).fill(1e4);
-  for (let row = 0; row < cells; row += 1) {
-    const z = middle.z + (row + 0.5) * cell - size / 2;
-    for (let column = 0; column < cells; column += 1) {
-      if (land(middle.x + (column + 0.5) * cell - size / 2, z)) far[row * cells + column] = 0;
-    }
-  }
-  // Two sweeps that hand each cell's distance on to its neighbours.
-  const near = (at: number, column: number, row: number, dx: number, dz: number) => {
-    const [c, r] = [column + dx, row + dz];
-    if (c < 0 || r < 0 || c >= cells || r >= cells) return;
-    far[at] = Math.min(far[at], far[r * cells + c] + Math.hypot(dx, dz) * cell);
-  };
-  for (let at = 0; at < far.length; at += 1) {
-    const [column, row] = [at % cells, Math.floor(at / cells)];
-    near(at, column, row, -1, 0);
-    near(at, column, row, 0, -1);
-    near(at, column, row, -1, -1);
-    near(at, column, row, 1, -1);
-  }
-  for (let at = far.length - 1; at >= 0; at -= 1) {
-    const [column, row] = [at % cells, Math.floor(at / cells)];
-    near(at, column, row, 1, 0);
-    near(at, column, row, 0, 1);
-    near(at, column, row, 1, 1);
-    near(at, column, row, -1, 1);
-  }
-  return (x: number, z: number) => {
-    const column = Math.floor((x - middle.x + size / 2) / cell);
-    const row = Math.floor((z - middle.z + size / 2) / cell);
-    const outside = column < 0 || row < 0 || column >= cells || row >= cells;
-    return outside ? 1e4 : far[row * cells + column];
-  };
+export interface SeaOptions {
+  sky: Sky;
+  shores: Shores;
+  /** The square of the world that `shores` covers. */
+  middle: { x: number; z: number };
+  size: number;
+  /** From `createWind`: the gusts that ruffle the water are the ones that bend the trees. */
+  wind: { uniforms: Record<string, { value: any }> };
+  quality: Quality;
+  /** The water stands still. */
+  calm?: boolean;
 }
 
-/** Height of the water, the same as in the shader below. */
-export function swellAt(x: number, z: number, time: number, shore: number, rough = 1) {
-  let height = 0;
-  for (const each of SWELLS) {
-    const wave = (2 * Math.PI) / each.length;
-    height += Math.sin((x * each.x + z * each.z) * wave + time * each.pace) * each.height;
-  }
-  return height * rough * smoothstep(0.5, REACH - 1, shore);
-}
-
-/** The sea: one disc that travels with the camera, finer in the middle. */
-export function createSea(
-  THREE: any,
-  sky: Sky,
-  shoreAt: (x: number, z: number) => number,
-  middle: { x: number; z: number },
-  size: number
-) {
-  const data = new Uint8Array(CELLS * CELLS);
-  for (let row = 0; row < CELLS; row += 1) {
-    for (let column = 0; column < CELLS; column += 1) {
-      const x = middle.x + ((column + 0.5) / CELLS - 0.5) * size;
-      const z = middle.z + ((row + 0.5) / CELLS - 0.5) * size;
-      data[row * CELLS + column] = Math.min(1, shoreAt(x, z) / REACH) * 255;
-    }
-  }
-  const shores = new THREE.DataTexture(data, CELLS, CELLS, THREE.RedFormat);
-  shores.minFilter = shores.magFilter = THREE.LinearFilter;
-  shores.unpackAlignment = 1;
-  shores.needsUpdate = true;
-
-  const uniforms = {
-    ...sky.uniforms,
-    deep: { value: sky.now.deep },
-    shallow: { value: sky.now.shallow },
-    foam: { value: new THREE.Color() },
-    shores: { value: shores },
-    square: { value: new THREE.Vector3(middle.x, middle.z, size) },
-    clear: { value: 60 },
-    sight: { value: 200 },
-    glow: { value: 0 },
-    lights: { value: Array.from({ length: LIGHTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
-    warm: { value: new THREE.Color(0xffb45c) },
-    /** Where the boat's lamp is, and which way it shines. */
-    beam: { value: new THREE.Vector4() },
-    beamGlow: { value: 0 },
-    /** How high the swell runs; 1 in a breeze. */
-    rough: { value: 1 },
-    rain: { value: 0 },
-  };
-  const swells = SWELLS.map(({ x, z, height, length, pace }) => {
-    const wave = (2 * Math.PI) / length;
-    const phase = `dot(p, vec2(${x.toFixed(3)}, ${z.toFixed(3)})) * ${wave.toFixed(4)} + time * ${pace.toFixed(3)}`;
-    return `
-      s = ${phase};
-      sum.x += sin(s) * ${height.toFixed(3)};
-      sum.yz += cos(s) * ${(height * wave).toFixed(5)} * vec2(${x.toFixed(3)}, ${z.toFixed(3)});`;
-  }).join('');
-  const shared = /* glsl */ `
-    uniform sampler2D shores;
-    uniform vec3 square;
-    uniform float time, rough;
-    float shoreAt(vec2 p) {
-      vec2 at = (p - square.xy) / square.z + 0.5;
-      vec2 inside = step(vec2(0.0), at) * step(at, vec2(1.0));
-      return mix(1.0, texture2D(shores, at).r, inside.x * inside.y) * ${REACH.toFixed(1)};
-    }
-    // Height, and how steeply it rises along x and z.
-    vec3 swell(vec2 p, float shore) {
-      vec3 sum = vec3(0.0);
-      float s;
-      ${swells}
-      return sum * rough * smoothstep(0.5, ${(REACH - 1).toFixed(1)}, shore);
-    }`;
-
-  // Rings that grow with their distance.
-  const [around, rings] = [96, 84];
+/** A sheet that is finest in front of its middle, where the camera looks. */
+function sheet(THREE: any, around: number, growth: number) {
   const points: number[] = [0, 0, 0];
   const faces: number[] = [];
-  let radius = 0.6;
-  for (let ring = 0; ring < rings; ring += 1) {
+  let radius = 0.7;
+  for (let ring = 0; radius < 1000; ring += 1) {
     for (let step = 0; step < around; step += 1) {
-      const angle = ((step + (ring % 2) / 2) / around) * Math.PI * 2;
+      const share = ((step + (ring % 2) / 2) / around) * 2 - 1;
+      const angle = Math.PI * (0.35 * share + 0.65 * share ** 3);
       points.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
       const here = 1 + ring * around + step;
       const next = 1 + ring * around + ((step + 1) % around);
       if (ring === 0) faces.push(0, next, here);
       else faces.push(here - around, next, here, here - around, next - around, next);
     }
-    radius = Math.max(radius + 0.55, radius * 1.075);
+    radius = Math.max(radius + 0.5, radius * growth);
   }
-  const disc = new THREE.BufferGeometry();
-  disc.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  disc.setIndex(faces);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setIndex(faces);
+  return geometry;
+}
 
-  const water = new THREE.Mesh(
-    disc,
-    new THREE.ShaderMaterial({
-      uniforms,
-      side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec3 world;
-        ${shared}
-        void main() {
-          world = (modelMatrix * vec4(position, 1.0)).xyz;
-          world.y = swell(world.xz, shoreAt(world.xz)).x;
-          gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 zenith, horizon, sun, direction, deep, shallow, foam, warm;
-        uniform float night, risen, clear, sight, glow, beamGlow, rain, cloud;
-        uniform vec4 lights[${LIGHTS}];
-        uniform vec4 beam;
-        varying vec3 world;
-        ${shared}
-        ${NOISE}
-        void main() {
-          vec2 p = world.xz;
-          float shore = shoreAt(p);
-          vec3 wave = swell(p, shore);
-          vec3 back = cameraPosition - world;
-          float away = length(back);
-          back /= away;
-          // Detail fades with distance, before it turns into sparkle.
-          float fine = 1.0 - smoothstep(40.0, 150.0, away);
-          vec2 chop = vec2(
-            noise(p * 0.9 + vec2(time * 0.5, 0.0)) - noise(p * 0.9 + vec2(time * 0.5, 7.7)),
-            noise(p * 1.1 + vec2(3.1, -time * 0.45)) - noise(p * 1.1 + vec2(9.4, -time * 0.45))
-          );
-          vec3 normal = normalize(vec3(-wave.y * 1.7 - chop.x * 0.055 * fine, 1.0, -wave.z * 1.7 - chop.y * 0.055 * fine));
+/** The sea: waves from the wind, surf on the shores, and water that answers to a boat. */
+export function createSea(THREE: any, options: SeaOptions) {
+  const { sky, shores, middle, size, wind } = options;
+  let { calm = false } = options;
+  const waves = createWaves(shores);
 
-          // Painted in a few flat tones rather than one smooth one.
-          float open = smoothstep(0.2, 6.5, shore + (noise(p * 0.5) - 0.5) * 1.6);
-          vec3 colour = mix(shallow, deep, floor(open * 4.0 + 0.5) / 4.0 * 0.5 + open * 0.5);
-          float slope = dot(normal, normalize(vec3(direction.x, 0.55, direction.z)));
-          float tone = smoothstep(0.3, 0.68, slope + (noise(p * 0.32 + time * 0.05) - 0.5) * 0.12);
-          colour *= mix(0.78, 1.2, floor(tone * 3.0 + 0.5) / 3.0 * 0.6 + tone * 0.4);
+  const picture = (pixels: Uint8Array, side: number, wrap: any) => {
+    const made = new THREE.DataTexture(pixels, side, side, THREE.RGBAFormat);
+    made.minFilter = made.magFilter = THREE.LinearFilter;
+    made.wrapS = made.wrapT = wrap;
+    made.needsUpdate = true;
+    return made;
+  };
+  const coast = picture(shores.pixels, shores.cells, THREE.ClampToEdgeWrapping);
+  const ruffle = picture(drawRuffle(), 256, THREE.RepeatWrapping);
+  // Smaller copies for further away, so that it turns smooth there and not into sparkle.
+  ruffle.generateMipmaps = true;
+  ruffle.minFilter = THREE.LinearMipmapLinearFilter;
 
-          float graze = pow(1.0 - max(dot(normal, back), 0.0), 4.0);
-          vec3 bounce = reflect(-back, normal);
-          vec3 above = mix(horizon, zenith, smoothstep(0.0, 0.5, bounce.y));
-          float toSun = max(dot(bounce, direction), 0.0);
-          above = mix(above, sun, pow(toSun, 14.0) * 0.4 * risen * (1.0 - night * 0.5));
-          colour = mix(colour, above, 0.05 + graze * 0.42);
+  let ripples!: Ripples;
+  let pond: any = null;
+  const uniforms = {
+    // The shadows the islands cast, which three.js fills in.
+    ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+    ...sky.uniforms,
+    ...wind.uniforms,
+    deep: { value: sky.now.deep },
+    shallow: { value: sky.now.shallow },
+    foam: { value: new THREE.Color() },
+    shores: { value: coast },
+    square: { value: new THREE.Vector3(middle.x, middle.z, size) },
+    trains: { value: waves.trains },
+    strength: { value: 1 },
+    surf: { value: 0 },
+    ruffle: { value: ruffle },
+    /** How far the small water has drifted, once for each time it is drawn. */
+    drift: { value: new THREE.Vector2() },
+    pond: { value: null as any },
+    /** Middle of the living water, its size, and half of what of it is used. */
+    pondAt: { value: new THREE.Vector4(0, 0, 1, 1) },
+    rain: { value: 0 },
+    /** What lies on the water and keeps the light off it: place, and direction of the bow. */
+    hulls: { value: [new THREE.Vector4(1e6, 0, 1, 0), new THREE.Vector4(1e6, 0, 1, 0)] },
+  };
 
-          // Glints on the way to the sun, in dabs.
-          float dab = noise(p * vec2(1.5, 3.4) + vec2(time * 0.7, time * 0.4));
-          float glint = smoothstep(0.72, 0.8, dab + pow(toSun, 24.0) * 0.42 - 0.12);
-          colour = mix(colour, mix(sun, vec3(1.0), 0.25), glint * pow(toSun, 6.0) * risen * mix(0.85, 0.16, night) * (1.0 - smoothstep(90.0, 220.0, away)));
+  const shared = /* glsl */ `
+    uniform sampler2D pond;
+    uniform vec4 pondAt;
+    // Height, slope along x and z, and foam, from whatever moves through the water nearby.
+    vec4 pondWater(vec2 p) {
+      vec2 off = abs(p - pondAt.xy);
+      if (max(off.x, off.y) > pondAt.w) return vec4(0.0);
+      vec4 found = texture2D(pond, p / pondAt.z);
+      return vec4((found.xyz * 255.0 - 128.0) / vec3(254.0, 127.0, 127.0), found.w);
+    }
+    ${WAVES}`;
 
-          // Strokes along the crests, and foam that laps at the shore.
-          float bright = mix(1.0, 0.26, night);
-          vec2 lie = vec2(dot(p, vec2(0.86, 0.51)), dot(p, vec2(-0.51, 0.86)));
-          float stroke = noise(vec2(lie.x * 1.9 + time * 0.9, lie.y * 0.34)) * 0.7 + noise(lie * vec2(4.2, 0.9)) * 0.3;
-          float crest = smoothstep(0.02, 0.26, wave.x) * smoothstep(0.6, 0.72, noise(p * 0.16 + time * 0.04) + rough * 0.32 - 0.2);
-          colour = mix(colour, foam * bright, smoothstep(0.64, 0.7, stroke) * crest * min(0.8, 0.12 + rough * 0.3) * fine);
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    lights: true,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec3 world;
+      // Where this water is when it rests: what is drawn on it moves with it.
+      varying vec2 rest;
+      // Slope along x and z, how much it is squeezed together, and the gust there.
+      varying vec4 lean;
+      ${shared}
+      ${WIND}
+      #include <common>
+      #include <shadowmap_pars_vertex>
+      void main() {
+        rest = (modelMatrix * vec4(position, 1.0)).xz;
+        vec4 shore = shoreAt(rest);
+        vec3 moved;
+        vec2 slope;
+        float pinch;
+        swell(rest, openAt(shore), moved, slope, pinch);
+        moved.y += surfAt(rest, shore).x + pondWater(rest + moved.xz).x;
+        world = vec3(rest.x, 0.0, rest.y) + moved;
+        lean = vec4(slope, pinch, gustAt(world.xz) * min(1.0, windFlow.w / 8.0));
+        vec4 worldPosition = vec4(world, 1.0);
+        vec3 transformedNormal = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      }`,
+    fragmentShader: /* glsl */ `
+      ${AIR_UNIFORMS}
+      uniform vec3 deep, shallow, foam;
+      uniform float rain;
+      uniform vec4 hulls[2];
+      uniform vec2 drift;
+      uniform sampler2D ruffle;
+      varying vec3 world;
+      varying vec2 rest;
+      varying vec4 lean;
+      ${shared}
+      ${NOISE}
+      uniform vec4 windFlow;
+      ${AIR}
+      ${LAMPLIGHT}
+      #include <common>
+      #if SHADOWS > 0
+        #include <packing>
+        #include <bsdfs>
+        #include <lights_pars_begin>
+        #include <shadowmap_pars_fragment>
+        #include <shadowmask_pars_fragment>
+      #endif
+      // Foam is solid where there is much of it, and only lace where there is little.
+      float laced(float much, float lace) {
+        return smoothstep(lace * 0.92 + 0.03, lace * 0.92 + 0.15, much);
+      }
+      void main() {
+        vec2 p = world.xz;
+        vec4 shore = shoreAt(p);
+        vec4 living = pondWater(p);
+        vec2 slope = lean.xy;
+        float pinch = lean.z;
+        // Out at sea there is no surf to work out.
+        vec4 run = vec4(0.0);
+        if (shore.x < 7.5) run = surfAt(rest, shore);
+        slope += shore.yz * run.y + living.yz;
 
-          // Rain draws small rings, each in its own square of the water.
-          if (rain > 0.01) {
-            vec2 square = floor(p * 1.4);
-            float seed = hash(square);
-            float beat = fract(time * 1.3 + seed * 7.0);
-            vec2 heart = vec2(hash(square + 3.1), hash(square + 8.7)) * 0.5 + 0.25;
-            float round = abs(length(fract(p * 1.4) - heart) - beat * 0.24);
-            float drop = fall(0.015, 0.05, round) * (1.0 - beat) * step(seed, rain * 0.85);
-            colour = mix(colour, mix(horizon, foam, 0.4) * mix(1.0, 0.6, night), drop * 0.6 * (1.0 - smoothstep(14.0, 45.0, away)));
-          }
+        vec3 back = cameraPosition - world;
+        float away = length(back);
+        back /= away;
+        float fine = 1.0 - smoothstep(50.0, 170.0, away);
 
-          float rough = noise(p * 1.35 + time * 0.12);
-          float lap = shore + (rough - 0.5) * 1.1 + sin(time * 0.8 + noise(p * 0.2) * 6.0) * 0.22;
-          float edge = fall(0.5, 0.62, lap);
-          float ringing = fall(0.05, 0.16, abs(fract(lap * 0.46 - time * 0.07) - 0.5))
-            * smoothstep(0.42, 0.56, noise(p * 0.8 + 4.0)) * fall(1.2, 4.6, lap);
-          colour = mix(colour, foam * bright, max(edge * 0.92, ringing * 0.55));
+        // Small water, drawn twice at two sizes that drift with the wind.
+        vec2 aside = vec2(-windFlow.y, windFlow.x);
+        vec2 lie = vec2(dot(rest, windFlow.xy), dot(rest, aside));
+        vec4 broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
+        vec4 small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
+        float gust = lean.w;
+        // Behind land the water lies smooth; under a gust it turns rough and dark.
+        float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);
+        vec2 tiny = (broad.xy * 2.0 - 1.0) * 0.2 + (small.xy * 2.0 - 1.0) * 0.17;
+        tiny = (windFlow.xy * tiny.x + aside * tiny.y) * ruffled;
+        vec3 normal = normalize(vec3(-slope.x * 1.5 - tiny.x, 1.0, -slope.y * 1.5 - tiny.y));
 
-          // Lamps, drawn out toward whoever is looking.
-          vec3 shine = vec3(0.0);
-          for (int index = 0; index < ${LIGHTS}; index += 1) {
+        // What of the sun gets here, past the clouds and the islands.
+        float open = cloudShade(p);
+        #if SHADOWS > 0
+          open *= getShadowMask();
+        #endif
+
+        // Painted in a few flat tones rather than one smooth one.
+        float depth = smoothstep(0.2, 7.5, shore.x + (broad.a - 0.5) * 2.4);
+        vec3 colour = mix(shallow, deep, floor(depth * 4.0 + 0.5) / 4.0 * 0.5 + depth * 0.5);
+        float facing = dot(normal, normalize(vec3(direction.x, 0.55, direction.z)));
+        float tone = smoothstep(0.24, 0.76, facing + (small.a - 0.5) * 0.08);
+        colour *= mix(0.72, 1.24, floor(tone * 4.0 + 0.5) / 4.0 * 0.55 + tone * 0.45) * (1.0 - gust * 0.16) * mix(0.62, 1.0, open);
+        // Light that comes through the top of a wave.
+        float through = max(dot(-back, direction), 0.0);
+        colour += shallow * smoothstep(0.08, 0.5, pinch) * (0.12 + through * 0.5) * open * risen * (1.0 - night * 0.7);
+
+        // The sky in it, more of it the flatter one looks.
+        float graze = pow(1.0 - max(dot(normal, back), 0.0), 4.0);
+        vec3 bounce = reflect(-back, normal);
+        bounce.y = abs(bounce.y);
+        vec3 above = skyAt(bounce);
+        #if MIRROR > 0
+          // And the land behind it, as far as the map of shores tells where that is.
+          vec2 over = bounce.xz / max(length(bounce.xz), 0.001);
+          float climb = bounce.y / max(length(bounce.xz), 0.001);
+          float land = fall(0.1, 1.3, shoreAt(p + over * 2.6).x) * fall(0.35, 0.8, climb * 1.3);
+          #if MIRROR > 1
+            land = max(land, fall(0.1, 1.6, shoreAt(p + over * 6.5).x) * fall(0.35, 0.9, climb * 2.6));
+          #endif
+          above = mix(above, mix(deep, horizon, 0.16) * 0.8, land * 0.85);
+        #endif
+        colour = mix(colour, above, 0.05 + graze * mix(0.62, 0.42, min(1.0, ruffled)));
+
+        // Glints on the way to the sun, in dabs.
+        float toSun = max(dot(bounce, direction), 0.0);
+        float dab = 0.5 * small.b + 0.3 * broad.b + 0.2 * small.a;
+        float glint = smoothstep(0.62, 0.7, pow(toSun, 34.0) * 0.72 + dab * 0.34) * pow(toSun, 5.0);
+        colour = mix(colour, mix(sun, vec3(1.0), 0.3), glint * risen * open * mix(0.9, 0.3, night) * (1.0 - smoothstep(110.0, 260.0, away)));
+
+        // Foam: on waves that break, on the shore, and behind whatever moves.
+        float bright = mix(1.0, 0.26, night) * mix(0.72, 1.0, open);
+        float lace = mix(small.b, broad.b, 0.35);
+        float caps = smoothstep(0.2, 0.5, pinch + (broad.a - 0.5) * 0.22 + gust * 0.05) * fine;
+        if (windFlow.z > 8.0) {
+          // Strong wind pulls the foam into long streaks.
+          float streaks = texture2D(ruffle, lie * vec2(0.022, 0.12) - vec2(drift.x * 0.3, 0.0)).b;
+          caps = max(caps, fall(0.05, 0.3, streaks) * smoothstep(8.0, 18.0, windFlow.z) * (0.22 + gust * 0.35) * fine);
+        }
+        // Just behind a crest there is most of it, and it thins out until the next one.
+        float since = fract((run.w - 1.2) / 6.2832);
+        float beach = fall(0.8, 5.2, shore.x + (broad.a - 0.5) * 2.0) * (1.0 - shore.w * 0.6);
+        float broken = pow(1.0 - since, 2.6) * beach * min(1.1, 0.45 + strength * 0.4);
+        float edge = fall(0.28, 0.75, shore.x + (small.a - 0.5) * 0.7 - run.z * 0.45);
+        float much = max(max(caps * 0.85, broken), max(edge * 1.2, living.w * 1.15));
+        float white = laced(much, lace) * mix(0.8, 1.0, tone);
+        colour = mix(colour, foam * bright * mix(0.82, 1.0, tone), white * 0.92);
+        // The last of it lies as a pale film.
+        colour = mix(colour, shallow * 1.25, (1.0 - white) * min(1.0, living.w * 0.8 + broken * 0.35) * 0.45);
+
+        for (int index = 0; index < 2; index += 1) {
+          vec4 hull = hulls[index];
+          vec2 off = p - hull.xy;
+          vec2 near = vec2(dot(off, hull.zw), dot(off, vec2(-hull.w, hull.z))) / vec2(1.7, 0.85);
+          colour *= 1.0 - fall(0.75, 1.3, length(near)) * 0.4;
+        }
+
+        // Rain draws small rings, each in its own square of the water.
+        if (rain > 0.01) {
+          float close = 1.0 - smoothstep(14.0, 45.0, away);
+          vec2 square = floor(p * 1.4);
+          float seed = hash(square);
+          float beat = fract(time * 1.3 + seed * 7.0);
+          vec2 heart = vec2(hash(square + 3.1), hash(square + 8.7)) * 0.5 + 0.25;
+          float round = abs(length(fract(p * 1.4) - heart) - beat * 0.24);
+          float drop = fall(0.015, 0.05, round) * (1.0 - beat) * step(seed, rain * 0.85);
+          colour = mix(colour, mix(horizon, foam, 0.4) * mix(1.0, 0.6, night), drop * 0.6 * close);
+          // Further out it only makes the water dull.
+          colour = mix(colour, horizon * 0.8, rain * 0.12 * (1.0 - close));
+        }
+
+        // Lamps light the water up, and lie in it drawn out toward whoever is looking.
+        if (glow > 0.001) {
+          float broke = smoothstep(0.3, 0.7, small.a * 0.6 + broad.b * 0.4);
+          float streaks = 0.0;
+          for (int index = 0; index < AIR_LAMPS; index += 1) {
             vec4 light = lights[index];
             if (light.w <= 0.0) continue;
             vec2 off = p - light.xz;
             vec2 toward = normalize(cameraPosition.xz - light.xz);
             float along = dot(off, toward);
-            float across = dot(off, vec2(-toward.y, toward.x)) + chop.x * 1.4;
-            float pool = exp(-dot(off, off) / (light.w * light.w * 0.5));
-            float streak = exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17);
-            shine += warm * (pool * 0.34 + streak * 0.6 * smoothstep(0.32, 0.62, noise(p * vec2(1.6) + time * 0.6)));
+            float across = dot(off, vec2(-toward.y, toward.x)) + (tiny.x + slope.x * 0.6) * 2.4;
+            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * min(1.0, light.w * 0.5);
           }
-          vec2 ahead = p - beam.xy;
-          float reach = length(ahead);
-          float inBeam = smoothstep(0.84, 0.97, dot(ahead / max(reach, 0.01), beam.zw)) * smoothstep(0.2, 2.0, reach) * exp(-reach * 0.085);
-          shine += warm * inBeam * beamGlow * (0.42 + tone * 0.3);
-          colour += shine * glow;
+          colour += warm * streaks * 0.6 * broke * glow;
+          colour += lamplight(world, normal) * (0.3 + tone * 0.2 + white * 0.5);
+        }
 
-          float mist = smoothstep(clear, sight, away);
-          float facing = max(dot(-back, direction), 0.0);
-          colour = mix(colour, mix(horizon, sun, glare(facing) * risen * (1.0 - night * 0.65)), mist);
-          gl_FragColor = vec4(colour, 1.0);
-          #include <colorspace_fragment>
-        }`,
-    })
-  );
+        gl_FragColor = vec4(dither(hazed(colour, world)), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const water = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  water.receiveShadow = true;
   water.frustumCulled = false;
-  return { water, uniforms };
+  // After the land and the boats, so that nothing is worked out for water behind them.
+  water.renderOrder = 1;
+
+  let quality: Quality | null = null;
+  /** How much to draw. Can change at any time, after the sky's own. */
+  function setQuality(next: Quality) {
+    if (next === quality) return;
+    quality = next;
+    const level = LEVELS[next];
+    water.geometry.dispose();
+    water.geometry = sheet(THREE, level.around, level.growth);
+    material.defines = { ...sky.defines, SHADOWS: level.shadows, MIRROR: level.mirror };
+    ruffle.anisotropy = level.sharp;
+    ruffle.needsUpdate = true;
+    material.needsUpdate = true;
+    const { x, z } = ripples?.middle ?? middle;
+    ripples = createRipples(level.cells, level.cell, (x, z) => shores(x, z) > level.cell, calm);
+    ripples.follow(x, z);
+    pond?.dispose();
+    pond = uniforms.pond.value = picture(ripples.pixels, ripples.cells, THREE.RepeatWrapping);
+    uniforms.pondAt.value.set(x, z, ripples.size, ripples.size / 2 - level.cell * 2);
+  }
+  setQuality(options.quality);
+
+  let sheltered = shores.turns;
+  /**
+   * Moves on. `near` is what the living water stays around, and `eye` the camera, with the way it
+   * looks along x and z.
+   */
+  function update(
+    seconds: number,
+    { wind: breeze, rain }: { wind: Breeze; rain: number },
+    near: { x: number; z: number }
+  ) {
+    waves.update(calm ? 0 : seconds, breeze, near);
+    if (sheltered !== shores.turns) {
+      sheltered = shores.turns;
+      coast.needsUpdate = true;
+    }
+    uniforms.strength.value = waves.strength;
+    uniforms.surf.value = waves.surf;
+    uniforms.rain.value = calm ? 0 : rain;
+    if (!calm) {
+      const { value } = uniforms.drift;
+      const pace = 0.35 + breeze.speed * 0.05;
+      value.x = (value.x + (pace * seconds) / TILES[0]) % 10;
+      // Both start over where every use of them has gone round a whole number of times.
+      value.y = (value.y + (pace * 1.3 * seconds) / TILES[1]) % 100;
+    }
+    ripples.follow(near.x, near.z);
+    uniforms.pondAt.value.x = ripples.middle.x;
+    uniforms.pondAt.value.y = ripples.middle.z;
+    if (ripples.step(seconds)) pond.needsUpdate = true;
+  }
+
+  /** Stills the water where it is, or lets it go on. */
+  function setCalm(next: boolean) {
+    calm = next;
+    ripples.setCalm(next);
+  }
+
+  /** Puts the sheet under the camera, its fine side to the front. */
+  function look(eye: { x: number; z: number }, ahead: { x: number; z: number }) {
+    water.position.set(eye.x, 0, eye.z);
+    if (ahead.x || ahead.z) water.rotation.y = -Math.atan2(ahead.z, ahead.x);
+  }
+
+  const heightAt = (x: number, z: number) => waves.heightAt(x, z) + ripples.heightAt(x, z);
+
+  return {
+    water,
+    uniforms,
+    update,
+    look,
+    setCalm,
+    setQuality,
+    heightAt,
+    /** Height of the water, and how steeply it rises along x and z. Costs three heights. */
+    surfaceAt(x: number, z: number, into = { height: 0, slopeX: 0, slopeZ: 0 }) {
+      into.height = heightAt(x, z);
+      into.slopeX = (heightAt(x + 0.3, z) - into.height) / 0.3;
+      into.slopeZ = (heightAt(x, z + 0.3) - into.height) / 0.3;
+      return into;
+    },
+    /** Height without what the boats do to it, for the boats themselves. */
+    swellAt: waves.heightAt,
+    push: (x: number, z: number, radius: number, amount: number) =>
+      ripples.push(x, z, radius, amount),
+    froth: (x: number, z: number, radius: number, amount: number) =>
+      ripples.froth(x, z, radius, amount),
+    dispose() {
+      for (const each of [coast, ruffle, pond]) each.dispose();
+      water.geometry.dispose();
+      material.dispose();
+    },
+  };
 }
+
+export type Sea = ReturnType<typeof createSea>;

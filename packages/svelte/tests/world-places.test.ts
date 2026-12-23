@@ -30,8 +30,8 @@ const createKit = (): PlaceKit => ({
   fabric: new THREE.MeshBasicMaterial(),
   vanes: [],
   mouths: [],
-  beams: [],
-  shaft: new THREE.MeshBasicMaterial(),
+  sweep: () => new THREE.Group(),
+  dress: () => {},
 });
 
 const roomy: WorldPlace['kind'][] = [

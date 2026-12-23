@@ -1,0 +1,288 @@
+/** Everything that shines at night, and the shadows of what moves. */
+import { AIR, AIR_UNIFORMS, LAMPS, NOISE, SWEEPS } from './world-air.js';
+import type { Sky } from './world-sky.js';
+
+/** A cone of light that is brightest at its tip, at 0, and runs out along x. */
+function rayGeometry(THREE: any, length: number, radius: number) {
+  const cone = new THREE.ConeGeometry(radius, length, 24, 6, true);
+  cone.rotateZ(Math.PI / 2);
+  cone.translate(length / 2, 0, 0);
+  const at = cone.attributes.position;
+  cone.setAttribute(
+    'along',
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: at.count }, (_, index) => at.getX(index) / length),
+      1
+    )
+  );
+  return cone;
+}
+
+export function createLamps(THREE: any, sky: Sky) {
+  /** Every lamp's glass, and how dark it has to be before someone lights it. */
+  const glasses: Array<{ glass: any; onset: number }> = [];
+  interface Glow {
+    made: any;
+    size: number;
+    /** How wide it lights up what is around it; 0 if it doesn't. */
+    width: number;
+    onset: number;
+    glass: any;
+    /** A buoy's light comes and goes, each in its own time. */
+    blink: number;
+    turning?: any;
+    at: any;
+    on: number;
+    away: number;
+  }
+  const glows: Glow[] = [];
+  const turnings: any[] = [];
+  let dark = 0;
+  let haze = 0;
+  let clock = 0;
+
+  /** Glass that lights up when it gets dark. Windows do so one after the other. */
+  function lamp(color = 0xffc46b) {
+    const glass = new THREE.MeshStandardMaterial({ color: 0x2f4a55, emissive: color });
+    const onset = color === 0xffc46b ? 0.12 + ((glasses.length * 0.618) % 1) * 0.5 : 0.22;
+    glasses.push({ glass, onset });
+    return glass;
+  }
+  const lit = (onset: number) => Math.min(1, Math.max(0, (dark - onset) / 0.16));
+
+  // A soft disc around every lamp, which is what light looks like in haze.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const brush = canvas.getContext('2d');
+  if (brush) {
+    const fade = brush.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fade.addColorStop(0, 'rgba(255, 222, 168, 1)');
+    fade.addColorStop(0.1, 'rgba(255, 200, 125, 0.55)');
+    fade.addColorStop(0.35, 'rgba(255, 180, 95, 0.16)');
+    fade.addColorStop(1, 'rgba(255, 170, 80, 0)');
+    brush.fillStyle = fade;
+    brush.fillRect(0, 0, 64, 64);
+  }
+  const halo = new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(canvas),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    fog: false,
+  });
+  /** The light around the lamp that was made last. With a width, it also falls on things. */
+  function glow(parent: any, x: number, y: number, z: number, size: number, width = 0, blink = 0) {
+    const made = new THREE.Sprite(halo);
+    made.position.set(x, y, z);
+    made.raycast = () => {};
+    made.renderOrder = 3;
+    parent.add(made);
+    const { glass, onset } = glasses[glasses.length - 1];
+    const at = new THREE.Vector3();
+    glows.push({ made, size, width, onset, glass, blink, at, on: 0, away: 0 });
+  }
+
+  /** Light on its way through the air: soft at the edges, and more of it the hazier it is. */
+  const rays = (strength: number) =>
+    new THREE.ShaderMaterial({
+      uniforms: { ...sky.uniforms, strength: { value: strength } },
+      defines: sky.defines,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        attribute float along;
+        varying float far;
+        varying vec3 world, out3;
+        void main() {
+          far = along;
+          world = (modelMatrix * vec4(position, 1.0)).xyz;
+          out3 = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        ${AIR_UNIFORMS}
+        uniform float strength;
+        varying float far;
+        varying vec3 world, out3;
+        ${NOISE}
+        ${AIR}
+        void main() {
+          vec3 back = cameraPosition - world;
+          float away = length(back);
+          float soft = abs(dot(normalize(out3), back / away));
+          float fade = pow(1.0 - far, 2.6) * smoothstep(0.0, 0.03, far) * soft * soft;
+          #if AIR_DETAIL > 0
+            fade *= 0.65 + 0.7 * noise(world.xz * 0.35 + vec2(time * 0.25, world.y * 0.6));
+          #endif
+          fade *= smoothstep(1.0, 7.0, away) * (1.0 - hazeAt(world)) * (0.3 + haze * 0.9);
+          gl_FragColor = vec4(warm * fade * strength * glow * glow, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+  const wide = rays(0.42);
+  const ahead = rays(0.3);
+
+  /** The two arms of a lighthouse, which turn. */
+  function sweep(height: number) {
+    const turning = new THREE.Group();
+    turning.position.y = height;
+    turning.rotation.y = turnings.length * 1.3;
+    for (const side of [0, Math.PI]) {
+      const ray = new THREE.Mesh(rayGeometry(THREE, 30, 1.9), wide);
+      ray.rotation.y = side;
+      ray.raycast = () => {};
+      ray.renderOrder = 3;
+      turning.add(ray);
+    }
+    turnings.push(turning);
+    glows[glows.length - 1].turning = turning;
+    return turning;
+  }
+
+  /** The lamp on the wheelhouse, for what is ahead in the dark. */
+  function headlamp(boat: any) {
+    const ray = new THREE.Mesh(rayGeometry(THREE, 17, 4.6), ahead);
+    ray.position.set(0.66, 1.47, 0);
+    ray.rotation.z = -0.05;
+    ray.raycast = () => {};
+    ray.renderOrder = 3;
+    boat.add(ray);
+  }
+
+  function light(howDark: number, howHazy: number) {
+    dark = howDark;
+    haze = howHazy;
+    for (const { glass, onset } of glasses) glass.emissiveIntensity = lit(onset) * 1.7;
+    halo.opacity = 0.62 + haze * 0.3;
+    for (const each of turnings) each.visible = dark > 0.2;
+    sky.uniforms.beamGlow.value = lit(0.22);
+  }
+
+  /** Lets lighthouses turn and buoys blink, and tells the shaders which lamps are near. */
+  function step(eye: any, seconds: number, boat: { x: number; z: number; heading: number }) {
+    const { lights, sweeps, beam } = sky.uniforms;
+    beam.value.set(boat.x, boat.z, Math.cos(boat.heading), Math.sin(boat.heading));
+    clock += seconds;
+    for (const each of turnings) each.rotation.y += seconds * 0.45;
+    let houses = 0;
+    for (const each of glows) {
+      const { made, glass, turning, blink, at } = each;
+      each.on = lit(each.onset);
+      made.visible = each.on > 0.01;
+      if (!made.visible) continue;
+      at.setFromMatrixPosition(made.matrixWorld);
+      each.away = at.distanceToSquared(eye);
+      if (blink && seconds) {
+        // Slow and soft: flashing light is a danger to some people.
+        each.on *= 0.12 + 0.88 * Math.max(0, Math.sin(clock * 1.5 + blink)) ** 0.6;
+        glass.emissiveIntensity = each.on * 1.7;
+      }
+      let flare = 1;
+      if (turning && houses < SWEEPS) {
+        const { elements } = turning.matrixWorld;
+        const angle = Math.atan2(elements[2], elements[0]);
+        sweeps.value[houses].set(at.x, at.y, at.z, angle);
+        houses += 1;
+        // It is brightest for whoever looks right into it.
+        const toward = Math.cos(Math.atan2(eye.z - at.z, eye.x - at.x) - angle);
+        flare = 0.75 + 0.7 * Math.abs(toward) ** 40;
+      }
+      made.scale.setScalar(each.size * (0.55 + each.on * 0.45) * (1 + haze * 0.8) * flare);
+    }
+    const near = glows
+      .filter(({ made, width }) => made.visible && width)
+      .sort((a, b) => a.away - b.away);
+    for (let index = 0; index < LAMPS; index += 1) {
+      const each = near[index];
+      if (each) lights.value[index].set(each.at.x, each.at.y, each.at.z, each.width * each.on);
+      else lights.value[index].set(0, 0, 0, 0);
+    }
+  }
+
+  return { lamp, glow, sweep, headlamp, light, step, dispose: () => halo.map.dispose() };
+}
+
+/**
+ * The shadow of something that moves, laid flat on what is under it. One draw for all of it, where
+ * a real shadow would mean drawing every island again in each frame.
+ */
+export function createShade(THREE: any, sky: Sky, object: any) {
+  const points: number[] = [];
+  const point = new THREE.Vector3();
+  object.updateMatrixWorld(true);
+  const home = object.matrixWorld.clone().invert();
+  object.traverse((part: any) => {
+    if (!part.isMesh || !part.visible || part.material.isShaderMaterial) return;
+    const { position } = part.geometry.attributes;
+    const { index } = part.geometry;
+    const place = home.clone().multiply(part.matrixWorld);
+    for (let at = 0; at < (index?.count ?? position.count); at += 1) {
+      point.fromBufferAttribute(position, index ? index.getX(at) : at).applyMatrix4(place);
+      points.push(point.x, point.y, point.z);
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const floor = { value: 0 };
+  const depth = { value: 0 };
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms: { ...sky.uniforms, floor, depth },
+      defines: sky.defines,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      // Each spot gets dark once, however many parts lie over each other there.
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+      vertexShader: /* glsl */ `
+        uniform vec3 direction;
+        uniform float floor;
+        varying vec3 world;
+        varying float high;
+        void main() {
+          world = (modelMatrix * vec4(position, 1.0)).xyz;
+          high = max(world.y - floor, 0.0);
+          world.xz -= direction.xz / max(direction.y, 0.13) * high;
+          world.y = floor + 0.05;
+          vec4 seen = viewMatrix * vec4(world, 1.0);
+          // A little closer than it is, so that no wave rises through it.
+          seen.xyz *= 1.0 - min(0.9 / length(seen.xyz), 0.2);
+          gl_Position = projectionMatrix * seen;
+        }`,
+      fragmentShader: /* glsl */ `
+        ${AIR_UNIFORMS}
+        uniform float depth;
+        varying vec3 world;
+        varying float high;
+        ${NOISE}
+        ${AIR}
+        void main() {
+          float dark = depth * cloudShade(world.xz) * (1.0 - hazeAt(world)) / (1.0 + high * 0.12);
+          gl_FragColor = vec4(zenith * 0.12, dark);
+          #include <colorspace_fragment>
+        }`,
+    })
+  );
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  mesh.renderOrder = 2;
+  /** Lays it at a height. */
+  function lay(height: number) {
+    mesh.position.copy(object.position);
+    mesh.quaternion.copy(object.quaternion);
+    floor.value = height;
+    const { strength, contrast, night } = {
+      ...sky.now,
+      night: sky.uniforms.night.value,
+    };
+    depth.value = Math.min(1, strength) * contrast * (0.42 - night * 0.12);
+    mesh.visible = depth.value > 0.02;
+  }
+  return { mesh, lay };
+}

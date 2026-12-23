@@ -27,9 +27,10 @@ export interface PlaceKit {
   vanes: any[];
   /** Collects where smoke comes out. */
   mouths: any[];
-  /** Groups that go round with a lighthouse's light, and what their rays are made of. */
-  beams: any[];
-  shaft: any;
+  /** The turning light of a lighthouse, whose lamp was the last to be made. */
+  sweep(height: number): any;
+  /** Gives a material that is made later the haze and lamplight of everything else. */
+  dress(material: any): void;
 }
 
 export interface BuiltPlace {
@@ -729,26 +730,7 @@ function buildLighthouse(kit: PlaceKit, group: any, panes: ReturnType<typeof gla
 
   const light = 2.89;
   kit.glow(group, 0, light, 0, 5.5, 5);
-  const turning = new THREE.Group();
-  turning.position.y = light;
-  for (const side of [-1, 1]) {
-    const cone = new THREE.ConeGeometry(1.5, 26, 20, 12, true);
-    // Brightest at the lamp, and gone before it ends.
-    const along = cone.attributes.position;
-    const tones: number[] = [];
-    for (let index = 0; index < along.count; index += 1) {
-      const tone = Math.max(0, along.getY(index) / 26 + 0.5) ** 2;
-      tones.push(tone, tone, tone);
-    }
-    cone.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
-    cone.rotateZ((side * Math.PI) / 2);
-    cone.translate(side * 13, 0, 0);
-    const ray = new THREE.Mesh(cone, kit.shaft);
-    ray.raycast = () => {};
-    turning.add(ray);
-  }
-  kit.beams.push(turning);
-  group.add(turning);
+  group.add(kit.sweep(light));
 }
 
 /** A post office of one room, with its mailbox out in front. */
@@ -865,7 +847,7 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
   leaf.box(trim, [0.58, 0.05, 0.04], 0, 0.78, 0);
   leaf.add(paint('paper'), new THREE.SphereGeometry(0.03, 6, 5), 0.17, 0.38, 0.03);
   leaf.done();
-  kit.glow(face, across / 4 + 0.13, 0.6, 0.18, 1.5);
+  kit.glow(face, across / 4 + 0.13, 0.6, 0.18, 1.5, 1.8);
 
   // The roof turns on the top edge of the back wall.
   const lid = new THREE.Group();
@@ -943,6 +925,7 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
       map.repeat.set(Math.min(1, 1 / ratio), Math.min(1, ratio));
       map.offset.set((1 - map.repeat.x) / 2, (1 - map.repeat.y) / 2);
       const print = new THREE.MeshStandardMaterial({ map, roughness: 0.7 });
+      kit.dress(print);
       const face = kit.mesh(new THREE.PlaneGeometry(pw, ph), print, 0, 0.05 + h / 2, 0.025);
       face.castShadow = false;
       made.add(face);
