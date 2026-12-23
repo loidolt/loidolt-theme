@@ -14,7 +14,7 @@ import {
   type Rock,
 } from './world-pilot.js';
 import { createSea, shoreMap, swellAt } from './world-sea.js';
-import { guessQuality } from './world-quality.js';
+import { createPace, guessQuality } from './world-quality.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
@@ -333,12 +333,18 @@ export async function createWorldStage(
   const { islands, labels, calm } = options;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
-  const quality = guessQuality();
-  renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality])
-  );
+  let quality = guessQuality();
+  /** How many pixels to draw for each on the page. */
+  const sharpen = (sharpness: number) =>
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality]) * sharpness
+    );
+  sharpen(1);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  /** Softer edges take more than twice as many looks at the map. */
+  const soften = () =>
+    (renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap);
+  soften();
   // Nothing that casts a shadow moves by itself.
   renderer.shadowMap.autoUpdate = false;
   container.append(renderer.domElement);
@@ -1108,7 +1114,11 @@ export async function createWorldStage(
   /** Keeps the shadows sharp by casting them only around what is being looked at. */
   function shadow() {
     const close = driving() || visiting !== null;
-    const reach = driving() ? 46 : visiting ? 22 : world + 6;
+    // As far as the view goes, in steps, so that moving closer doesn't draw them all the time.
+    const wide = driving() ? now.distance * 2.8 : visiting ? now.distance * 1.1 : world + 6;
+    const reach = close
+      ? Math.min(60, Math.max(10, 1.3 ** Math.ceil(Math.log(wide) / Math.log(1.3))))
+      : wide;
     const x = close ? now.x : middle.x;
     const z = close ? now.z : middle.z;
     const moved = Math.hypot(x - shaded.x, z - shaded.z) > reach * 0.12;
@@ -1699,10 +1709,28 @@ export async function createWorldStage(
     lamps.step(camera.position, calm ? 0 : seconds, pilots.boat.craft);
   }
 
+  const pace = createPace(quality, (level) => {
+    quality = level.quality;
+    sharpen(level.sharpness);
+    fall.setQuality(quality);
+    soften();
+    sky.setQuality(quality);
+    const size = quality === 'high' ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.setScalar(size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      shadows = true;
+    }
+    dirty = true;
+  });
+
   let last = 0;
   let clock = 0;
   function frame(time: number) {
     const seconds = Math.min(0.05, (time - last) / 1000);
+    // Without motion, frames come only when something changes, which tells nothing about speed.
+    if (!calm) pace.tick(time - last);
     last = time;
     if (calm && !dirty && !driving()) return;
     dirty = false;
