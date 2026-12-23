@@ -295,3 +295,21 @@ describe('the boat under sail', () => {
     expect(boat.craft.rig!.boom).toBeCloseTo(0);
   });
 });
+
+describe('the way past an island in between', () => {
+  it('goes round its jetty, by sail and by engine', () => {
+    const middle = island('middle', 0, 0, Math.PI / 2);
+    for (const motor of [false, true]) {
+      for (let at = 0; at < 24; at += 1) {
+        const angle = (at / 24) * Math.PI * 2;
+        const far = (id: string, out: number) =>
+          island(id, Math.cos(angle) * out, Math.sin(angle) * out, angle + (out > 0 ? Math.PI : 0));
+        const pilot = createBoatPilot([middle, far('here', 90), far('there', -90)], sea);
+        pilot.moor('here');
+        pilot.goTo({ ...far('there', -90).berths.boat, harbour: 'there' });
+        const helm = { turn: 0, push: 0, motor };
+        expect(run(pilot, 90, helm, { wind: { x: 5, z: 2 } })).toBe('there');
+      }
+    }
+  });
+});
