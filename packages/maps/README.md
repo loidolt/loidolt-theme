@@ -31,18 +31,26 @@ npm install @loidolt/theme-maps maplibre-gl
 
 **MapLibre 6 and bundlers.** MapLibre 6 ships its web worker as a separate file and finds it at
 runtime in a way bundlers cannot follow. Without it, raster layers draw but GeoJSON and vector
-tiles never do. With Vite, have it copy the worker and say where it went, once at start-up:
+tiles never do. With Vite, import the worker's address and register it once at start-up:
 
 ```ts
 import { setMapLibreWorkerUrl } from '@loidolt/theme-maps';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
 setMapLibreWorkerUrl(workerUrl);
 ```
 
-Use `?url`, not `?worker&url`: the file is already complete and minified, and Vite 6 breaks it when
-it minifies it again (vector tiles and GeoJSON then fail with "e is not defined", in production
-builds only). MapLibre 5 inlines its worker and doesn't need this.
+and set `worker: { format: 'es' }` in `vite.config`.
+
+Which import works depends on the MapLibre release, so check `dist/maplibre-gl-shared.mjs`:
+
+- **It has code** (6.11, for example): the worker imports it, so Vite has to bundle the two. Use
+  `?worker&url` as above.
+- **It is empty** (6.23, for example): the worker is complete. Use `?url` instead. With Vite 6,
+  bundling it again breaks GeoJSON and vector tiles in production builds only, with "e is not
+  defined".
+
+MapLibre 5 inlines its worker and needs none of this.
 
 The stylesheet layers MapLibre's own CSS under the loidolt components (see _Cascade layers_ in the main
 README), so the loidolt control, popup and attribution styles win without `!important`.
