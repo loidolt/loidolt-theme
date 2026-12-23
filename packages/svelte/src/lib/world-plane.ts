@@ -174,7 +174,11 @@ export function createPlanePilot(
     // along the shore, so the straighter it flies at it, the sooner it has to begin.
     const banked = flight.airspeed ** 2 / 9.81 / METRES;
     const room = real ? banked : Math.max(20, banked * 0.55);
-    const needs = room * (1 - Math.cos(outward)) + craft.speed * 0.8 * Math.sin(outward) + 4;
+    // From the water it has to climb a little before it can bank.
+    const needs =
+      room * (1 - Math.cos(outward)) +
+      craft.speed * 0.8 * Math.sin(outward) +
+      (flight.at.y < METRES ? 14 : 4);
     if (!over && left > needs) return 0;
     return (homing = Math.sign(home) || 1);
   }
