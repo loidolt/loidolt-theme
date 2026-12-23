@@ -81,7 +81,6 @@ export function createFall(THREE: any, quality: Quality) {
     size: { value: 1 },
     time: { value: 0 },
   };
-  const share = { low: 0.3, medium: 0.6, high: 1 }[quality];
   const place = /* glsl */ `
     uniform vec3 moved;
     vec3 fallen(vec3 seed, vec3 off) {
@@ -98,12 +97,11 @@ export function createFall(THREE: any, quality: Quality) {
   };
 
   const drops = new THREE.BufferGeometry();
-  const dropCount = Math.round(DROPS * share);
-  drops.setAttribute('position', seeds(dropCount, 2));
+  drops.setAttribute('position', seeds(DROPS, 2));
   drops.setAttribute(
     'end',
     new THREE.Float32BufferAttribute(
-      Array.from({ length: dropCount * 2 }, (_, index) => index % 2),
+      Array.from({ length: DROPS * 2 }, (_, index) => index % 2),
       1
     )
   );
@@ -136,8 +134,7 @@ export function createFall(THREE: any, quality: Quality) {
   );
 
   const flakes = new THREE.BufferGeometry();
-  const flakeCount = Math.round(FLAKES * share);
-  flakes.setAttribute('position', seeds(flakeCount, 1));
+  flakes.setAttribute('position', seeds(FLAKES, 1));
   const snow = new THREE.Points(
     flakes,
     new THREE.ShaderMaterial({
@@ -180,6 +177,13 @@ export function createFall(THREE: any, quality: Quality) {
     each.raycast = () => {};
   }
 
+  /** The share of them to draw on this device. */
+  let share = 1;
+  function setQuality(quality: Quality) {
+    share = { low: 0.3, medium: 0.6, high: 1 }[quality];
+  }
+  setQuality(quality);
+
   /** Lets it fall for a moment in moving air. `tall` is how many pixels a unit takes at a distance of one. */
   function step(weather: Weather, air: Air, light: any, seconds: number, tall: number) {
     rain.visible = weather.rain > 0.01;
@@ -199,15 +203,15 @@ export function createFall(THREE: any, quality: Quality) {
       blow(rain, 26, 0.7);
       uniforms.streak.value.set(air.x * 0.7, -26, air.z * 0.7).multiplyScalar(0.036);
       rain.material.uniforms.strength.value = 0.32 + weather.rain * 0.38;
-      drops.setDrawRange(0, Math.round(dropCount * (0.2 + weather.rain * 0.8)) * 2);
+      drops.setDrawRange(0, Math.round(DROPS * share * (0.2 + weather.rain * 0.8)) * 2);
     }
     if (snow.visible) {
       blow(snow, 2.6 + speed * 0.12, 0.65);
       snow.material.uniforms.strength.value = 0.9;
-      flakes.setDrawRange(0, Math.round(flakeCount * (0.15 + weather.snow * 0.85)));
+      flakes.setDrawRange(0, Math.round(FLAKES * share * (0.15 + weather.snow * 0.85)));
     }
   }
-  return { rain, snow, step };
+  return { rain, snow, step, setQuality };
 }
 
 /** Lets snow lie on whatever faces up, on every material that is given to it. */

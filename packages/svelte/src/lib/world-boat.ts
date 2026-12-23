@@ -41,10 +41,10 @@ export const BOAT = {
   beam: 0.6,
   deep: 0.2,
   sunk: 0.14,
-  heave: 5.2,
-  pitch: 4.6,
-  roll: 3.3,
-  steady: 0.4,
+  heave: 8,
+  pitch: 5.6,
+  roll: 3.6,
+  steady: 0.5,
 };
 
 const ease = (along: number) => along * along * (3 - 2 * along);
@@ -208,8 +208,10 @@ export function createBoatPilot(
     let vz = alongZ * craft.speed + alongX * craft.drift!;
     const into = vx * nx + vz * nz;
     if (into >= 0) return;
-    vx -= nx * into * 1.25;
-    vz -= nz * into * 1.25;
+    // A hard knock throws it back a little; when it only leans on something, it stays there.
+    const back = 1 + 0.25 * clamp((-into - 1) / 2, 0, 1);
+    vx -= nx * into * back;
+    vz -= nz * into * back;
     // It scrapes along, and is turned by where it was hit.
     const pace = Math.hypot(vx, vz) || 1;
     const scrape = Math.max(0, 1 + (into * 0.25) / pace);
@@ -244,7 +246,7 @@ export function createBoatPilot(
           // On something flat, away from the middle is as good as any.
           if (steep < 0.01) [nx, nz, steep] = [x - harbour.x, z - harbour.z, 1];
           const long = Math.hypot(nx, nz) || 1;
-          touch(x, z, nx / long, nz / long, clamp((height * 0.8) / steep, 0.01, 0.2));
+          touch(x, z, nx / long, nz / long, clamp(((height - 0.05) * 0.8) / steep, 0, 0.2));
         }
         if (!harbour.jetty || final) continue;
         const [from, to] = harbour.jetty;
@@ -283,8 +285,9 @@ export function createBoatPilot(
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
         if (!harbour && left < 2) destination = null;
       }
-      // The sea has an edge, where the helm brings itself round.
-      const [outX, outZ] = [craft.x - sea.x, craft.z - sea.z];
+      // The sea has an edge, where the helm brings itself round, a little before it gets there.
+      const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.4 - sea.x;
+      const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.4 - sea.z;
       if (!final && Math.hypot(outX, outZ) > sea.radius) {
         const home = angleTo(Math.atan2(-outZ, -outX), craft.heading);
         if (Math.abs(home) > 0.6) {
