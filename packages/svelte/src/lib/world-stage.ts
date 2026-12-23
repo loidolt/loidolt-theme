@@ -141,6 +141,8 @@ const FLOATS: Keel = {
 const TAXI = 2.9;
 /** Over this much height the plane's nose comes down from how it sits on its floats. */
 const LEVELLING = 3;
+/** Up to where it has its landing lights on. */
+const LANDING = 22;
 const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
@@ -516,7 +518,7 @@ export async function createWorldStage(
   };
 
   const lamps = createLamps(THREE, sky);
-  const { lamp, glow } = lamps;
+  const { lamp, glow, signal, spill } = lamps;
   /** Where smoke comes out. */
   const mouths: any[] = [];
 
@@ -608,19 +610,19 @@ export async function createWorldStage(
     radius: number;
   }
 
-  const kit: PlaceKit & Omit<WorldKit, 'mesh' | 'paint'> & { mesh: any; paint: any } = {
+  const kit: PlaceKit & WorldKit = {
     THREE,
     mesh,
     paint,
     lamp,
     glow,
+    signal,
+    spill,
     picture,
     relief: stack,
     fabric,
     vanes,
     mouths,
-    signal: lamps.signal,
-    spill: lamps.spill,
     sweep: lamps.sweep,
     dress: sky.dress,
   };
@@ -987,6 +989,12 @@ export async function createWorldStage(
   lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
   const cessna = buildCessna(kit);
   const { plane } = cessna;
+  for (const side of [-1, 1]) {
+    const { x, y, z, slope } = CESSNA.lights;
+    lamps.landing(plane, x, y, z * side, slope);
+  }
+  /** What the plane's landing lights shine at, for as long as someone flies it. */
+  const beaming = { x: 0, y: 0, z: 0, heading: 0, slope: 0, power: 0 };
   let rudders = 1;
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
@@ -2094,7 +2102,27 @@ export async function createWorldStage(
     catchWind();
     smoke.update(sky.now, renderer.domElement.height);
     mist.update(sky.now, weather.fog, wind.now.speed, camera.position);
-    lamps.step(camera.position, calm ? 0 : seconds, pilots.boat.craft);
+    if (vehicle === 'plane') {
+      const { x, z, heading } = pilots.plane.craft;
+      const { x: ahead, y, slope } = CESSNA.lights;
+      const high = plane.position.y;
+      Object.assign(beaming, {
+        x: x + Math.cos(heading) * ahead,
+        z: z + Math.sin(heading) * ahead,
+        y: high + y,
+        heading,
+        slope: clamp(Math.tan(plane.rotation.z + slope), -0.8, 0.4),
+        // Off again well above the water, where they reach nothing.
+        power: clamp((LANDING - high) / 6, 0, 1),
+      });
+    }
+    cessna.light(vehicle === 'plane', beaming.power, calm ? 0 : seconds);
+    lamps.step(
+      camera.position,
+      calm ? 0 : seconds,
+      pilots.boat.craft,
+      vehicle === 'plane' ? beaming : null
+    );
   }
 
   const pace = createPace(quality, (level) => {

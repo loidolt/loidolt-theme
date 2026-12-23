@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildCessna, CESSNA } from '../src/lib/world-cessna.js';
+import type { Signal } from '../src/lib/world-lamps.js';
 
 /** Metres in one unit of the world, for the plane as it is drawn. */
 const METRES = 2.16;
 
 function build() {
+  const signals: Array<Signal & { on: number }> = [];
   const surfaces = new Map<string, THREE.Material>();
   const of = (name: string) => {
     if (!surfaces.has(name)) surfaces.set(name, new THREE.MeshBasicMaterial({ name }));
     return surfaces.get(name)!;
   };
-  return buildCessna({
+  const cessna = buildCessna({
     THREE,
     mesh: (geometry: THREE.BufferGeometry, surface: THREE.Material, x = 0, y = 0, z = 0) => {
       const made = new THREE.Mesh(geometry, surface);
@@ -21,9 +23,14 @@ function build() {
     paint: of,
     lamp: (color?: number) => of(`lamp ${color}`),
     glow: () => {},
-    signal: () => ({ on: 0 }),
     spill: () => {},
+    signal: (_, light) => {
+      const lit = { ...light, on: 0 };
+      signals.push(lit);
+      return lit;
+    },
   });
+  return { ...cessna, signals };
 }
 const meshesOf = (object: THREE.Object3D) => {
   const meshes: THREE.Mesh[] = [];
@@ -99,13 +106,54 @@ describe('the Cessna 195', () => {
     expect(lowest()).toBeLessThan(up - 0.15);
   });
 
-  it('stays light enough for a phone', () => {
+  it('is as plain as the rest of the world, and light enough for a phone', () => {
     const meshes = meshesOf(build().plane);
     expect(meshes.length).toBeLessThan(28);
     const triangles = meshes.reduce(
       (sum, { geometry }) => sum + (geometry.index ?? geometry.attributes.position).count / 3,
       0
     );
-    expect(triangles).toBeLessThan(5200);
+    expect(triangles).toBeLessThan(1800);
+  });
+
+  it('shows red to the left, green to the right and white behind', () => {
+    const { signals, light } = build();
+    light(true, 1, 0);
+    /** Which lights are seen from a direction, in degrees to the right of straight ahead. */
+    const seen = (degrees: number) =>
+      signals
+        .filter(({ always, y }) => !always && y > 0.5)
+        .filter(({ facing = 0, arc = 7, on }) => {
+          const off = (degrees / 180) * Math.PI - facing;
+          return on && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < arc / 2;
+        })
+        .map(({ color }) => (color === 0xffffff ? 'white' : color >> 16 > 200 ? 'red' : 'green'));
+    const position = (degrees: number) => [...new Set(seen(degrees))];
+    const [left, right, tail] = signals;
+    expect(left.z).toBeLessThan(-2.4);
+    expect(right.z).toBeGreaterThan(2.4);
+    expect(tail.x).toBeLessThan(-2.5);
+    expect(position(-90)).toEqual(['red']);
+    expect(position(90)).toEqual(['green']);
+    expect(position(180)).toEqual(['white']);
+    expect(position(-115)).toEqual(['white']);
+    expect(position(115)).toEqual(['white']);
+  });
+
+  it('has its beacon come and go slowly, and leaves it on when nothing moves', () => {
+    const { signals, light } = build();
+    const beacon = signals.find(({ always }) => always)!;
+    const levels = Array.from({ length: 400 }, () => {
+      light(true, 0, 0.025);
+      return beacon.on;
+    });
+    const rises = levels.filter((on, at) => at && on > 0.5 && levels[at - 1] <= 0.5).length;
+    // In ten seconds. Nothing may flash more than three times in one.
+    expect(rises).toBeGreaterThan(1);
+    expect(rises).toBeLessThan(6);
+    light(true, 0, 0);
+    expect(beacon.on).toBe(1);
+    light(false, 0, 0.025);
+    expect(signals.every(({ on }) => on === 0)).toBe(true);
   });
 });

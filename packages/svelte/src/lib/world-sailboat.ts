@@ -15,6 +15,8 @@ export const MASTHEAD = { x: MAST.x, y: MAST.top + 0.06 };
 export const BOW_LAMP = { x: 1.5, y: 1.0 };
 /** How far round from the bow a light at the side shows: to just behind abeam. */
 const SIDELIGHT = (112.5 * Math.PI) / 180;
+/** How far each of them also shows across the bow, so that both are seen from right ahead. */
+const ACROSS = 0.1;
 
 type Point = [number, number, number];
 
@@ -268,8 +270,8 @@ export function buildSailboat(
   const white = 0xfff1d6;
   const side = (way: number, color: number) => {
     box(0.2, 0.13, 0.02, paint('ink'), 0.42, 0.78, way * 0.5);
-    const arc = SIDELIGHT;
-    const facing = (way * arc) / 2;
+    const arc = SIDELIGHT + ACROSS;
+    const facing = (way * (SIDELIGHT - ACROSS)) / 2;
     const of = { x: 0.44, y: 0.85, z: way * 0.55, color, size: 0.95, facing, arc };
     const set = signal(boat, of);
     spill(boat, of, set);
