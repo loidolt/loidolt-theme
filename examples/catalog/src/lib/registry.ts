@@ -1039,6 +1039,19 @@ export const entries: Entry[] = [
     ],
   },
   {
+    slug: 'island-world',
+    name: 'IslandWorld',
+    group: 'Media',
+    summary: 'A small sea of 3D islands to visit, each with the places of a site on it.',
+    notes: [
+      'The guide next to the picture lists every island and place as ordinary links, rendered on the server. It works without 3D, without a pointer and without scripts, so the picture itself is hidden from screen readers.',
+      'Keep `visiting` in the address: give each island a `visitHref` that sets it. Then links, the back button and bookmarks work.',
+      'Focus a place in the guide, or press it in the picture, and the view flies there. It cuts instead for people who ask for less motion.',
+      'Every island is the same shape as the `Terrain` with its seed. Models load only for the island someone visits, and one at a time on a phone.',
+      'It needs three.js, registered with `setThreeLoader`. Without it, or without WebGL, `fallback` stays in the picture’s place.',
+    ],
+  },
+  {
     slug: 'image-viewer',
     name: 'ImageViewer',
     group: 'Media',

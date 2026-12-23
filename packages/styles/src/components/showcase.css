@@ -11,6 +11,7 @@
 .ldt-terrain,
 .ldt-hero,
 .ldt-model-viewer,
+.ldt-world,
 .ldt-site-footer,
 .ldt-media-card__frame {
   --ldt-water: light-dark(
@@ -440,6 +441,188 @@
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
+}
+
+/* ---------- Island world ---------- */
+.ldt-world {
+  position: relative;
+  container: ldt-world / inline-size;
+  isolation: isolate;
+  background: var(--ldt-water);
+}
+.ldt-world__stage {
+  position: relative;
+  height: min(68svh, 34rem);
+  overflow: hidden;
+}
+.ldt-world__fallback,
+.ldt-world__canvas,
+.ldt-world__labels {
+  position: absolute;
+  inset: 0;
+}
+.ldt-world__fallback,
+.ldt-world__canvas > canvas {
+  transition: opacity 500ms var(--loidolt-motion-easing);
+}
+.ldt-world[data-status='ready'] .ldt-world__fallback {
+  opacity: 0;
+  visibility: hidden;
+}
+.ldt-world__canvas > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+.ldt-world__canvas > canvas:active {
+  cursor: grabbing;
+}
+.ldt-world__labels {
+  overflow: hidden;
+  pointer-events: none;
+}
+.ldt-world__label {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  max-width: 13rem;
+  overflow: hidden;
+  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--loidolt-surface);
+  box-shadow: var(--loidolt-shadow-popover);
+  color: var(--loidolt-text);
+  font-size: var(--loidolt-font-size-sm);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition: opacity 160ms var(--loidolt-motion-easing);
+}
+.ldt-world__label--island {
+  font-family: var(--loidolt-font-display);
+  font-size: var(--loidolt-font-size-lg);
+}
+.ldt-world__label[data-quiet] {
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-world__label:hover,
+.ldt-world__label[data-active] {
+  z-index: 1;
+  background: var(--loidolt-accent);
+  color: var(--loidolt-on-accent);
+}
+.ldt-world__label[data-tucked],
+.ldt-world:not([data-status='ready']) .ldt-world__label {
+  opacity: 0;
+  pointer-events: none;
+}
+.ldt-world__message {
+  position: absolute;
+  inset-block-end: var(--loidolt-space-4);
+  inset-inline-end: var(--loidolt-space-4);
+  margin: 0;
+  padding: var(--loidolt-space-2) var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__tools {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: absolute;
+  inset-block-end: var(--loidolt-space-3);
+  inset-inline-end: var(--loidolt-space-3);
+  display: flex;
+  gap: var(--loidolt-space-1);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+}
+.ldt-world__tools svg,
+.ldt-world__back svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.ldt-world__guide {
+  padding: var(--loidolt-space-5) var(--loidolt-space-4);
+  background: var(--loidolt-surface);
+}
+.ldt-world__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  min-height: 2rem;
+  margin-block-end: var(--loidolt-space-2);
+  color: var(--loidolt-text-accent);
+}
+.ldt-world__title {
+  margin: 0;
+  font-size: clamp(2rem, 1.6rem + 1.6vw, 3rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.ldt-world__description {
+  margin-block: var(--loidolt-space-3) 0;
+  color: var(--loidolt-text-muted);
+}
+.ldt-world__enter {
+  margin-block-start: var(--loidolt-space-4);
+}
+.ldt-world__list {
+  display: grid;
+  gap: var(--loidolt-space-1);
+  margin: var(--loidolt-space-4) calc(-1 * var(--loidolt-space-3)) 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__entry {
+  display: grid;
+  padding: var(--loidolt-space-2) var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-control);
+  color: var(--loidolt-text);
+  text-decoration: none;
+}
+.ldt-world__entry:hover,
+.ldt-world__entry[data-active] {
+  background: var(--loidolt-surface-alt);
+}
+.ldt-world__name {
+  font-weight: var(--loidolt-strong-weight);
+}
+.ldt-world__note {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ldt-world__actions {
+  margin-block-start: var(--loidolt-space-4);
+}
+@container ldt-world (min-width: 56rem) {
+  .ldt-world__stage {
+    height: clamp(34rem, 86svh, 60rem);
+  }
+  .ldt-world__guide {
+    position: absolute;
+    inset-block: var(--loidolt-space-5);
+    inset-inline-start: var(--loidolt-space-5);
+    width: 22rem;
+    height: fit-content;
+    max-height: calc(100% - 2 * var(--loidolt-space-5));
+    overflow-y: auto;
+    padding: var(--loidolt-space-5);
+    border-radius: var(--loidolt-radius-surface);
+    box-shadow: var(--loidolt-shadow-popover);
+  }
 }
 
 /* ---------- Timeline ---------- */

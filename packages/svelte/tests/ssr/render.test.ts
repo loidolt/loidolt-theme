@@ -119,6 +119,23 @@ const cases: Array<[CaseName, Record<string, unknown>]> = [
   ['MultiSelect', { label: 'Stock', value: ['design'], options }],
   ['Hero', { title: 'Crater Lake', description: 'Birch', media: text('Picture') }],
   ['MediaCard', { href: '/crater', title: 'Crater Lake', media: text('Picture') }],
+  [
+    'IslandWorld',
+    {
+      islands: [
+        {
+          id: 'ann',
+          name: 'Ann',
+          visitHref: '?visit=ann',
+          href: '/ann',
+          places: [{ id: 'about', label: 'About', href: '/about', kind: 'cabin' }],
+        },
+      ],
+      visiting: 'ann',
+      title: 'Family',
+      homeHref: '/',
+    },
+  ],
   ['ModelViewer', { src: 'bracket.glb', label: 'A shelf bracket', poster: 'bracket.webp' }],
   ['SiteFooter', { title: 'Say hello', legal: text('Small print') }],
   ['Terrain', { seed: 'crater-lake' }],

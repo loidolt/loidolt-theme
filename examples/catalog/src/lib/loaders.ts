@@ -17,7 +17,7 @@ setDeckLoader(() => import('@deck.gl/mapbox'));
 setHighlighterLoader(() => import('shiki'));
 setMermaidLoader(() => import('mermaid').then((module) => module.default));
 
-// three.js is optional for @loidolt/theme-svelte; only the ModelViewer page loads it.
+// three.js is optional for @loidolt/theme-svelte; only the ModelViewer and IslandWorld pages load it.
 setThreeLoader(async () => {
   const [THREE, { GLTFLoader }, { OrbitControls }, { RoomEnvironment }] = await Promise.all([
     import('three'),

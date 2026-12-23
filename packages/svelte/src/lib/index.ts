@@ -47,6 +47,7 @@ export { default as MediaCarousel } from './components/MediaCarousel.svelte';
 export { default as MediaEmbed } from './components/MediaEmbed.svelte';
 export { default as MediaGrid } from './components/MediaGrid.svelte';
 export { default as ModelViewer } from './components/ModelViewer.svelte';
+export { default as IslandWorld } from './components/IslandWorld.svelte';
 export { default as MultiSelect } from './components/MultiSelect.svelte';
 export { default as NavMenu } from './components/NavMenu.svelte';
 export { default as NumberField } from './components/NumberField.svelte';
@@ -266,6 +267,8 @@ export type {
   DialogSize,
   DescriptionItem,
   TimelineItem,
+  WorldIsland,
+  WorldPlace,
   HeadingLevel,
   ImageRegion,
   MenuCheckboxItem,

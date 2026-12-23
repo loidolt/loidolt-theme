@@ -47,6 +47,7 @@ import DropdownMenu from '../src/lib/components/DropdownMenu.svelte';
 import EmptyState from '../src/lib/components/EmptyState.svelte';
 import Hero from '../src/lib/components/Hero.svelte';
 import MediaCard from '../src/lib/components/MediaCard.svelte';
+import IslandWorld from '../src/lib/components/IslandWorld.svelte';
 import ModelViewer from '../src/lib/components/ModelViewer.svelte';
 import SiteFooter from '../src/lib/components/SiteFooter.svelte';
 import Terrain from '../src/lib/components/Terrain.svelte';
@@ -367,6 +368,24 @@ const cases: Array<[string, Parameters<typeof render>[0], Record<string, unknown
       meta: 'Wood',
       media: text('<img src="a.jpg" alt="" />'),
       headingLevel: 2,
+    },
+  ],
+  [
+    'IslandWorld',
+    IslandWorld,
+    {
+      islands: [
+        {
+          id: 'ann',
+          name: 'Ann',
+          visitHref: '?visit=ann',
+          href: '/ann',
+          places: [{ id: 'about', label: 'About', href: '/about', kind: 'cabin' }],
+        },
+      ],
+      visiting: 'ann',
+      title: 'Family',
+      homeHref: '/',
     },
   ],
   ['ModelViewer', ModelViewer, { src: 'bracket.glb', label: 'A shelf bracket' }],

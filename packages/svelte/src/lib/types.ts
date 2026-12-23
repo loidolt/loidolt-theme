@@ -211,3 +211,38 @@ export interface TimelineItem {
   /** Still going on. Its stop is filled in. */
   current?: boolean;
 }
+
+/** Something to look at on an island of an `IslandWorld`, and the page it stands for. */
+export interface WorldPlace {
+  id: string;
+  label: string;
+  href: string;
+  /** What stands there. A `project` shows its `model`, else its `image`, else a small island. */
+  kind: 'project' | 'cabin' | 'workshop' | 'lighthouse' | 'flag' | 'map' | 'mailbox';
+  description?: string;
+  /** Address of a GLB file, loaded once someone visits the island. Needs `poster`. */
+  model?: string;
+  /** A still of the model on a transparent background, seen until the model is there. */
+  poster?: string;
+  image?: string;
+  /** Shape of the small island. Defaults to `id`. */
+  seed?: string;
+  palette?: 'warm' | 'moss' | 'slate';
+}
+
+/** One island of an `IslandWorld`. The first one in the list lies in the middle. */
+export interface WorldIsland {
+  id: string;
+  name: string;
+  description?: string;
+  /** Address that visits the island, by making it `visiting`. */
+  visitHref: string;
+  /** The island's own page or site. */
+  href?: string;
+  /** Decides the island's shape, as in `Terrain`. Defaults to `id`. */
+  seed?: string;
+  palette?: 'warm' | 'moss' | 'slate';
+  /** Its pages are on another site, so SvelteKit should load them in full. */
+  external?: boolean;
+  places: WorldPlace[];
+}
