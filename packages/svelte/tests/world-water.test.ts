@@ -4,6 +4,8 @@ import { createRipples } from '../src/lib/world-ripples.js';
 import { drawRuffle } from '../src/lib/world-ruffle.js';
 import { shoreMap } from '../src/lib/world-shore.js';
 import { createWaves, strengthOf } from '../src/lib/world-waves.js';
+import type { Craft } from '../src/lib/world-pilot.js';
+import { disturb } from '../src/lib/world-wake.js';
 
 const NEAR = { x: 0, z: 0 };
 const shore = () => ({ distance: 0, outX: 0, outZ: 0, lee: 0 });
@@ -199,5 +201,43 @@ describe('something that floats', () => {
     const float = createFloat(hull);
     float.step(0, { x: 9, z: 0, heading: 0 }, (x) => x);
     expect(float.y).toBeCloseTo(9);
+  });
+});
+
+describe('disturb', () => {
+  const hull = { length: 1.15, beam: 0.6, deep: 0.2 };
+  /** Foam to port and to starboard of a boat that heads along x, in one second. */
+  function foam(craft: Partial<Craft>) {
+    const sides = { port: 0, starboard: 0, all: 0, pushed: 0 };
+    const sea = {
+      push: (_x: number, _z: number, _radius: number, amount: number) => {
+        sides.pushed += amount;
+      },
+      froth: (_x: number, z: number, _radius: number, amount: number) => {
+        sides.all += amount;
+        if (z > 0.2) sides.starboard += amount;
+        if (z < -0.2) sides.port += amount;
+      },
+    };
+    const whole = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0, ...craft };
+    for (let step = 0; step < 60; step += 1) disturb(sea, hull, whole, { slam: 0 }, 1 / 60);
+    return sides;
+  }
+
+  it('foams on the side the boat slides toward, and moves water without making any', () => {
+    const right = foam({ speed: 6, throttle: 1, drift: 2 });
+    const left = foam({ speed: 6, throttle: 1, drift: -2 });
+    expect(right.starboard).toBeGreaterThan(right.port * 1.5);
+    expect(left.port).toBeCloseTo(right.starboard);
+    expect(right.pushed).toBeCloseTo(0);
+  });
+
+  it('churns when the engine works, most of all before the boat follows', () => {
+    expect(foam({}).all).toBe(0);
+    expect(foam({ throttle: 1 }).all).toBeGreaterThan(5);
+    expect(foam({ throttle: -1, speed: 3 }).all).toBeGreaterThan(foam({ speed: 3 }).all);
+    expect(foam({ throttle: 1, speed: 6 }).all).toBeGreaterThan(
+      foam({ throttle: 0, speed: 6 }).all
+    );
   });
 });
