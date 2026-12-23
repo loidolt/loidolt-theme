@@ -395,7 +395,6 @@ export async function createWorldStage(
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024);
-  sun.shadow.normalBias = 0.12;
   sun.shadow.radius = 2;
   scene.add(air, sun, sun.target);
   const sky = createSky(THREE, quality);
@@ -1026,7 +1025,7 @@ export async function createWorldStage(
     // As far as the view goes, in steps, so that moving closer doesn't draw them all the time.
     const wide = driving() ? now.distance * 2.8 : visiting ? now.distance * 1.1 : world + 6;
     const reach = local
-      ? Math.min(60, Math.max(closeUp() ? 4 : 10, 1.3 ** Math.ceil(Math.log(wide) / Math.log(1.3))))
+      ? Math.min(60, Math.max(4, 1.3 ** Math.ceil(Math.log(wide) / Math.log(1.3))))
       : wide;
     const x = local ? now.x : middle.x;
     const z = local ? now.z : middle.z;
@@ -1046,7 +1045,8 @@ export async function createWorldStage(
     whole(right);
     whole(up);
     Object.assign(shaded, { x, z, reach });
-    sun.shadow.normalBias = closeUp() ? 0.02 : 0.12;
+    // Finer the closer it is, so that the small things in a room keep their shadows.
+    sun.shadow.normalBias = Math.min(0.12, reach * 0.006);
     sun.target.position.copy(at);
     sun.position.copy(direction).multiplyScalar(180).add(at);
     sun.target.updateMatrixWorld();

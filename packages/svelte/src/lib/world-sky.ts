@@ -119,6 +119,8 @@ export function createSky(THREE: any, quality: Quality = 'high') {
     /** How much light the shadow of a cloud takes away. */
     shade: { value: 0 },
     haze: { value: 0.3 },
+    /** How much fog there is between everything, the sky included. */
+    murk: { value: 0 },
     storm: { value: 0 },
     /** How far the wind has carried the clouds. */
     blown: { value: new THREE.Vector2() },
@@ -276,11 +278,17 @@ export function createSky(THREE: any, quality: Quality = 'high') {
             float peak = smoothstep(0.035, 0.075, level + ridge(around, 7.0, 40.0) * 0.012);
             vec3 back = mix(mix(foot, stone, 0.5), mix(foot, mix(sun, vec3(1.0), 0.25), 0.35 + across * 0.5), peak * 0.62 * (1.0 - night * 0.7));
             back = mix(back, foot, haze * 0.45);
+            vec3 front = mix(foot, stone, 0.8 - haze * 0.3);
+            // Under a full cover they are little more than a shade in the clouds behind them.
+            float sunk = smoothstep(0.5, 1.0, cloud) * 0.85;
+            back = mix(back, colour * 0.9, sunk);
+            front = mix(front, colour * 0.8, sunk);
             colour = mix(colour, back, step(level, far));
-            colour = mix(colour, mix(foot, stone, 0.8 - haze * 0.3), step(level, near));
+            colour = mix(colour, front, step(level, near));
             // Haze over their feet, and the exact colour of the haze where the sea ends.
             colour = mix(foot, colour, smoothstep(-0.004, 0.034 + haze * 0.02, level));
           }
+          colour = mix(colour, skyAt(ray), murk);
           gl_FragColor = vec4(dither(colour), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -310,6 +318,7 @@ export function createSky(THREE: any, quality: Quality = 'high') {
     uniforms.cloud.value = light.cover;
     uniforms.shade.value = light.shade;
     uniforms.haze.value = light.haze;
+    uniforms.murk.value = light.murk;
     uniforms.storm.value = conditions.thunder;
     uniforms.glow.value = light.lamps;
   }
