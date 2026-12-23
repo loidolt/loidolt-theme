@@ -3,6 +3,7 @@ import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
 import { BOAT } from './world-boat.js';
+import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
@@ -26,7 +27,6 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import {
-  buildBoat,
   buildBuoy,
   buildDock,
   buildPlane,
@@ -436,6 +436,8 @@ export async function createWorldStage(
   const apparent = { value: 0 };
   const streaming = cloth(material(PAINTS.accent, 'streamer'), wind, apparent);
   streaming.side = THREE.DoubleSide;
+  const sailcloth = letThrough(material(PAINTS.paper, 'sail', true));
+  sailcloth.side = THREE.DoubleSide;
   /** What turns to point down the wind. */
   const vanes: any[] = [];
 
@@ -1053,10 +1055,10 @@ export async function createWorldStage(
   });
 
   // The boat is always on its way between the islands, until someone takes the helm.
-  const boat = buildBoat(kit);
-  const streamer = buildStreamer(kit, streaming);
+  const { boat, trim } = buildSailboat(kit, sailcloth);
+  const streamer = buildStreamer(kit, streaming, MASTHEAD.x, MASTHEAD.y);
   boat.add(streamer);
-  lamps.headlamp(boat);
+  lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
@@ -1251,6 +1253,7 @@ export async function createWorldStage(
     );
     if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
     boatShade.lay(boat.position.y + 0.14);
+    if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 
     if (location && !held) {

@@ -31,6 +31,19 @@ export interface Rock {
   top?: number;
 }
 
+/** How the sails of the boat stand. Angles are in radians, positive to starboard. */
+export interface Rig {
+  /** How far the sails are up, 0 to 1. */
+  hoist: number;
+  boom: number;
+  jib: number;
+  /** How round the wind blows them, and how much they flap, 0 to 1. */
+  fill: number;
+  flutter: number;
+  /** How much of them is tied away in a strong wind, 0 to 1. */
+  reef: number;
+}
+
 export interface Craft {
   x: number;
   y: number;
@@ -52,13 +65,22 @@ export interface Craft {
   roll?: number;
   /** How hard it has just come down on the water: the boat in units a second, the plane 0 to 1. */
   slam?: number;
+  /** The sails of the boat. */
+  rig?: Rig;
 }
 
 export interface Helm {
   /** −1 is left, 1 is right. */
   turn: number;
-  /** Forward and back in the boat, up and down in the plane. */
+  /**
+   * Forward and back in the boat, up and down in the plane. Under sail, back lets the sails out to
+   * slow down, and forward takes them in again.
+   */
   push: number;
+  /** Takes the boat's sails down and goes by its engine. */
+  motor?: boolean;
+  /** Trims the boat's sails by hand, 0 all the way in to 1 all the way out. */
+  sheet?: number;
   /** Flies the plane by its own controls, where `push` is the yoke: forward is nose down. */
   real?: boolean;
   /** Moves the power lever of the plane, −1 to 1. It stays where it is let go. */
