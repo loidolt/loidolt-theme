@@ -177,6 +177,8 @@ export type Light = Record<Exclude<(typeof TONES)[number], 'sunlight'>, Tone> &
     shade: number;
     /** How far shadows stand out, 0–1. */
     contrast: number;
+    /** How much fog there is between everything, the sky included, 0–1. */
+    murk: number;
     /** Light that hangs in the air around what gives it, 0–1. */
     haze: number;
   };
@@ -212,7 +214,7 @@ export function lightOf({
   const amount = (name: Amount) => mix(lower[name], upper[name], along);
 
   // Clouds even everything out: less from the sun, more from all around, and less colour.
-  const cover = clamp(Math.max(cloud, falling * 0.85, fog * 0.6));
+  const cover = clamp(Math.max(cloud, falling * 0.85, fog * 0.95));
   const sheet = ease(0.45, 1, cover);
   const gloom = 1 - storm * 0.42 - rain * 0.14;
   const grey = (from: Tone, much: number, bright = 1): Tone => {
@@ -223,6 +225,7 @@ export function lightOf({
   };
   const horizon = grey(tone('horizon'), 0.78, 0.92);
   const night = amount('night');
+  const murk = ease(0.15, 0.85, fog);
 
   const byMoon = height < -2;
   const moonHigh = ease(0, 0.22, moon.y);
@@ -241,7 +244,11 @@ export function lightOf({
 
   return {
     // A covered sky is brighter overhead than along the horizon, the other way round from a clear one.
-    zenith: blend(grey(tone('zenith'), 0.85), horizon, sheet * mix(0.62, 0.25, storm)),
+    zenith: blend(
+      grey(tone('zenith'), 0.85),
+      horizon,
+      Math.max(sheet * mix(0.62, 0.25, storm), murk * 0.9)
+    ),
     horizon,
     glow: blend(grey(tone('glow'), 0.6), horizon, sheet * 0.82),
     belt: blend(grey(tone('belt'), 0.8), horizon, sheet * 0.7),
@@ -252,7 +259,7 @@ export function lightOf({
     // Lamps come on earlier under a dark sky.
     lamps: clamp(amount('lamps') + (1 - night) * sheet * (0.12 + storm * 0.45 + fog * 0.3)),
     night,
-    sight: amount('sight') * mix(1, 0.62, falling) * mix(1, 0.24, fog),
+    sight: amount('sight') * mix(1, 0.62, falling) * mix(1, 0.06, fog),
     from: { x: lift.x / length, y: lift.y / length, z: lift.z / length },
     key: byMoon ? toneOf(MOONLIGHT) : tone('sunlight'),
     strength: dark ? starlight * (1 - sheet * 0.6) : direct,
@@ -263,6 +270,7 @@ export function lightOf({
     cover,
     shade: 0.62 * ease(0.1, 0.4, cover) * (1 - sheet),
     contrast: 1 - sheet * 0.8,
+    murk,
     haze: clamp(0.25 + falling * 0.45 + fog * 0.75 + (1 - ease(2, 25, Math.abs(height))) * 0.2),
   };
 }
@@ -305,7 +313,7 @@ export const AIR_UNIFORMS = /* glsl */ `
     #define AIR_LAMPS 4
   #endif
   uniform vec3 zenith, horizon, glowing, belt, sun, direction, sunward, warm;
-  uniform float night, risen, time, cloud, shade, haze, clear, sight, glow, beamGlow;
+  uniform float night, risen, time, cloud, shade, haze, murk, clear, sight, glow, beamGlow;
   uniform vec2 blown;
   uniform vec4 lights[${LAMPS}], sweeps[${SWEEPS}], beam;
 `;
@@ -336,7 +344,8 @@ export const AIR = /* glsl */ `
     vec3 way = world - cameraPosition;
     float through = max(length(way) - clear, 0.0);
     // It lies on the water and thins out upward, so peaks and lamps stand clear of it.
-    float thin = 0.035;
+    // Fog reaches higher.
+    float thin = mix(0.035, 0.012, murk);
     float from = max(cameraPosition.y, 0.0) * thin;
     float to = max(world.y, 0.0) * thin;
     float rise = to - from;
