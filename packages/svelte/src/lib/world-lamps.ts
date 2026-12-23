@@ -194,7 +194,8 @@ export function createLamps(THREE: any, sky: Sky) {
     const map = sky.uniforms.lampReach.value;
     const houses = glows.filter(({ turning }) => turning);
     [...places, ...houses].forEach((each, block) => {
-      if (!each || each.aboard || surveyed[block] === each) return;
+      // Until a lamp is lit, where it stands isn't known.
+      if (!each?.made.visible || each.aboard || surveyed[block] === each) return;
       surveyed[block] = each;
       const until = block < LAMPS ? each.width * 2.3 : SWEEP;
       tops!.survey(each.at, each.turning ? 0.7 : 0.3, until, map.image.data, block);
