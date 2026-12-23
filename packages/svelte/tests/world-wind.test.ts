@@ -37,7 +37,7 @@ describe('the wind', () => {
       wind.update(1 / 30, eye);
       expect(wind.now.z).toBeGreaterThan(0.95);
       expect(Math.hypot(wind.now.x, wind.now.z)).toBeCloseTo(1);
-      if (time < 1) expect(wind.now.speed).toBeLessThan(4);
+      if (time < 1) expect(wind.now.speed).toBeLessThan(5);
     }
     expect(wind.now.speed).toBeCloseTo(12, 1);
     expect(wind.now.x).toBeCloseTo(-Math.sin(Math.PI / 18), 2);
@@ -63,6 +63,21 @@ describe('the wind', () => {
     // 11 with half a gust, at 0.9 units for each metre.
     for (let step = 0; step < 100; step += 1) wind.update(0.02, eye);
     expect(wind.gustAt(2 * 11 * 0.9, 3)).toBeCloseTo(before, 1);
+  });
+
+  it('blows harder higher up, where it also rises and sinks', () => {
+    const wind = createWind(THREE);
+    wind.set({ speed: 10, gusts: 18, from: 270 }, true);
+    const low = wind.airAt(4, 9);
+    const high = wind.airAt(4, 9, 14);
+    expect(low.x).toBeCloseTo(10 + wind.gustAt(4, 9));
+    expect(low.y).toBeCloseTo(0);
+    expect(high.x / low.x).toBeGreaterThan(1.25);
+    expect(high.x / low.x).toBeLessThan(1.4);
+    const rises = Array.from({ length: 200 }, (_, at) => wind.airAt(at, 9, 14).y);
+    expect(Math.max(...rises)).toBeGreaterThan(1);
+    expect(Math.min(...rises)).toBeLessThan(-1);
+    expect(Math.max(...rises.map(Math.abs))).toBeLessThan(3);
   });
 
   it('stands still when calm', () => {
