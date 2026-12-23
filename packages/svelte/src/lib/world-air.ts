@@ -10,9 +10,8 @@ export type Conditions = Heavens &
 /** Red, green and blue as amounts of light, the way three.js reckons. */
 export type Tone = [number, number, number];
 const TONES = ['zenith', 'horizon', 'glow', 'belt', 'sunlight', 'air', 'deep', 'shallow'] as const;
-const AMOUNTS = ['strength', 'fill', 'sight', 'lamps', 'night'] as const;
-type Key = Record<(typeof TONES)[number], number> &
-  Record<(typeof AMOUNTS)[number], number> & { height: number };
+type Amount = 'strength' | 'fill' | 'sight' | 'lamps' | 'night';
+type Key = Record<(typeof TONES)[number], number> & Record<Amount, number> & { height: number };
 
 /**
  * The light by how high the sun stands, in degrees. By height and not by hour, so that a short
@@ -166,7 +165,7 @@ const blend = (a: Tone, b: Tone, along: number) =>
 const brightness = ([r, g, b]: Tone) => r * 0.2126 + g * 0.7152 + b * 0.0722;
 
 export type Light = Record<Exclude<(typeof TONES)[number], 'sunlight'>, Tone> &
-  Record<Exclude<(typeof AMOUNTS)[number], 'strength'>, number> & {
+  Record<Exclude<Amount, 'strength'>, number> & {
     /** Where most of the light comes from: the sun, or the moon at night. Never from below. */
     from: Heavens['sun'];
     key: Tone;
@@ -210,7 +209,7 @@ export function lightOf({
   const along =
     upper === lower ? 0 : clamp((height - lower.height) / (upper.height - lower.height));
   const tone = (name: (typeof TONES)[number]) => blend(lower[name], upper[name], along);
-  const amount = (name: (typeof AMOUNTS)[number]) => mix(lower[name], upper[name], along);
+  const amount = (name: Amount) => mix(lower[name], upper[name], along);
 
   // Clouds even everything out: less from the sun, more from all around, and less colour.
   const cover = clamp(Math.max(cloud, falling * 0.85, fog * 0.6));
@@ -384,7 +383,7 @@ export const LAMPLIGHT = /* glsl */ `
     vec3 ahead = world - vec3(beam.x, 1.9, beam.y);
     float away = max(length(ahead), 0.01);
     ahead /= away;
-    float cone = smoothstep(0.86, 0.985, dot(ahead, normalize(vec3(beam.z, -0.06, beam.w))));
+    float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, -0.06, beam.w))));
     sum += cone * smoothstep(0.6, 2.5, away) * exp(-away * 0.055) * beamGlow * (max(-dot(normal, ahead), 0.0) * 1.5 + 0.12);
     #if AIR_DETAIL > 0
       for (int index = 0; index < ${SWEEPS}; index += 1) {
