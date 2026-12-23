@@ -44,6 +44,11 @@ const HARBOUR = { out: 6, in: 13 };
  * what distance that is worth it, and seconds by engine before it tries the sails again.
  */
 const BEAT = { longer: 3.2, least: 20, motor: 5 };
+/**
+ * With the sheets hauled in and nobody turning, the bow doesn't stay so close to the wind that the
+ * sails only flap: from `flaps` it falls off to `fills`. In radians, with units of clear water.
+ */
+const FALL_OFF = { flaps: 0.76, fills: 1.05, room: 14 };
 
 /** How it lies in the water, and how it answers to it. */
 export const BOAT = {
@@ -91,6 +96,8 @@ export function createBoatPilot(
   /** How far the sails are up, and whether they should be. */
   let hoist = 0;
   let sailing = false;
+  /** The side to which the bow is falling off the wind, or 0. */
+  let falling = 0;
   /** What the helm asked for last. */
   let motor = false;
   /** Seconds it goes on by engine, on its own way, before it tries the sails again. */
@@ -186,6 +193,22 @@ export function createBoatPilot(
     if (!wind || helm.motor || moored || final || leaving || motoring > 0) return false;
     const harbour = destination && find(destination.harbour);
     return !harbour || toBerth(harbour) > HARBOUR.in;
+  }
+
+  /** Turns the bow off the wind, for someone who wants to get going and doesn't steer. */
+  function fallOff({ turn, push }: Helm, wind?: Wind) {
+    // Once begun it goes on without a hand on the sheets, until someone lets them go.
+    if (!wind || !sailing || turn || push < (falling ? 0 : 0.01)) return (falling = 0);
+    const upwind = Math.atan2(-wind.z, -wind.x);
+    const from = angleTo(upwind, craft.heading);
+    if (!falling && Math.abs(from) < FALL_OFF.flaps) {
+      falling = -Math.sign(from) || 1;
+      // The other way round if there is land on this side.
+      const open = (side: number) => clearAhead(upwind + side * FALL_OFF.fills, FALL_OFF.room);
+      if (!open(falling) && open(-falling)) falling = -falling;
+    }
+    if (falling && -falling * from >= FALL_OFF.fills) falling = 0;
+    return falling;
   }
 
   /** Turns the helm to where it wants to go. */
@@ -388,7 +411,7 @@ export function createBoatPilot(
         const harbour = find(destination.harbour);
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
         if (!harbour && left < 2) destination = null;
-      }
+      } else turn ||= fallOff(helm, wind);
       // The sea has an edge, where the helm brings itself round, a little before it gets there.
       const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.4 - sea.x;
       const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.4 - sea.z;
@@ -423,7 +446,7 @@ export function createBoatPilot(
     moored = true;
     destination = null;
     final = false;
-    swing = rudder = motoring = 0;
+    swing = rudder = motoring = falling = 0;
     sailing = false;
     const { x, z } = harbour.berths.boat;
     if (gently && toBerth(harbour) < 4) {
