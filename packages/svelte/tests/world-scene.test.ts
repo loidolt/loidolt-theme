@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rise, shapeLand } from '../src/lib/world-land.js';
-import { shoreMap, swellAt } from '../src/lib/world-sea.js';
+import { shoreMap } from '../src/lib/world-shore.js';
 import { lightOf } from '../src/lib/world-air.js';
 import { heavensAt } from '../src/lib/world-heavens.js';
 import { arrival, DAY, nextTime, NOWHERE, TIMES } from '../src/lib/world-sky.js';
@@ -15,13 +15,6 @@ describe('the sea', () => {
     expect(shoreAt(-13, 0)).toBeGreaterThan(12);
     // Off the map there is only open water.
     expect(shoreAt(400, 0)).toBeGreaterThan(100);
-  });
-
-  it('is calm along the shore and never higher than a boat can ride', () => {
-    for (let time = 0; time < 30; time += 0.7) {
-      expect(Math.abs(swellAt(3, 4, time, 0.4))).toBe(0);
-      expect(Math.abs(swellAt(time * 3, 4, time, 100))).toBeLessThan(0.4);
-    }
   });
 });
 

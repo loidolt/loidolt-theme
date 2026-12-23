@@ -1,5 +1,6 @@
 import type { WorldWeather } from './types.js';
 import type { Quality } from './world-quality.js';
+import type { Air } from './world-wind.js';
 
 /** Weather as the stage draws it: every amount from 0 to 1, and the wind in metres per second. */
 export type Weather = Required<Omit<WorldWeather, 'summary' | 'source'>>;
@@ -183,31 +184,29 @@ export function createFall(THREE: any, quality: Quality) {
   }
   setQuality(quality);
 
-  /** Lets it fall for a moment. `tall` is how many pixels a unit takes at a distance of one. */
-  function step(weather: Weather, light: any, seconds: number, tall: number) {
+  /** Lets it fall for a moment in moving air. `tall` is how many pixels a unit takes at a distance of one. */
+  function step(weather: Weather, air: Air, light: any, seconds: number, tall: number) {
     rain.visible = weather.rain > 0.01;
     snow.visible = weather.snow > 0.01;
     if (!rain.visible && !snow.visible) return;
-    const { x, z } = windAlong(weather.windFrom);
+    const speed = Math.hypot(air.x, air.z);
     const blow = (object: any, down: number, carried: number) => {
       const { moved } = object.material.uniforms;
-      moved.value.x = (moved.value.x + x * weather.wind * carried * seconds) % REACH;
+      moved.value.x = (moved.value.x + air.x * carried * seconds) % REACH;
       moved.value.y = (moved.value.y - down * seconds) % REACH;
-      moved.value.z = (moved.value.z + z * weather.wind * carried * seconds) % REACH;
+      moved.value.z = (moved.value.z + air.z * carried * seconds) % REACH;
     };
     uniforms.tint.value.copy(light);
     uniforms.time.value += seconds;
     uniforms.size.value = tall * 0.06;
     if (rain.visible) {
       blow(rain, 26, 0.7);
-      uniforms.streak.value
-        .set(x * weather.wind * 0.7, -26, z * weather.wind * 0.7)
-        .multiplyScalar(0.036);
+      uniforms.streak.value.set(air.x * 0.7, -26, air.z * 0.7).multiplyScalar(0.036);
       rain.material.uniforms.strength.value = 0.32 + weather.rain * 0.38;
       drops.setDrawRange(0, Math.round(DROPS * share * (0.2 + weather.rain * 0.8)) * 2);
     }
     if (snow.visible) {
-      blow(snow, 2.6 + weather.wind * 0.12, 0.65);
+      blow(snow, 2.6 + speed * 0.12, 0.65);
       snow.material.uniforms.strength.value = 0.9;
       flakes.setDrawRange(0, Math.round(FLAKES * share * (0.15 + weather.snow * 0.85)));
     }
