@@ -98,7 +98,8 @@ function sheet(THREE: any, around: number, growth: number) {
 
 /** The sea: waves from the wind, surf on the shores, and water that answers to a boat. */
 export function createSea(THREE: any, options: SeaOptions) {
-  const { sky, shores, middle, size, wind, calm = false } = options;
+  const { sky, shores, middle, size, wind } = options;
+  let { calm = false } = options;
   const waves = createWaves(shores);
 
   const picture = (pixels: Uint8Array, side: number, wrap: any) => {
@@ -447,6 +448,12 @@ export function createSea(THREE: any, options: SeaOptions) {
     if (ripples.step(seconds)) pond.needsUpdate = true;
   }
 
+  /** Stills the water where it is, or lets it go on. */
+  function setCalm(next: boolean) {
+    calm = next;
+    ripples.setCalm(next);
+  }
+
   /** Puts the sheet under the camera, its fine side to the front. */
   function look(eye: { x: number; z: number }, ahead: { x: number; z: number }) {
     water.position.set(eye.x, 0, eye.z);
@@ -460,6 +467,7 @@ export function createSea(THREE: any, options: SeaOptions) {
     uniforms,
     update,
     look,
+    setCalm,
     setQuality,
     heightAt,
     /** Height of the water, and how steeply it rises along x and z. Costs three heights. */

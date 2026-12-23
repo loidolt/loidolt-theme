@@ -153,7 +153,12 @@ export function createWind(THREE: any, calm = false) {
   }
 
   set(BREEZE, true);
-  return { now: now as Wind, uniforms, set, update, gustAt, airAt };
+  function setCalm(next: boolean) {
+    calm = next;
+    apply();
+  }
+
+  return { setCalm, now: now as Wind, uniforms, set, update, gustAt, airAt };
 }
 
 export type WorldWind = ReturnType<typeof createWind>;

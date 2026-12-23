@@ -3,9 +3,11 @@
 '@loidolt/theme-styles': minor
 ---
 
-Add `IslandWorld`, a small sea of 3D islands that people can visit, with a site's pages standing on
-them as landmarks and models. Everything in it is also in a list of ordinary links beside it, so it
-works from the keyboard, with a screen reader and without 3D. People can also steer between the islands
-themselves, in a boat or a Cessna 195 on floats: with keys, by dragging, or by pressing where to go. The sea has
-waves, fog and a horizon, and time goes by from day to dusk to night as people travel, with lamps and
-lighthouses that light the way.
+Add `IslandWorld`, a small sea of 3D islands to visit. Each has a building for every section of a site,
+which opens up to show what is inside. People drag, scroll or pinch to look around and press anything to
+go there, or steer a boat or a Cessna 195 on floats between the docks: with keys, by thumb, or by
+pressing where to go. The plane can also be flown by its real controls, with instruments. The sea has
+waves, fog and a horizon, and the time of day and the weather can be those of a real place.
+
+Everything in the picture is also an ordinary link, so it works from the keyboard and with a screen
+reader. Motion can be paused, and without scripts or 3D the page is a list of all of it.

@@ -212,31 +212,60 @@ export interface TimelineItem {
   current?: boolean;
 }
 
-/** Something to look at on an island of an `IslandWorld`, and the page it stands for. */
-export interface WorldPlace {
+/** Something on show inside a place of an `IslandWorld`. */
+export interface WorldItem {
+  /** Without a slash: it is part of the address of a visit. */
   id: string;
   label: string;
-  href: string;
-  /** What stands there. A `project` shows its `model`, else its `image`, else a small island. */
-  kind: 'project' | 'cabin' | 'workshop' | 'lighthouse' | 'flag' | 'map' | 'mailbox';
   description?: string;
-  /** Address of a GLB file, loaded once someone visits the island. Needs `poster`. */
+  /** Its own page. */
+  href: string;
+  /** What it looks like without a `model` or an `image`. Defaults to a small relief of an island. */
+  shape?: 'relief' | 'book' | 'trophy' | 'medal';
+  /** Address of a GLB file, loaded once someone is in the place. Needs `poster`. */
   model?: string;
   /** A still of the model on a transparent background, seen until the model is there. */
   poster?: string;
   image?: string;
-  /** Shape of the small island. Defaults to `id`. */
+  /** Shape of the small relief. Defaults to `id`. */
   seed?: string;
   palette?: 'warm' | 'moss' | 'slate';
 }
 
+/** A landmark: one section or category of an island. */
+export interface WorldPlace {
+  /** Without a slash: it is part of the address of a visit. */
+  id: string;
+  label: string;
+  description?: string;
+  /** Its own page. */
+  href: string;
+  /** What the link to its page says, such as "Open the map". Defaults to "Open" and its label. */
+  action?: string;
+  /** The building that stands there. */
+  kind:
+    | 'cabin'
+    | 'workshop'
+    | 'sawmill'
+    | 'printworks'
+    | 'station'
+    | 'clubhouse'
+    | 'observatory'
+    | 'lighthouse'
+    | 'post';
+  /**
+   * What is inside. The building opens up for whoever visits, and shows the first eight. A
+   * `lighthouse` and a `post` have no inside.
+   */
+  items?: WorldItem[];
+}
+
 /** One island of an `IslandWorld`. The first one in the list lies in the middle. */
 export interface WorldIsland {
+  /** Without a slash: it is part of the address of a visit. */
   id: string;
   name: string;
   description?: string;
-  /** Address that visits the island, by making it `visiting`. */
-  visitHref: string;
   /** The island's own page or site. */
   href?: string;
   /** Decides the island's shape, as in `Terrain`. Defaults to `id`. */

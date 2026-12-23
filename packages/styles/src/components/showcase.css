@@ -444,22 +444,162 @@
 }
 
 /* ---------- Island world ---------- */
+/* Without scripts or 3D it is an ordinary page: a card with everything in it. */
 .ldt-world {
   position: relative;
-  container: ldt-world / inline-size;
   isolation: isolate;
-  background: var(--ldt-water);
+  background: var(--loidolt-surface);
 }
-.ldt-world__stage {
-  position: relative;
-  height: min(68svh, 34rem);
-  overflow: hidden;
+.ldt-world__card {
+  padding: var(--loidolt-space-5);
+  background: var(--loidolt-surface);
+}
+.ldt-world__title {
+  margin: 0;
+  font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.2rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+/* It takes the focus after a press only so that reading goes on from there. */
+.ldt-world__title[data-quiet]:focus {
+  outline-color: transparent;
+}
+.ldt-world__description {
+  margin-block: var(--loidolt-space-2) 0;
+  color: var(--loidolt-text-muted);
+}
+.ldt-world__trail ol,
+.ldt-world__labels ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__trail ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin-block-end: var(--loidolt-space-1);
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-world__trail li::after {
+  content: '/' / '';
+  margin-inline: var(--loidolt-space-2);
+  color: var(--loidolt-text-muted);
+}
+.ldt-world__trail a {
+  display: inline-block;
+  padding-block: var(--loidolt-space-1);
+}
+.ldt-world__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  margin-block-start: var(--loidolt-space-4);
+}
+.ldt-world__steps {
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-1);
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+  white-space: nowrap;
+}
+.ldt-world__plain h2 {
+  margin-block: var(--loidolt-space-5) 0;
+  font-size: var(--loidolt-font-size-xl);
+}
+.ldt-world__plain > ul {
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__plain a {
+  display: inline-block;
+  padding-block: var(--loidolt-space-1);
+}
+.ldt-world svg:not(.ldt-world__fallback *) {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
 }
 .ldt-world__fallback,
 .ldt-world__canvas,
-.ldt-world__labels {
-  position: absolute;
-  inset: 0;
+.ldt-world__loading {
+  display: none;
+}
+
+@media (scripting: enabled) {
+  /* Whatever height the header takes, such as on two lines, the rest is for the islands. */
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+    height: 100dvh;
+
+    > main {
+      display: grid;
+    }
+    > main > .ldt-world {
+      height: auto;
+    }
+  }
+  /* It fills the screen below the header of an `AppShell`. */
+  .ldt-world:not([data-status='error']) {
+    height: calc(100dvh - var(--loidolt-size-topbar));
+    min-height: 14rem;
+    container: ldt-world / size;
+    overflow: hidden;
+    background: var(--ldt-water);
+
+    .ldt-world__plain {
+      display: none;
+    }
+    .ldt-world__fallback,
+    .ldt-world__canvas {
+      display: block;
+      position: absolute;
+      inset: 0;
+    }
+    .ldt-world__loading {
+      display: block;
+      grid-area: middle;
+      place-self: center;
+      color: var(--ldt-on-water);
+    }
+    .ldt-world__overlay {
+      isolation: isolate;
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template:
+        'top top top' auto
+        'card middle view' minmax(0, 1fr)
+        'card start view' auto / 21rem minmax(0, 1fr) auto;
+      gap: var(--loidolt-space-3);
+      padding: var(--loidolt-space-3);
+      pointer-events: none;
+    }
+    .ldt-world__overlay > :not(.ldt-world__labels, .ldt-world__helm) {
+      pointer-events: auto;
+    }
+    .ldt-world__card {
+      grid-area: card;
+      align-self: end;
+      max-height: 100%;
+      overflow-y: auto;
+      padding: var(--loidolt-space-4);
+      border-radius: var(--loidolt-radius-surface);
+      box-shadow: var(--loidolt-shadow-popover);
+    }
+    /* The sea gets the room while someone steers. */
+    .ldt-world__card[data-driving] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
 }
 .ldt-world__fallback,
 .ldt-world__canvas > canvas {
@@ -470,15 +610,20 @@
   visibility: hidden;
 }
 .ldt-world__canvas > canvas {
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
   cursor: grab;
 }
 .ldt-world__canvas > canvas:active {
   cursor: grabbing;
 }
-.ldt-world__labels {
+
+/* Names of things, where they are. The stage puts them there. */
+.ldt-world .ldt-world__labels {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
@@ -486,72 +631,299 @@
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
   max-width: 13rem;
-  overflow: hidden;
-  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  padding: 0 var(--loidolt-space-3);
   border-radius: var(--loidolt-border-radius-pill);
   background: var(--loidolt-surface);
   box-shadow: var(--loidolt-shadow-popover);
   color: var(--loidolt-text);
   font-size: var(--loidolt-font-size-sm);
+  line-height: 1.2;
   text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
   transition: opacity 160ms var(--loidolt-motion-easing);
 }
-.ldt-world__label--island {
+.ldt-world__label[data-island]:not([data-quiet]) {
   font-family: var(--loidolt-font-display);
   font-size: var(--loidolt-font-size-lg);
 }
 .ldt-world__label[data-quiet] {
-  font-size: var(--loidolt-font-size-sm);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__label[data-edge='left']::before {
+  content: '←' / '';
+  margin-inline-end: var(--loidolt-space-2);
+}
+.ldt-world__label[data-edge='right']::after {
+  content: '→' / '';
+  margin-inline-start: var(--loidolt-space-2);
+}
+.ldt-world__label[data-edge='ahead']::before {
+  content: '↑' / '';
+  margin-inline-end: var(--loidolt-space-2);
+}
+.ldt-world__label[data-aside]::before {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--line-y);
+  inset-inline-start: var(--line-x);
+  width: var(--line);
+  border-block-start: var(--loidolt-stroke-indicator) solid var(--loidolt-surface);
+  rotate: var(--line-turn);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.ldt-world__label[data-aside][data-quiet]::before {
+  border-color: var(--ldt-water);
+}
+.ldt-world__label:focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--ldt-water); /* @literal a dark ring around the light one */
 }
 .ldt-world__label:hover,
+.ldt-world__label:focus-visible,
 .ldt-world__label[data-active] {
   z-index: 1;
   background: var(--loidolt-accent);
   color: var(--loidolt-on-accent);
 }
-.ldt-world__label[data-tucked],
-.ldt-world:not([data-status='ready']) .ldt-world__label {
+.ldt-world__label[data-tucked] {
   opacity: 0;
   pointer-events: none;
 }
-.ldt-world__message {
-  position: absolute;
-  inset-block-end: var(--loidolt-space-4);
-  inset-inline-end: var(--loidolt-space-4);
-  margin: 0;
-  padding: var(--loidolt-space-2) var(--loidolt-space-3);
-  border-radius: var(--loidolt-radius-control);
-  background: var(--ldt-water);
-  color: var(--ldt-on-water);
+
+.ldt-world__canvas > canvas {
+  touch-action: none;
 }
-.ldt-world__helm {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-start;
-  padding: var(--loidolt-space-3);
-  pointer-events: none;
-}
-.ldt-world__helm:focus-visible {
-  outline-color: var(--ldt-on-water);
-  outline-offset: calc(-1 * var(--loidolt-stroke-focus));
-}
+.ldt-world__conditions,
+.ldt-world__view,
+.ldt-world__start,
+.ldt-world__panel,
+.ldt-world__stop,
 .ldt-world__hint {
-  max-width: 24rem;
-  margin: 0;
-  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
   border-radius: var(--loidolt-radius-control);
   background: var(--ldt-water);
   color: var(--ldt-on-water);
+}
+.ldt-world__conditions {
+  grid-area: top;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  padding-inline-start: var(--loidolt-space-3);
   font-size: var(--loidolt-font-size-sm);
 }
+.ldt-world__conditions p {
+  margin: 0;
+}
+.ldt-world__conditions a {
+  color: inherit;
+}
+.ldt-world__buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.ldt-world__view {
+  grid-area: view;
+  align-self: end;
+  display: grid;
+}
+.ldt-world__start {
+  grid-area: start;
+  justify-self: center;
+  display: flex;
+}
+
+/* ---- While someone steers ---- */
+.ldt-world .ldt-world__helm {
+  grid-area: top / card / start / start;
+  display: grid;
+  /* Along the edges, and never over what is steered. The conditions are above the hint. */
+  grid-template:
+    'panel .' 2rem
+    'panel hint' auto
+    'panel air' 1fr
+    'call call' auto
+    'grips grips' auto / minmax(0, 32rem) minmax(17rem, 1fr);
+  gap: var(--loidolt-space-3);
+  pointer-events: none;
+}
+.ldt-world__helm > * > *,
+.ldt-world__panel,
+.ldt-world__hint {
+  pointer-events: auto;
+}
+.ldt-world__hint {
+  grid-area: hint;
+  justify-self: end;
+  max-width: 24rem;
+  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-world__hint p {
+  margin: 0;
+}
+.ldt-world__call {
+  grid-area: call;
+  /* Beside what is steered, never over it. */
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+}
+/* What the plane shows and has, besides what steers it. */
+.ldt-world__panel {
+  --loidolt-text-muted: var(--ldt-on-water);
+  --loidolt-border-control: var(--ldt-on-water);
+
+  grid-area: panel;
+  place-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loidolt-space-1) var(--loidolt-space-4);
+  padding: var(--loidolt-space-2) var(--loidolt-space-3);
+}
+.ldt-world__panel dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--loidolt-space-1) var(--loidolt-space-4);
+  margin: 0;
+}
+.ldt-world__panel dt {
+  font-size: var(--loidolt-font-size-xs);
+}
+.ldt-world__panel dd {
+  min-width: 4.5em;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ldt-world__panel dd > span {
+  margin-inline-start: 0.2em;
+  font-size: var(--loidolt-font-size-xs);
+}
+.ldt-world__panel .ldt-switch {
+  color: inherit;
+}
+.ldt-world__ball {
+  width: 4rem;
+  padding: 2px; /* @literal the ball runs in a tube that fits it */
+  border: var(--loidolt-border-width) solid var(--ldt-on-water);
+  border-radius: var(--loidolt-border-radius-pill);
+}
+.ldt-world__ball > span {
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline: auto;
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--ldt-on-water);
+  translate: calc(var(--x) * 1.5rem);
+}
+.ldt-world__warning {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+.ldt-world__grips,
 .ldt-world__touch {
   display: none;
+}
+.ldt-world__stick {
+  position: relative;
+  width: 8rem;
+  height: 8rem;
+  flex: none;
+  border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+  touch-action: none;
+}
+[data-vehicle='boat'] > .ldt-world__stick {
+  height: 4rem;
+}
+.ldt-world__stick > span {
+  position: absolute;
+  inset: calc(50% - 1.5rem);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--ldt-on-water);
+  translate: calc(var(--x) * 2.4rem) calc(var(--y) * 2.4rem);
+}
+.ldt-world__pedals {
+  width: 6.5rem;
+  height: 3rem;
+
+  > span {
+    inset: calc(50% - 1rem);
+    translate: calc(var(--x) * 2rem) 0;
+  }
+  > b {
+    position: absolute;
+    inset: auto 0 100%;
+    color: var(--ldt-on-water);
+    font-family: var(--loidolt-font-utility);
+    font-size: var(--loidolt-font-size-sm);
+    font-weight: inherit;
+    text-align: center;
+    text-shadow: 0 0 4px var(--ldt-water); /* @literal keeps it readable over foam */
+    user-select: none;
+  }
+}
+.ldt-world__lever {
+  position: relative;
+  padding: var(--loidolt-space-2) var(--loidolt-space-3);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+}
+.ldt-world__lever > input {
+  display: block;
+  width: 2.75rem;
+  height: 8rem;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: var(--ldt-on-water);
+  touch-action: none;
+}
+/* On the lever, beside where it has to be. */
+.ldt-world__mark {
+  position: absolute;
+  inset-block-end: calc(
+    var(--loidolt-space-2) + 0.5rem + (100% - 2 * var(--loidolt-space-2) - 1rem) * var(--at)
+  );
+  inset-inline-start: 100%;
+  padding: 0 var(--loidolt-space-2);
+  border-inline-start: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  color: var(--ldt-on-water);
+  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+  font-family: var(--loidolt-font-utility);
+  font-size: var(--loidolt-font-size-sm);
+  line-height: 1.2;
+  translate: 0 50%;
+  pointer-events: none;
+}
+@media (any-pointer: coarse) {
+  .ldt-world__grips {
+    grid-area: grips;
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+  }
 }
 @media (pointer: coarse) {
   .ldt-world__keys,
@@ -561,147 +933,168 @@
   .ldt-world__touch {
     display: inline;
   }
+  .ldt-world__label {
+    min-height: 2.125rem;
+  }
+  .ldt-world__trail a,
+  .ldt-world__plain a {
+    min-height: 2.75rem;
+    align-content: center;
+  }
+  .ldt-world .ldt-world__helm {
+    grid-template-rows: 2.75rem auto 1fr auto auto;
+  }
+  .ldt-world .ldt-icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
-.ldt-world__call {
-  position: absolute;
-  inset-block-end: calc(var(--loidolt-size-control) + var(--loidolt-space-6));
-  inset-inline: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.ldt-world__call > * {
-  pointer-events: auto;
-}
-.ldt-world__tools {
-  --loidolt-text: var(--ldt-on-water);
-  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
-  --loidolt-focus-ring: var(--ldt-on-water);
 
-  position: absolute;
-  inset-block-end: var(--loidolt-space-3);
-  inset-inline: var(--loidolt-space-3);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--loidolt-space-1);
-  width: fit-content;
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-.ldt-world__group {
-  display: flex;
-  align-items: center;
-  gap: var(--loidolt-space-1);
-  border-radius: var(--loidolt-radius-control);
-  background: var(--ldt-water);
-}
-.ldt-world__tools svg,
-.ldt-world__back svg {
-  width: 1.15rem;
-  height: 1.15rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-}
-.ldt-world__guide {
-  padding: var(--loidolt-space-5) var(--loidolt-space-4);
-  background: var(--loidolt-surface);
-}
-.ldt-world__back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--loidolt-space-2);
-  min-height: 2rem;
-  margin-block-end: var(--loidolt-space-2);
-  color: var(--loidolt-text-accent);
-}
-.ldt-world__title {
-  margin: 0;
-  font-size: clamp(2rem, 1.6rem + 1.6vw, 3rem);
-  line-height: 1.05;
-  overflow-wrap: anywhere;
-}
-.ldt-world__description {
-  margin-block: var(--loidolt-space-3) 0;
-  color: var(--loidolt-text-muted);
-}
-.ldt-world__weather {
-  margin-block: var(--loidolt-space-3) 0;
-  color: var(--loidolt-text-muted);
-  font-size: var(--loidolt-font-size-sm);
-}
-/* It takes the focus after a press only so that reading goes on from there. */
-.ldt-world__title[data-quiet]:focus {
-  outline-color: transparent;
-}
-.ldt-world__enter {
-  margin-block-start: var(--loidolt-space-4);
-}
-.ldt-world__list {
-  display: grid;
-  gap: var(--loidolt-space-1);
-  margin: var(--loidolt-space-4) calc(-1 * var(--loidolt-space-3)) 0;
-  padding: 0;
-  list-style: none;
-}
-.ldt-world__entry {
-  display: grid;
-  padding: var(--loidolt-space-2) var(--loidolt-space-3);
-  border-radius: var(--loidolt-radius-control);
-  color: var(--loidolt-text);
-  text-decoration: none;
-}
-.ldt-world__entry:hover,
-.ldt-world__entry[data-active] {
-  background: var(--loidolt-surface-alt);
-}
-.ldt-world__name {
-  font-weight: var(--loidolt-strong-weight);
-}
-.ldt-world__note {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--loidolt-text-muted);
-  font-size: var(--loidolt-font-size-sm);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.ldt-world__actions {
-  margin-block-start: var(--loidolt-space-4);
-}
-@container ldt-world (min-width: 56rem) {
-  .ldt-world__stage {
-    height: clamp(34rem, 86svh, 60rem);
+/* A phone, unless it is on its side. */
+@container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
+  .ldt-world:not([data-status='error']) {
+    .ldt-world__overlay {
+      grid-template:
+        'top top' auto
+        'middle view' minmax(0, 1fr)
+        'start view' auto
+        'card card' auto / minmax(0, 1fr) auto;
+      gap: var(--loidolt-space-2);
+      padding: var(--loidolt-space-2);
+    }
+    .ldt-world__card {
+      max-height: 55cqh;
+      padding-block: var(--loidolt-space-3);
+    }
+    .ldt-world__helm {
+      grid-area: middle / middle / card / middle;
+    }
   }
-  .ldt-world__guide {
-    position: absolute;
-    inset-block: var(--loidolt-space-5);
-    inset-inline-start: var(--loidolt-space-5);
-    width: 22rem;
-    height: fit-content;
-    max-height: calc(100% - 2 * var(--loidolt-space-5));
-    overflow-y: auto;
-    padding: var(--loidolt-space-5);
-    border-radius: var(--loidolt-radius-surface);
-    box-shadow: var(--loidolt-shadow-popover);
+  /* Up here the thumbs don't cover it. */
+  .ldt-world .ldt-world__helm {
+    grid-template: 'panel' auto 'hint' auto 'call' auto 'air' 1fr 'grips' auto / minmax(0, 1fr);
+    gap: var(--loidolt-space-2);
   }
-  /* The sea gets the room while someone steers; the list is back when they stop. */
-  .ldt-world[data-driving] .ldt-world__guide {
-    width: auto;
-    max-width: 22rem;
-    padding: var(--loidolt-space-2) var(--loidolt-space-4);
+  .ldt-world__panel {
+    justify-self: stretch;
+    margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
   }
-  .ldt-world[data-driving] .ldt-world__weather {
-    margin-block: 0;
+  .ldt-world__panel dl {
+    gap: var(--loidolt-space-1) var(--loidolt-space-2);
   }
-  .ldt-world[data-driving] .ldt-world__title {
-    font-size: var(--loidolt-font-size-lg);
+  .ldt-world__panel dd {
+    min-width: 3.4em;
   }
-  .ldt-world[data-driving] .ldt-world__guide > :not(.ldt-world__title, .ldt-world__weather) {
-    display: none;
+  .ldt-world__hint,
+  .ldt-world__call {
+    justify-self: center;
+    justify-content: center;
+  }
+  @media (pointer: coarse) {
+    .ldt-world__panel ~ .ldt-world__call {
+      --loidolt-pad-control-x: var(--loidolt-space-2);
+
+      flex-wrap: nowrap;
+      margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
+    }
+  }
+  .ldt-world__conditions {
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+  .ldt-world__title {
+    font-size: var(--loidolt-font-size-xl);
+  }
+  .ldt-world__actions {
+    margin-block-start: var(--loidolt-space-2);
+  }
+}
+
+/* A phone on its side: everything along the edges, so that the sea stays in view. */
+@container ldt-world (max-height: 26rem) {
+  .ldt-world:not([data-status='error']) .ldt-world__card {
+    grid-row: top / start;
+    max-height: 100%;
+    padding-block: var(--loidolt-space-3);
+  }
+  .ldt-world .ldt-world__helm {
+    grid-template:
+      'panel .' 2.75rem
+      'panel hint' auto
+      'panel call' auto
+      'air air' 1fr
+      'grips grips' auto / minmax(0, auto) minmax(17rem, 1fr);
+    gap: var(--loidolt-space-2);
+  }
+  .ldt-world__panel {
+    gap: var(--loidolt-space-1) var(--loidolt-space-3);
+  }
+  .ldt-world__panel dl {
+    flex-wrap: nowrap;
+    gap: var(--loidolt-space-2);
+  }
+  .ldt-world__panel dd {
+    min-width: 3.4em;
+  }
+  .ldt-world__call {
+    --loidolt-pad-control-x: var(--loidolt-space-2);
+
+    flex-wrap: nowrap;
+    justify-self: end;
+    justify-content: end;
+  }
+}
+/* The smallest phones, and larger ones with everything zoomed in. */
+@container ldt-world (max-height: 26rem) or ((max-width: 30rem) and (max-height: 32rem)) {
+  .ldt-world__stick:not(.ldt-world__pedals) {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+  .ldt-world__lever > input {
+    height: 5.5rem;
+  }
+  /* There is no room to say it; whoever uses keys still sees where they are. */
+  @media (pointer: coarse) {
+    .ldt-world__hint:not(:focus-visible) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+}
+@container ldt-world (max-width: 30rem) and (max-height: 38rem) {
+  .ldt-world__panel dl {
+    flex-wrap: nowrap;
+  }
+  .ldt-world__pedals {
+    width: 4.5rem;
+  }
+  .ldt-world__panel dd {
+    min-width: 0;
+  }
+}
+@container ldt-world ((max-width: 44rem) and (max-height: 38rem)) or (max-height: 19rem) {
+  .ldt-world__view {
+    grid-template-columns: auto auto;
+  }
+  .ldt-world__helm + .ldt-world__view {
+    grid-template-columns: auto;
+  }
+}
+/* Enlarged so far that a screen holds a few lines: the page scrolls, from the sea to the text. */
+@media (max-height: 18rem) and (scripting: enabled) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+    height: auto;
+
+    > main > .ldt-world {
+      height: 32rem;
+    }
+  }
+  .ldt-world__canvas > canvas {
+    touch-action: pan-y;
   }
 }
 
