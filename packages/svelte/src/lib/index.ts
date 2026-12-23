@@ -268,6 +268,8 @@ export type {
   DescriptionItem,
   TimelineItem,
   WorldIsland,
+  WorldTheme,
+  WorldTint,
   WorldItem,
   WorldLocation,
   WorldPlace,
