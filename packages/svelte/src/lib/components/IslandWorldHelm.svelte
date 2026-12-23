@@ -214,6 +214,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="ldt-world__hint"
+    data-covers="hint"
     role="application"
     aria-label={vehicle === 'plane' ? 'Flying the Cessna' : 'Sailing the boat'}
     aria-describedby={`${uid}-keys`}
@@ -272,7 +273,7 @@
     {/if}
   </div>
   {#if vehicle === 'plane'}
-    <div class="ldt-world__panel">
+    <div class="ldt-world__panel" data-covers="panel">
       {#if reading}
         <dl>
           {@render dial('Airspeed', Math.round(reading.airspeed), 'mph')}
@@ -311,7 +312,7 @@
       </p>
     </div>
   {/if}
-  <div class="ldt-world__call">
+  <div class="ldt-world__call" data-covers="call">
     <div aria-live="polite">
       {#if near}
         <Button variant="primary" onclick={sail}>{verb} at {near.name}</Button>

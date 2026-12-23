@@ -531,6 +531,17 @@
 }
 
 @media (scripting: enabled) {
+  /* Whatever height the header takes, such as on two lines, the rest is for the islands. */
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+    height: 100dvh;
+
+    > main {
+      display: grid;
+    }
+    > main > .ldt-world {
+      height: auto;
+    }
+  }
   /* It fills the screen below the header of an `AppShell`. */
   .ldt-world:not([data-status='error']) {
     height: calc(100dvh - var(--loidolt-size-topbar));
@@ -567,7 +578,7 @@
       padding: var(--loidolt-space-3);
       pointer-events: none;
     }
-    .ldt-world__overlay > * {
+    .ldt-world__overlay > :not(.ldt-world__labels, .ldt-world__helm) {
       pointer-events: auto;
     }
     .ldt-world__card {
@@ -651,6 +662,10 @@
   content: '→' / '';
   margin-inline-start: var(--loidolt-space-2);
 }
+.ldt-world__label[data-edge='ahead']::before {
+  content: '↑' / '';
+  margin-inline-end: var(--loidolt-space-2);
+}
 .ldt-world__label:hover,
 .ldt-world__label:focus-visible,
 .ldt-world__label[data-active] {
@@ -733,9 +748,11 @@
 }
 .ldt-world__call {
   grid-area: call;
+  /* Beside what is steered, never over it. */
+  justify-self: start;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  align-items: center;
   gap: var(--loidolt-space-2);
 }
 /* What the plane shows and has, besides what steers it. */
@@ -871,7 +888,7 @@
       padding: var(--loidolt-space-2);
     }
     .ldt-world__card {
-      max-height: 42cqh;
+      max-height: 55cqh;
       padding-block: var(--loidolt-space-3);
     }
     .ldt-world__helm {
@@ -880,7 +897,7 @@
   }
   /* Up here the thumbs don't cover it. */
   .ldt-world .ldt-world__helm {
-    grid-template: 'panel' auto 'hint' auto 'air' 1fr 'call' auto 'grips' auto / minmax(0, 1fr);
+    grid-template: 'panel' auto 'hint' auto 'call' auto 'air' 1fr 'grips' auto / minmax(0, 1fr);
     gap: var(--loidolt-space-2);
   }
   .ldt-world__panel {
@@ -894,18 +911,79 @@
   .ldt-world__panel dd {
     min-width: 3.4em;
   }
-  .ldt-world__hint {
+  .ldt-world__hint,
+  .ldt-world__call {
     justify-self: center;
+    justify-content: center;
   }
   .ldt-world__conditions {
     justify-self: stretch;
     justify-content: space-between;
+  }
+  .ldt-world__description {
+    max-height: 4lh;
+    overflow: auto;
   }
   .ldt-world__title {
     font-size: var(--loidolt-font-size-xl);
   }
   .ldt-world__actions {
     margin-block-start: var(--loidolt-space-2);
+  }
+}
+
+/* A phone on its side: everything along the edges, so that the sea stays in view. */
+@container ldt-world (max-height: 26rem) {
+  .ldt-world:not([data-status='error']) .ldt-world__card {
+    max-height: calc(100cqh - var(--loidolt-space-6));
+    padding-block: var(--loidolt-space-3);
+  }
+  .ldt-world__description {
+    max-height: 3lh;
+    overflow: auto;
+  }
+  .ldt-world .ldt-world__helm {
+    grid-area: top / card / start / start;
+    grid-template:
+      'panel .' 2.75rem
+      'panel hint' auto
+      'panel call' auto
+      'air air' 1fr
+      'grips grips' auto / minmax(0, auto) minmax(17rem, 1fr);
+    gap: var(--loidolt-space-2);
+  }
+  .ldt-world__panel {
+    align-self: start;
+    justify-self: start;
+    gap: var(--loidolt-space-1) var(--loidolt-space-3);
+  }
+  .ldt-world__call {
+    justify-self: end;
+    justify-content: end;
+  }
+  .ldt-world__stick {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+  .ldt-world__lever > input {
+    height: 5.5rem;
+  }
+  /* There is no room to say it; whoever uses keys still sees where they are. */
+  @media (pointer: coarse) {
+    .ldt-world__hint:not(:focus-visible) {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+}
+/* The smallest phones, and larger ones with everything zoomed in. */
+@container ldt-world (max-width: 44rem) and (max-height: 38rem) {
+  .ldt-world__view {
+    grid-template-columns: auto auto;
+  }
+  .ldt-world__description {
+    max-height: 3lh;
   }
 }
 

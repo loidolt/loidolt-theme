@@ -336,10 +336,11 @@
   <li>
     <a
       class="ldt-world__label"
+      draggable="false"
       data-label={each.path}
       data-island={each.path.includes('/') ? undefined : ''}
       data-quiet={quiet ? '' : undefined}
-      data-keep={quiet && !each.path.includes('/') ? '' : undefined}
+      data-keep={each.path.includes('/') ? undefined : ''}
       data-active={hovered === each.path ? '' : undefined}
       data-sveltekit-noscroll
       data-sveltekit-keepfocus
@@ -524,7 +525,15 @@
     {#if status === 'loading'}
       <div class="ldt-world__loading"><Spinner label="Loading the islands" /></div>
     {:else if status === 'ready'}
-      <div class="ldt-world__labels" bind:this={labels}>
+      <!-- A name under the pointer doesn't stop someone from zooming. -->
+      <div
+        class="ldt-world__labels"
+        bind:this={labels}
+        onwheel={(event) => {
+          event.preventDefault();
+          ref?.querySelector('canvas')?.dispatchEvent(new WheelEvent('wheel', event));
+        }}
+      >
         {#if ahead.length > 0}
           <nav aria-label={path ? `In ${current.name}` : 'Islands'}>
             <ul>

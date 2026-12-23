@@ -1770,7 +1770,7 @@ export async function createWorldStage(
 
   // ---------- Frames ----------
   function letter() {
-    // An island's name does not float over the haze that hides the island from whoever is out there.
+    // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
     const placed = [...margins.taken];
     const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].flatMap(
@@ -1808,11 +1808,18 @@ export async function createWorldStage(
       const [w, h] = [element.offsetWidth, element.offsetHeight];
       const edge = 8;
       let [left, top] = [x - w / 2, y - h];
-      const out =
-        behind || left < edge || left + w > width - edge || top < margins.top || y > height - edge;
-      if (out && kept) {
+      const bottom = height - margins.bottom;
+      const off = behind || x < 0 || x > width || y < margins.top || y > bottom;
+      if (hazy && !off) {
         left = Math.min(width - w - edge, Math.max(edge, left));
-        top = Math.min(height - h - margins.bottom - edge, Math.max(margins.top + edge, top));
+        top = margins.top + edge;
+        for (const box of margins.taken) {
+          const beside = left > box[2] || left + w < box[0];
+          if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
+        }
+      } else if (!off || kept) {
+        left = Math.min(width - w - edge, Math.max(edge, left));
+        top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
       }
       const covered = (dx: number, dy: number) =>
         placed.some(
@@ -1829,12 +1836,15 @@ export async function createWorldStage(
         [w * 0.55, 0],
         [-w * 0.55, 0],
         [0, h + 5],
-      ].find(([dx, dy]) => !covered(dx, dy));
+        [0, -2 * h - 10],
+        [0, 2 * h + 10],
+      ].find(([dx, dy]) => !covered(dx, dy) && left + dx >= edge && left + dx + w <= width - edge);
       if (aside) [left, top] = [left + aside[0], top + aside[1]];
       const frame: [number, number, number, number] = [left, top, left + w, top + h];
-      const tucked = !focused && (hazy || (out && !kept) || !aside);
+      const tucked = !focused && ((off && !kept) || !aside);
       element.toggleAttribute('data-tucked', tucked);
-      if (out && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
+      if (hazy && !off) element.dataset.edge = 'ahead';
+      else if (off && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
       else delete element.dataset.edge;
       element.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
       if (!tucked) placed.push(frame);
