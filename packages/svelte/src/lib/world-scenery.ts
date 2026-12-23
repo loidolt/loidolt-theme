@@ -1,5 +1,6 @@
 /** What stands, lies and moves around the buildings of each themed island. */
 import { joiner, type Joiner, type Turn } from './world-join.js';
+import { moving } from './world-bake.js';
 import { bedOf, headingAt, PACE, type Step } from './world-paths.js';
 import type { PlaceKit, PlacePaint } from './world-places.js';
 import type { Scene, Standing, Theme } from './world-themes.js';
@@ -612,7 +613,7 @@ export const cosmos: Theme = {
       [1.45, 0.2, 'sun', 0.15],
     ];
     for (const [index, [out, size, color, speed]] of orbits.entries()) {
-      const arm = new THREE.Group();
+      const arm = moving(new THREE.Group());
       arm.position.set(planets.x, planets.y + 0.62 + index * 0.13, planets.z);
       const parts = joiner(kit, arm);
       parts.bar(paint('ink'), 0.03, [0, 0, 0], [out, 0, 0]);
@@ -908,7 +909,7 @@ export const plywood: Theme = {
     const gantry = new THREE.Group();
     gantry.position.set(laser.x, laser.y, laser.z);
     gantry.rotation.y = laser.turn;
-    const beam = new THREE.Group();
+    const beam = moving(new THREE.Group());
     gantry.add(beam);
     const rail = joiner(kit, beam);
     rail.box(paint('slate'), [2.3, 0.12, 0.14], 0, 0.6);

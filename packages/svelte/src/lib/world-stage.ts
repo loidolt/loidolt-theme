@@ -16,6 +16,7 @@ import {
   type Cover,
   type Flat,
 } from './world-land.js';
+import { bake, stillParts, type Baked } from './world-bake.js';
 import { bedOf, pathFinder, ribbon, surfaceOf, type Step } from './world-paths.js';
 import {
   angleTo,
@@ -458,6 +459,8 @@ export async function createWorldStage(
   // ---------- Colours ----------
   const painted: Array<{ material: any; css: string; palette?: string }> = [];
   const cache = new Map<string, any>();
+  const plain = new Set<any>();
+  const baked: Baked[] = [];
   const foam = new THREE.Color();
 
   const { cover, amount: covered } = createCover(THREE);
@@ -471,6 +474,8 @@ export async function createWorldStage(
         vertexColors: grained,
       });
       if (!indoors) cover(made);
+      // All alike but for their colour, so that they can become one.
+      if (!indoors && !palette) plain.add(made);
       cache.set(key, made);
       painted.push({ material: made, css, palette });
     }
@@ -513,6 +518,7 @@ export async function createWorldStage(
       probe.style.color = css;
       target.color.set((normalizeColor(getComputedStyle(probe).color) ?? '#888888').slice(0, 7));
     }
+    for (const each of baked) each.recolor();
     probe.style.color = PAINTS.foam;
     foam.set((normalizeColor(getComputedStyle(probe).color) ?? '#eeeeee').slice(0, 7));
     probe.remove();
@@ -654,6 +660,8 @@ export async function createWorldStage(
     reach: any[];
     /** How far from its middle the land goes. */
     radius: number;
+    /** All its closed buildings as one, and the parts that it stands in for. */
+    closed?: { whole: any; parts: any[] };
   }
 
   const kit: PlaceKit & { mesh: any; paint: any } = {
@@ -1147,6 +1155,7 @@ export async function createWorldStage(
 
   // ---------- Rocks, islets and buoys: something to steer by, and to steer round ----------
   const rocks: Rock[] = [];
+  const islets: any[] = [];
   {
     const random = randomFrom('rocks');
     /** Clear of the islands, their docks and what is already there. */
@@ -1188,6 +1197,7 @@ export async function createWorldStage(
       }
       plant(group, trees, random);
       scene.add(group);
+      islets.push(group);
       const reach = Math.max(
         ...layers[0].flatMap((loop) => loop.map(([x, z]) => Math.hypot(x, z)))
       );
@@ -2348,10 +2358,54 @@ export async function createWorldStage(
     dirty = true;
   });
 
+  /** Draws what stands still on each island as one thing, and its closed buildings as another. */
+  function unite() {
+    const surface = material('white', undefined, true);
+    const settleDown = (group: any, skip?: (object: any) => boolean) => {
+      const still = stillParts(group, plain, skip);
+      for (const casts of [true, false]) {
+        const parts = still.filter(({ castShadow }) => castShadow === casts);
+        if (!parts.length) continue;
+        const made = bake(THREE, parts, group, surface);
+        made.mesh.castShadow = casts;
+        for (const part of parts) {
+          part.removeFromParent();
+          part.geometry.dispose();
+        }
+        group.add(made.mesh);
+        baked.push(made);
+      }
+    };
+    for (const group of [...islets, ...markers.map(({ made }) => made)]) settleDown(group);
+    for (const home of homes) {
+      const { group, slots } = home;
+      const buildings = new Set(slots.map(({ built }) => built.group));
+      settleDown(group, (object) => buildings.has(object) || vanes.includes(object));
+      const parts = slots.flatMap(({ built }) =>
+        stillParts(built.group, plain, (object) => vanes.includes(object))
+      );
+      if (!parts.length) continue;
+      const made = bake(THREE, parts, group, surface);
+      made.mesh.castShadow = true;
+      // The buildings themselves are still there to be pointed at.
+      made.mesh.raycast = () => {};
+      group.add(made.mesh);
+      baked.push(made);
+      home.closed = { whole: made.mesh, parts };
+      for (const part of parts) part.visible = false;
+    }
+  }
+
   /** Opens the building someone is in, and lights the windows of what they point at. */
   function liven(seconds: number) {
     const inside = slotAt(here());
-    for (const { slots } of homes) {
+    for (const { slots, closed } of homes) {
+      const whole = !slots.some((slot) => slot.open > 0 || (slot === inside && slot.built.room));
+      if (closed && closed.whole.visible !== whole) {
+        closed.whole.visible = whole;
+        for (const part of closed.parts) part.visible = !whole;
+        shadows = dirty = true;
+      }
       for (const slot of slots) {
         const open = slot === inside && slot.built.room ? 1 : 0;
         if (slot.open !== open) {
@@ -2466,6 +2520,7 @@ export async function createWorldStage(
   }
 
   lamps.enclose(scene, waters, (waters.radius + 30) * 2);
+  unite();
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.
