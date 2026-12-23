@@ -13,7 +13,12 @@ const METRES = 2.16;
 /** Quarter chord of the mean wing chord, about where the airplane balances. */
 const BALANCE = 1.98;
 /** How deep the floats lie in the water at rest, and how the body sits on them. */
-export const CESSNA = { draught: 0.46 / METRES, rigging: 0.087 };
+export const CESSNA = {
+  draught: 0.46 / METRES,
+  rigging: 0.087,
+  /** Where its landing lights are, how far to either side, and how much they shine down. */
+  lights: { x: (BALANCE - 1.58) / METRES, y: 2.66 / METRES, z: 3.2 / METRES, slope: -0.12 },
+};
 
 const SPAN = 11.02;
 const LEADING = 1.52;
@@ -98,7 +103,7 @@ function wingAt(x: number, z: number, side: 0 | 1, out = 0): Point {
   return [LEADING + x * level + y * steep, WING_TOP + y * level - x * steep, z];
 }
 
-export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
+export function buildCessna({ THREE, mesh, paint, lamp, signal }: WorldKit) {
   const glass = lamp();
 
   /** Something that is one mesh for each paint, however many pieces it has. */
@@ -562,16 +567,36 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   const moving = { rudder: rudder.finish(), elevator: elevator.finish() };
   plane.add(body, propeller, ...ailerons, ...flaps, ...Object.values(moving), ...waterRudders);
 
-  // Red on the left, green on the right, white on the tail.
-  for (const [colour, s, y, z] of [
-    [0xff5a48, 2.2, 2.62, -SPAN / 2],
-    [0x6fe08a, 2.2, 2.62, SPAN / 2],
-    [0xfff0d0, 8.13, 2.06, 0],
-  ]) {
-    const [x, high, across] = [(BALANCE - s) / METRES, y / METRES, z / METRES];
-    plane.add(mesh(new THREE.SphereGeometry(0.028, 5, 3), lamp(colour), x, high, across));
-    glow(plane, x, high, across, 0.34);
-  }
+  // ---------- Lights ----------
+  const light = ([s, y, z]: Point, color: number, size: number, more: object = {}) =>
+    signal(plane, {
+      ...{ x: (BALANCE - s) / METRES, y: y / METRES, z: z / METRES, color, size },
+      ...more,
+    });
+  // As the rules have it: red on the left and green on the right, each from straight ahead to 110
+  // degrees, and white over the 140 degrees behind that are left. From close by in front, a little
+  // past the middle still has to show both.
+  const ahead = (110 / 180) * Math.PI;
+  const across = 0.2;
+  const position = [
+    light([2.2, 2.62, -SPAN / 2], 0xff3b30, 0.6, {
+      facing: (across - ahead) / 2,
+      arc: ahead + across,
+    }),
+    light([2.2, 2.62, SPAN / 2], 0x2fe070, 0.6, {
+      facing: (ahead - across) / 2,
+      arc: ahead + across,
+    }),
+    light([8.13, 2.02, 0], 0xffffff, 0.5, { facing: Math.PI, arc: Math.PI * 2 - ahead * 2 }),
+  ];
+  const beacon = light([7.4, 3.36, 0], 0xff3b30, 0.8, { always: true });
+  const landing = [-1, 1].map((side) => {
+    const { x, y, z } = CESSNA.lights;
+    return light([BALANCE - x * METRES, y * METRES, side * z * METRES], 0xfff1d6, 1.1, {
+      arc: 2.2,
+    });
+  });
+  let pulse = 0;
 
   let raised = 0;
   return {
@@ -597,6 +622,16 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       for (const flap of flaps) flap.rotation.z = drop * 0.785;
       for (const each of waterRudders)
         each.rotation.set(0, yaw * 0.5 * (1 - raised), -raised * 1.9);
+    },
+    /**
+     * Switches its lights. The beacon comes and goes slowly and softly, because flashing light is a
+     * danger to some people, and stays on when no time goes by.
+     */
+    light(running: boolean, down: number, seconds: number) {
+      pulse += seconds;
+      for (const each of position) each.on = running ? 1 : 0;
+      beacon.on = running ? (seconds ? 0.1 + 0.9 * Math.max(0, Math.sin(pulse * 2)) ** 0.7 : 1) : 0;
+      for (const each of landing) each.on = down;
     },
     /** Turns the propeller on by an angle. */
     spin(angle: number) {
