@@ -545,7 +545,7 @@
   /* It fills the screen below the header of an `AppShell`. */
   .ldt-world:not([data-status='error']) {
     height: calc(100dvh - var(--loidolt-size-topbar));
-    min-height: 20rem;
+    min-height: 14rem;
     container: ldt-world / size;
     overflow: hidden;
     background: var(--ldt-water);
@@ -644,6 +644,8 @@
   line-height: 1.2;
   text-decoration: none;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
   transition: opacity 160ms var(--loidolt-motion-easing);
 }
 .ldt-world__label[data-island]:not([data-quiet]) {
@@ -666,6 +668,25 @@
   content: '↑' / '';
   margin-inline-end: var(--loidolt-space-2);
 }
+.ldt-world__label[data-aside]::before {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--line-y);
+  inset-inline-start: var(--line-x);
+  width: var(--line);
+  border-block-start: var(--loidolt-stroke-indicator) solid var(--loidolt-surface);
+  rotate: var(--line-turn);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.ldt-world__label[data-aside][data-quiet]::before {
+  border-color: var(--ldt-water);
+}
+.ldt-world__label:focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--ldt-water); /* @literal a dark ring around the light one */
+}
 .ldt-world__label:hover,
 .ldt-world__label:focus-visible,
 .ldt-world__label[data-active] {
@@ -678,6 +699,9 @@
   pointer-events: none;
 }
 
+.ldt-world__canvas > canvas {
+  touch-action: none;
+}
 .ldt-world__conditions,
 .ldt-world__view,
 .ldt-world__start,
@@ -725,9 +749,15 @@
 
 /* ---- While someone steers ---- */
 .ldt-world .ldt-world__helm {
-  grid-area: middle / card / start / start;
+  grid-area: top / card / start / start;
   display: grid;
-  grid-template: 'hint' auto 'air' 1fr 'panel' auto 'call' auto 'grips' auto / minmax(0, 1fr);
+  /* Along the edges, and never over what is steered. The conditions are above the hint. */
+  grid-template:
+    'panel .' 2rem
+    'panel hint' auto
+    'panel air' 1fr
+    'call call' auto
+    'grips grips' auto / minmax(0, 32rem) minmax(17rem, 1fr);
   gap: var(--loidolt-space-3);
   pointer-events: none;
 }
@@ -761,7 +791,7 @@
   --loidolt-border-control: var(--ldt-on-water);
 
   grid-area: panel;
-  justify-self: center;
+  place-self: start;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -864,7 +894,9 @@
   .ldt-world__touch {
     display: inline;
   }
-  .ldt-world__label,
+  .ldt-world__label {
+    min-height: 2.125rem;
+  }
   .ldt-world__trail a,
   .ldt-world__plain a {
     min-height: 2.75rem;
@@ -876,7 +908,8 @@
   }
 }
 
-@container ldt-world (max-width: 44rem) {
+/* A phone, unless it is on its side. */
+@container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
   .ldt-world:not([data-status='error']) {
     .ldt-world__overlay {
       grid-template:
@@ -905,8 +938,7 @@
     margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
   }
   .ldt-world__panel dl {
-    flex-wrap: nowrap;
-    gap: var(--loidolt-space-2);
+    gap: var(--loidolt-space-1) var(--loidolt-space-2);
   }
   .ldt-world__panel dd {
     min-width: 3.4em;
@@ -916,13 +948,17 @@
     justify-self: center;
     justify-content: center;
   }
+  @media (pointer: coarse) {
+    .ldt-world__panel ~ .ldt-world__call {
+      --loidolt-pad-control-x: var(--loidolt-space-2);
+
+      flex-wrap: nowrap;
+      margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
+    }
+  }
   .ldt-world__conditions {
     justify-self: stretch;
     justify-content: space-between;
-  }
-  .ldt-world__description {
-    max-height: 4lh;
-    overflow: auto;
   }
   .ldt-world__title {
     font-size: var(--loidolt-font-size-xl);
@@ -935,15 +971,11 @@
 /* A phone on its side: everything along the edges, so that the sea stays in view. */
 @container ldt-world (max-height: 26rem) {
   .ldt-world:not([data-status='error']) .ldt-world__card {
-    max-height: calc(100cqh - var(--loidolt-space-6));
+    grid-row: top / start;
+    max-height: 100%;
     padding-block: var(--loidolt-space-3);
   }
-  .ldt-world__description {
-    max-height: 3lh;
-    overflow: auto;
-  }
   .ldt-world .ldt-world__helm {
-    grid-area: top / card / start / start;
     grid-template:
       'panel .' 2.75rem
       'panel hint' auto
@@ -953,11 +985,19 @@
     gap: var(--loidolt-space-2);
   }
   .ldt-world__panel {
-    align-self: start;
-    justify-self: start;
     gap: var(--loidolt-space-1) var(--loidolt-space-3);
   }
+  .ldt-world__panel dl {
+    flex-wrap: nowrap;
+    gap: var(--loidolt-space-2);
+  }
+  .ldt-world__panel dd {
+    min-width: 3.4em;
+  }
   .ldt-world__call {
+    --loidolt-pad-control-x: var(--loidolt-space-2);
+
+    flex-wrap: nowrap;
     justify-self: end;
     justify-content: end;
   }
@@ -978,12 +1018,22 @@
   }
 }
 /* The smallest phones, and larger ones with everything zoomed in. */
-@container ldt-world (max-width: 44rem) and (max-height: 38rem) {
+@container ldt-world ((max-width: 44rem) and (max-height: 38rem)) or (max-height: 19rem) {
   .ldt-world__view {
     grid-template-columns: auto auto;
   }
-  .ldt-world__description {
-    max-height: 3lh;
+}
+/* Enlarged so far that a screen holds a few lines: the page scrolls, from the sea to the text. */
+@media (max-height: 18rem) and (scripting: enabled) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+    height: auto;
+
+    > main > .ldt-world {
+      height: 32rem;
+    }
+  }
+  .ldt-world__canvas > canvas {
+    touch-action: pan-y;
   }
 }
 

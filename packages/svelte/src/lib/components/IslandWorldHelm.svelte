@@ -233,10 +233,10 @@
           Arrow keys or WASD turn and climb.
         {:else}
           Arrow keys or WASD steer.
-        {/if}</span
+        {/if}
+        Enter docks when an island is close, Escape stops.</span
       >
       Press where you want to go, or drag to look around.
-      <span class="ldt-sr-only">Enter docks when an island is close, Escape stops.</span>
     </p>
   </div>
   <!-- The same as the keys, for thumbs. -->
@@ -295,14 +295,7 @@
         >
         <Button size="sm" variant="ghost" onclick={shift}>Flaps: {FLAPS[flaps]}</Button>
       {/if}
-      <Switch
-        bind:checked={wanted}
-        onCheckedChange={change}
-        onclick={(event) => {
-          // From the keyboard, the focus stays where it is.
-          if (event.detail > 0) focus();
-        }}>Real controls</Switch
-      >
+      <Switch bind:checked={wanted} onCheckedChange={change}>Real controls</Switch>
       <p class="ldt-world__warning" role="status">
         {#if reading?.mishap}
           That was a hard landing. You are back at a dock.

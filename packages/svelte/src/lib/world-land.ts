@@ -138,11 +138,11 @@ export function buildRock(THREE: any, random: () => number) {
   const sides = 7;
   const geometry = new THREE.CylinderGeometry(0.42, 1, 1.5, sides, 3);
   const points = geometry.attributes.position;
-  // Corners that share a place have to move together.
+  // Corners that share a place have to move together, also when one is at 0 and the other at −0.
   const moved = new Map<string, number[]>();
   for (let index = 0; index < points.count; index += 1) {
     const [x, y, z] = [points.getX(index), points.getY(index), points.getZ(index)];
-    const key = [x, y, z].map((value) => value.toFixed(2)).join();
+    const key = [x, y, z].map((value) => Math.round(value * 100)).join();
     if (!moved.has(key)) {
       const swell = 0.8 + random() * 0.45;
       const tilt = Math.max(0, y) * 0.5;

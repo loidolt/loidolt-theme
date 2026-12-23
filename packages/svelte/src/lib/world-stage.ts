@@ -375,7 +375,6 @@ export async function createWorldStage(
   renderer.shadowMap.autoUpdate = false;
   container.append(renderer.domElement);
   const canvas: HTMLCanvasElement = renderer.domElement;
-  canvas.style.touchAction = 'none';
 
   const scene = new THREE.Scene();
   /** Something for metal to mirror. Only models have any, so nothing else pays for it. */
@@ -1456,7 +1455,7 @@ export async function createWorldStage(
   }
 
   /** After someone has moved the view: keeps it over the sea, and finds out where they are. */
-  function roam() {
+  function roam(towards: { x: number; z: number } = goal) {
     dirty = true;
     roaming = true;
     const out = Math.hypot(goal.x - waters.x, goal.z - waters.z) / world;
@@ -1465,12 +1464,13 @@ export async function createWorldStage(
       goal.z = waters.z + (goal.z - waters.z) / out;
     }
     const before = here();
-    const next = whereIs(goal, before, map());
+    const { distance } = goal;
+    const next = whereIs({ x: towards.x, z: towards.z, distance }, before, map());
     if (next === before) return;
     settleIn(next);
     const view = viewOf(next);
-    if (next && next.includes('/') && parentOf(next) === before) {
-      // Its room opens up, and is best seen from the front.
+    if (next && parentOf(next) === before) {
+      // From here on it is about all of this, best seen from the front.
       aim();
     } else {
       goal.y = view.y;
@@ -1494,16 +1494,49 @@ export async function createWorldStage(
       closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
       return;
     }
-    const before = unitsPerPixel();
-    goal.distance = Math.min(viewOf(null).distance * 1.15, Math.max(1.2, goal.distance / factor));
-    if (at) {
-      const right = at.x - (width + margins.left) / 2;
-      const down = at.y - (height + margins.top - margins.bottom) / 2;
-      const { x, z } = panBy(goal, -right, -down, before - unitsPerPixel());
-      goal.x += x;
-      goal.z += z;
+    const all = viewOf(null);
+    const before = goal.distance;
+    // Out at sea there is nothing to see from any closer than an island needs.
+    const islands = map().filter(({ path }) => parentOf(path) === null);
+    const least = visiting ? 1.2 : 0.6 * Math.min(...islands.map(({ view }) => view.distance));
+    goal.distance = Math.min(all.distance * 1.15, Math.max(least, before / factor));
+    const left = goal.distance / before;
+    if (factor < 1) {
+      // Out at sea, going back leads to the view with everything in sight.
+      if (!visiting) {
+        const rest = all.distance - before;
+        const part = goal.distance < all.distance ? (goal.distance - before) / rest : 1;
+        goal.theta += (nearestTurn(all.theta) - goal.theta) * part;
+        goal.x += (all.x - goal.x) * part;
+        goal.z += (all.z - goal.z) * part;
+      }
+      return roam();
     }
-    roam();
+    const towards = at ? pointAt(at) : ahead();
+    goal.x = towards.x + (goal.x - towards.x) * left;
+    goal.y = towards.y + (goal.y - towards.y) * left;
+    goal.z = towards.z + (goal.z - towards.z) * left;
+    roam(towards);
+  }
+  /** What someone comes closer to without pointing at it: from the sea, the nearest island. */
+  function ahead(): { x: number; y: number; z: number } {
+    if (visiting || homes.length === 0) return goal;
+    const off = ({ group }: Home) =>
+      Math.hypot(group.position.x - goal.x, group.position.z - goal.z);
+    const [{ group }] = [...homes].sort((a, b) => off(a) - off(b));
+    return group.position;
+  }
+  /** What lies at a point of the picture: land, or else the sea. */
+  function pointAt({ x, y }: { x: number; y: number }): { x: number; y: number; z: number } {
+    caster.setFromCamera(new THREE.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
+    const [hit] = caster.intersectObjects(
+      homes.map(({ group }) => group),
+      true
+    );
+    if (hit) return hit.point;
+    const { origin, direction } = caster.ray;
+    if (direction.y > -0.02) return goal;
+    return caster.ray.at(-origin.y / direction.y, new THREE.Vector3());
   }
   function turnBy(radians: number, tilt = 0) {
     goal.theta += radians;
@@ -1670,6 +1703,8 @@ export async function createWorldStage(
   const pointers = new Map<number, { x: number; y: number }>();
   let drag: { moved: boolean; turning: boolean } | null = null;
   function onpointerdown(event: PointerEvent) {
+    // The middle button opens tabs and scrolls, but never here.
+    if (event.button === 1) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     // Two fingers are never a press.
     drag = {
@@ -1746,7 +1781,10 @@ export async function createWorldStage(
     if (pointers.size === 0) drag = null;
   };
   const onleave = () => options.onhover(null);
+  /** So little height, as when everything is enlarged, that the page itself has to scroll. */
+  const scrolls = window.matchMedia?.('(max-height: 18rem)');
   function onwheel(event: WheelEvent) {
+    if (scrolls?.matches && !event.ctrlKey) return;
     event.preventDefault();
     const lines = event.deltaMode === 1 ? 16 : 1;
     // Pinching on a trackpad comes as a wheel with small steps.
@@ -1786,7 +1824,7 @@ export async function createWorldStage(
         const away = spot.distanceTo(camera.position);
         const focused = element === document.activeElement;
         // Behind the camera, everything comes out upside down.
-        const behind = spot.clone().sub(camera.position).dot(camera.getWorldDirection(ahead)) < 0;
+        const behind = spot.clone().sub(camera.position).dot(camera.getWorldDirection(facing)) < 0;
         spot.project(camera);
         const flip = behind ? -1 : 1;
         return {
@@ -1830,7 +1868,13 @@ export async function createWorldStage(
             top + dy + h > other[1] - 4
         );
       // Another name in its place: a little to the side or up is still near enough.
-      const aside = [
+      const fits = ([dx, dy]: number[]) =>
+        !covered(dx, dy) &&
+        left + dx >= edge &&
+        left + dx + w <= width - edge &&
+        top + dy >= margins.top &&
+        top + dy + h <= bottom;
+      let aside = [
         [0, 0],
         [0, -h - 5],
         [w * 0.55, 0],
@@ -1838,7 +1882,18 @@ export async function createWorldStage(
         [0, h + 5],
         [0, -2 * h - 10],
         [0, 2 * h + 10],
-      ].find(([dx, dy]) => !covered(dx, dy) && left + dx >= edge && left + dx + w <= width - edge);
+      ].find(fits);
+      if (!aside && focused) {
+        // Whoever moves through the names by keyboard always sees the one they are at.
+        const free: number[][] = [];
+        for (let down = margins.top + edge; down + h < bottom; down += 12) {
+          for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
+            free.push([right - left, down - top]);
+          }
+        }
+        free.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+        aside = free.find(fits);
+      }
       if (aside) [left, top] = [left + aside[0], top + aside[1]];
       const frame: [number, number, number, number] = [left, top, left + w, top + h];
       const tucked = !focused && ((off && !kept) || !aside);
@@ -1846,11 +1901,20 @@ export async function createWorldStage(
       if (hazy && !off) element.dataset.edge = 'ahead';
       else if (off && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
       else delete element.dataset.edge;
+      // A line to what it names, for a name that had to move aside.
+      const [toX, toY] = [x - (left + w / 2), y - (top + h / 2)];
+      const inside = Math.min(w / 2 / Math.abs(toX || 1e-6), h / 2 / Math.abs(toY || 1e-6));
+      const line = off || hazy ? 0 : Math.hypot(toX, toY) * (1 - inside);
+      element.toggleAttribute('data-aside', line > 4);
+      element.style.setProperty('--line', `${Math.max(0, line).toFixed(1)}px`);
+      element.style.setProperty('--line-x', `${(toX * inside + w / 2).toFixed(1)}px`);
+      element.style.setProperty('--line-y', `${(toY * inside + h / 2).toFixed(1)}px`);
+      element.style.setProperty('--line-turn', `${Math.atan2(toY, toX).toFixed(3)}rad`);
       element.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
       if (!tucked) placed.push(frame);
     }
   }
-  const ahead = new THREE.Vector3();
+  const facing = new THREE.Vector3();
 
   /** Seconds until the lightning is over. */
   let bolt = 3;
@@ -2023,18 +2087,20 @@ export async function createWorldStage(
     letter();
   }
 
+  sky.dressAll(scene);
+  recolor();
+  // Beside the page rather than in its way: the first frame would wait for every shader.
+  await renderer.compileAsync(scene, camera);
+  resize();
+  aim();
+  Object.assign(now, goal);
+  if (!calm) now.distance *= 1.35;
   const sizes = new ResizeObserver(resize);
   sizes.observe(container);
   const sight = new IntersectionObserver(([entry]) => {
     renderer.setAnimationLoop(entry.isIntersecting ? frame : null);
   });
   sight.observe(container);
-  sky.dressAll(scene);
-  recolor();
-  resize();
-  aim();
-  Object.assign(now, goal);
-  if (!calm) now.distance *= 1.35;
   dirty = true;
   frame(last);
 

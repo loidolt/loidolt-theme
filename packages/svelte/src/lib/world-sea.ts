@@ -196,9 +196,11 @@ export function createSea(THREE: any, options: SeaOptions) {
         vec2 lie = vec2(dot(rest, windFlow.xy), dot(rest, aside));
         vec4 broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
         vec4 small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
-        // Looked up a little aside, by the small water: the squares it is worked out in never show.
-        vec4 living = pondWater(p + vec2(broad.a + small.a - 1.0, small.b - 0.5) * 0.55);
+        vec4 living = pondWater(p);
         slope += living.yz;
+        // Foam is looked up a little aside, so that the squares it is worked out in never show. The
+        // slope is not: the lace would be stamped into the waves.
+        if (living.w > 0.004) living.w = pondWater(p + vec2(broad.a + small.a - 1.0, small.b - 0.5) * 0.55).w;
         float gust = lean.w;
         // Behind land the water lies smooth; under a gust it turns rough and dark.
         float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);

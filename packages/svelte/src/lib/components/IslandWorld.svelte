@@ -20,6 +20,8 @@
      */
     visiting?: string | null;
     title: string;
+    /** What the way back to the view of all islands is called. */
+    allLabel?: string;
     description?: string;
     /** Address of a visit. Null is the view of all islands. */
     hrefFor: (path: string | null) => string;
@@ -39,6 +41,7 @@
     islands,
     visiting = null,
     title,
+    allLabel = 'All islands',
     description,
     hrefFor,
     vehicles = true,
@@ -110,7 +113,7 @@
   const current = $derived(path ? siblings[at] : { path: '', name: title, description });
   const trail = $derived(
     [
-      { path: null, name: title },
+      { path: null, name: allLabel },
       islandStops.find((each) => each.path === found.island?.id),
       placeStops.find((each) => each.path === `${found.island?.id}/${found.place?.id}`),
     ].slice(0, path?.split('/').length ?? 0) as Array<{ path: string | null; name: string }>
@@ -145,6 +148,8 @@
 
   function build(node: HTMLDivElement) {
     let closed = false;
+    shown = drifted = undefined;
+    vehicle = null;
     let created: WorldStage | undefined;
     let unobserve: (() => void) | undefined;
     status = 'loading';
@@ -181,14 +186,48 @@
 
   /** Where the view already is, while the page catches up with it. */
   let drifted: string | null | undefined;
+  /** Going back in the browser takes a moment, in which someone can have moved on. */
+  let returning = false;
   /** Follows a link, so that whatever routes the page handles this as well. */
   function go(next: string | null, drifting = false) {
     if (!guide) return;
     drifted = drifting ? next : undefined;
     guide.href = hrefFor(next);
+    if (drifting && cameFrom(guide.href)) {
+      returning = true;
+      return history.back();
+    }
     // Moving the view is not worth a step back in the browser.
     guide.toggleAttribute('data-sveltekit-replacestate', drifting);
     guide.click();
+  }
+
+  /** Whether the browser's back button leads to this address, where browsers tell. */
+  function cameFrom(href: string) {
+    const { navigation } = window as unknown as {
+      navigation?: { entries(): Array<{ url: string }>; currentEntry?: { index: number } };
+    };
+    const index = navigation?.currentEntry?.index ?? 0;
+    return index > 0 && navigation!.entries()[index - 1]?.url === href;
+  }
+
+  /** A name that is held down. */
+  let held: { x: number; y: number; id: number; dragged: boolean } | null = null;
+  const canvas = () => ref?.querySelector('canvas');
+  function onpointerdown({ clientX: x, clientY: y, pointerId: id }: PointerEvent) {
+    held = { x, y, id, dragged: false };
+  }
+  function onpointermove(event: PointerEvent) {
+    if (!held || held.dragged || event.pointerId !== held.id || event.buttons === 0) return;
+    const { x, y } = held;
+    const far = Math.hypot(event.clientX - x, event.clientY - y);
+    if (far < (event.pointerType === 'mouse' ? 5 : 9)) return;
+    held.dragged = true;
+    hovered = null;
+    // From here on the picture has the pointer.
+    const { pointerId, pointerType } = event;
+    const start = { clientX: x, clientY: y, pointerId, pointerType, buttons: 1 };
+    canvas()?.dispatchEvent(new PointerEvent('pointerdown', start));
   }
 
   let pressed = { x: 0, y: 0 };
@@ -197,7 +236,13 @@
   $effect(() => {
     const next = path;
     if (!stage) return;
-    if (drifted !== undefined && drifted !== next) return;
+    if (drifted !== undefined && drifted !== next) {
+      const later = drifted;
+      if (returning) untrack(() => go(later, true));
+      returning = false;
+      return;
+    }
+    returning = false;
     const drifting = drifted !== undefined;
     drifted = undefined;
     const first = shown === undefined;
@@ -214,7 +259,7 @@
     if (drifting) announced = untrack(() => current.name);
     else if (untrack(() => driving)) helm?.focus();
     // The link that was followed is gone; carry on reading from the new heading.
-    else void tick().then(() => heading?.focus({ preventScroll: true }));
+    else void tick().then(() => heading?.focus());
   });
   $effect(() => stage?.highlight(hovered));
 
@@ -232,11 +277,12 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || event.defaultPrevented || driving || !path) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !(driving || path)) return;
     const { target } = event;
     // Not while something else on the page has the keyboard, such as an open menu.
     if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
-    go(parent);
+    if (driving) drive(null);
+    else go(parent);
   }
 
   /** What someone tries out instead of the real time and weather. */
@@ -346,11 +392,14 @@
       data-sveltekit-keepfocus
       href={hrefFor(each.path)}
       onclick={(event) => {
+        // It was not pressed, but dragged to move the view.
+        if (event.detail > 0 && held?.dragged) return event.preventDefault();
         drifted = undefined;
         if (!driving || event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
         helm?.letGo();
         stage?.sailTo(each.path);
+        announced = `${vehicle === 'plane' ? 'Flying' : 'Sailing'} to ${each.name}`;
       }}
       onpointerenter={() => (hovered = each.path)}
       onpointerleave={() => (hovered = null)}
@@ -414,7 +463,17 @@
     aria-hidden="true">{title}</a
   >
 
-  <div class="ldt-world__overlay" bind:this={overlay} {@attach measure}>
+  <!-- After a press on a button, the keys steer again. By keyboard, the focus stays where it is. -->
+  <div
+    class="ldt-world__overlay"
+    role="presentation"
+    bind:this={overlay}
+    onclick={(event) => {
+      const range = event.target instanceof HTMLInputElement;
+      if (driving && event.detail > 0 && !range) helm?.focus();
+    }}
+    {@attach measure}
+  >
     <div
       class="ldt-world__card"
       data-covers={driving ? undefined : 'card'}
@@ -525,13 +584,16 @@
     {#if status === 'loading'}
       <div class="ldt-world__loading"><Spinner label="Loading the islands" /></div>
     {:else if status === 'ready'}
-      <!-- A name under the pointer doesn't stop someone from zooming. -->
+      <!-- A name under the pointer doesn't stop someone from zooming or moving the view. -->
       <div
         class="ldt-world__labels"
         bind:this={labels}
+        role="presentation"
+        {onpointerdown}
+        {onpointermove}
         onwheel={(event) => {
           event.preventDefault();
-          ref?.querySelector('canvas')?.dispatchEvent(new WheelEvent('wheel', event));
+          canvas()?.dispatchEvent(new WheelEvent('wheel', event));
         }}
       >
         {#if ahead.length > 0}
