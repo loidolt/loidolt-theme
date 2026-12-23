@@ -1260,6 +1260,25 @@ export async function createWorldStage(
     return Math.min(34, Math.max(17, ROOM.tall / (HALF * tall), ROOM.wide / (HALF * wide)));
   }
 
+  /** The side on which the camera keeps out of the way of an island behind the boat. */
+  let beside = 1;
+  /** How much of an island lies right behind the boat, 0 to 1, and to which side the way is free. */
+  function astern(x: number, z: number, course: number) {
+    let most = 0;
+    for (const each of harbours) {
+      const [offX, offZ] = [x - each.x, z - each.z];
+      const away = Math.hypot(offX, offZ) || 1;
+      const close = 1 - THREE.MathUtils.smoothstep(away - each.radius, 5, 24);
+      const straight = (Math.cos(course) * offX + Math.sin(course) * offZ) / away;
+      const much = close * THREE.MathUtils.smoothstep(straight, 0, 0.8);
+      if (much <= most) continue;
+      most = much;
+      // Once it has begun it stays on that side.
+      if (much < 0.05) beside = Math.sign(Math.cos(course) * offZ - Math.sin(course) * offX) || 1;
+    }
+    return most;
+  }
+
   /** Keeps the camera behind whatever is being steered. */
   function follow({ x, y, z, heading, speed, pitch = 0, drift = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
@@ -1288,6 +1307,12 @@ export async function createWorldStage(
     // A view that swings round with every turn is just what `calm` is there to spare people.
     goal.theta = (calm ? START.theta : -course - Math.PI / 2) + glance.theta;
     if (!calm) {
+      if (!air) {
+        // Leaving an island it looks along the shore, past the roofs instead of over them.
+        const much = astern(x, z, heading);
+        goal.theta += beside * much * 1.05;
+        goal.phi -= much * 0.1;
+      }
       goal.theta -= Math.round((goal.theta - now.theta) / (2 * Math.PI)) * 2 * Math.PI;
     }
     // Closer, and over a hill or trees that would be in the way.
@@ -2224,8 +2249,11 @@ export async function createWorldStage(
       }
       if (vehicle) head(null);
       vehicle = next;
+      // The first time it waits at the dock in the middle, after that wherever it was left.
+      const called = visiting ?? (next === 'boat' && adrift ? first : null);
       if (next === 'boat') adrift = false;
-      if (next && visiting) pilots[next].moor(visiting);
+      if (next && called) pilots[next].moor(called);
+      else if (next) pilots[next].rest?.();
       helm = { turn: 0, push: 0 };
       close = null;
       options.onnear(null);

@@ -167,6 +167,8 @@ export interface Pilot {
   /** Ties up at an island, facing the open water: at once, or gently when it is there already. */
   moor(harbour: string, gently?: boolean): void;
   place(craft: Partial<Craft>): void;
+  /** Stays where it is until someone touches the helm. */
+  rest?(): void;
   /** The island whose dock is close enough to call at. */
   near(): string | null;
   /** What the instruments show, in the plane. */
