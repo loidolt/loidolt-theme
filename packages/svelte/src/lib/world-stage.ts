@@ -2087,6 +2087,7 @@ export async function createWorldStage(
     letter();
   }
 
+  lamps.enclose(scene, waters, (waters.radius + 30) * 2);
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.

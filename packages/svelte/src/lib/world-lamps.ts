@@ -1,9 +1,13 @@
 /** Everything that shines at night, and the shadows of what moves. */
 import { AIR, AIR_UNIFORMS, LAMPS, NOISE, SWEEPS } from './world-air.js';
+import { addTops, createTops, reachMap, REACHED, type Tops } from './world-reach.js';
 import type { Sky } from './world-sky.js';
 
+/** How far a lighthouse is to be seen in the air. */
+const SWEEP = 30;
+
 /** A cone of light that is brightest at its tip, at 0, and runs out along x. */
-function rayGeometry(THREE: any, length: number, radius: number) {
+function rayGeometry(THREE: any, length: number, radius: number, block: number) {
   const cone = new THREE.ConeGeometry(radius, length, 24, 6, true);
   cone.rotateZ(Math.PI / 2);
   cone.translate(length / 2, 0, 0);
@@ -14,6 +18,10 @@ function rayGeometry(THREE: any, length: number, radius: number) {
       Array.from({ length: at.count }, (_, index) => at.getX(index) / length),
       1
     )
+  );
+  cone.setAttribute(
+    'block',
+    new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(block), 1)
   );
   return cone;
 }
@@ -34,6 +42,8 @@ export function createLamps(THREE: any, sky: Sky) {
     at: any;
     on: number;
     away: number;
+    /** On the boat, which goes about. */
+    aboard: boolean;
   }
   const glows: Glow[] = [];
   const turnings: any[] = [];
@@ -79,11 +89,11 @@ export function createLamps(THREE: any, sky: Sky) {
     parent.add(made);
     const { glass, onset } = glasses[glasses.length - 1];
     const at = new THREE.Vector3();
-    glows.push({ made, size, width, onset, glass, blink, at, on: 0, away: 0 });
+    glows.push({ made, size, width, onset, glass, blink, at, on: 0, away: 0, aboard: false });
   }
 
   /** Light on its way through the air: soft at the edges, and more of it the hazier it is. */
-  const rays = (strength: number) =>
+  const rays = (strength: number, map: 'lampReach' | 'boatReach') =>
     new THREE.ShaderMaterial({
       uniforms: { ...sky.uniforms, strength: { value: strength } },
       defines: sky.defines,
@@ -92,11 +102,13 @@ export function createLamps(THREE: any, sky: Sky) {
       depthWrite: false,
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
-        attribute float along;
-        varying float far;
-        varying vec3 world, out3;
+        attribute float along, block;
+        varying float far, own;
+        varying vec3 world, out3, lamp;
         void main() {
           far = along;
+          own = block;
+          lamp = modelMatrix[3].xyz;
           world = (modelMatrix * vec4(position, 1.0)).xyz;
           out3 = normalize(mat3(modelMatrix) * normal);
           gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -104,10 +116,11 @@ export function createLamps(THREE: any, sky: Sky) {
       fragmentShader: /* glsl */ `
         ${AIR_UNIFORMS}
         uniform float strength;
-        varying float far;
-        varying vec3 world, out3;
+        varying float far, own;
+        varying vec3 world, out3, lamp;
         ${NOISE}
         ${AIR}
+        ${REACHED}
         void main() {
           vec3 back = cameraPosition - world;
           float away = length(back);
@@ -117,12 +130,13 @@ export function createLamps(THREE: any, sky: Sky) {
             fade *= 0.65 + 0.7 * noise(world.xz * 0.35 + vec2(time * 0.25, world.y * 0.6));
           #endif
           fade *= smoothstep(1.0, 7.0, away) * (1.0 - hazeAt(world)) * (0.3 + haze * 0.9);
+          if (fade > 0.001) fade *= reached(${map}, floor(own + 0.5), lamp, world);
           gl_FragColor = vec4(warm * fade * strength * glow * glow, 1.0);
           #include <colorspace_fragment>
         }`,
     });
-  const wide = rays(0.42);
-  const ahead = rays(0.17);
+  const wide = rays(0.42, 'lampReach');
+  const ahead = rays(0.17, 'boatReach');
 
   /** The two arms of a lighthouse, which turn. */
   function sweep(height: number) {
@@ -130,7 +144,7 @@ export function createLamps(THREE: any, sky: Sky) {
     turning.position.y = height;
     turning.rotation.y = turnings.length * 1.3;
     for (const side of [0, Math.PI]) {
-      const ray = new THREE.Mesh(rayGeometry(THREE, 30, 1.9), wide);
+      const ray = new THREE.Mesh(rayGeometry(THREE, SWEEP, 1.9, LAMPS + turnings.length), wide);
       ray.rotation.y = side;
       ray.raycast = () => {};
       ray.renderOrder = 3;
@@ -143,12 +157,56 @@ export function createLamps(THREE: any, sky: Sky) {
 
   /** The lamp on the wheelhouse, for what is ahead in the dark. */
   function headlamp(boat: any) {
-    const ray = new THREE.Mesh(rayGeometry(THREE, 17, 3.8), ahead);
+    const ray = new THREE.Mesh(rayGeometry(THREE, 17, 3.8, 0), ahead);
     ray.position.set(0.66, 1.47, 0);
     ray.rotation.z = -0.05;
     ray.raycast = () => {};
     ray.renderOrder = 3;
     boat.add(ray);
+    for (const each of glows) boat.traverse((part: any) => (each.aboard ||= part === each.made));
+  }
+
+  // ---------- What stands in the way ----------
+  let tops: Tops | null = null;
+  /** The lamps in reach, each in the place it keeps for as long as it is. */
+  const places: Array<Glow | null> = Array.from({ length: LAMPS }, () => null);
+  const surveyed: Array<Glow | null> = [];
+  const berth = { x: NaN, z: NaN };
+  const isGlass = (material: any) => glasses.some(({ glass }) => glass === material);
+
+  /** Takes in all that stands around, once it has been built. */
+  function enclose(object: any, middle: { x: number; z: number }, size: number) {
+    tops = createTops(middle, size);
+    addTops(THREE, tops, object, isGlass);
+    sky.uniforms.lampReach.value.dispose();
+    sky.uniforms.lampReach.value = reachMap(THREE, LAMPS + turnings.length);
+  }
+  /** Takes in something that came later. */
+  function obstruct(object: any) {
+    if (!tops) return;
+    addTops(THREE, tops, object, isGlass);
+    surveyed.length = 0;
+    berth.x = NaN;
+  }
+  /** Works out how far the light gets, wherever that is not known yet. */
+  function survey(boat: { x: number; z: number }) {
+    if (!tops || dark < 0.02) return;
+    const map = sky.uniforms.lampReach.value;
+    const houses = glows.filter(({ turning }) => turning);
+    [...places, ...houses].forEach((each, block) => {
+      if (!each || each.aboard || surveyed[block] === each) return;
+      surveyed[block] = each;
+      const until = block < LAMPS ? each.width * 2.3 : SWEEP;
+      tops!.survey(each.at, each.turning ? 0.7 : 0.3, until, map.image.data, block);
+      map.needsUpdate = true;
+    });
+    // A little way on, the boat sees nearly the same.
+    if (Math.hypot(boat.x - berth.x, boat.z - berth.z) < 0.25) return;
+    berth.x = boat.x;
+    berth.z = boat.z;
+    const own = sky.uniforms.boatReach.value;
+    tops.survey({ ...boat, y: 1.7 }, 0.3, 32, own.image.data);
+    own.needsUpdate = true;
   }
 
   function light(howDark: number, howHazy: number) {
@@ -194,14 +252,28 @@ export function createLamps(THREE: any, sky: Sky) {
     const near = glows
       .filter(({ made, width }) => made.visible && width)
       .sort((a, b) => a.away - b.away);
+    // As many as the shaders look at.
+    near.length = Math.min(near.length, sky.defines.AIR_LAMPS);
+    places.forEach((each, index) => {
+      if (each && (!near.includes(each) || index >= sky.defines.AIR_LAMPS)) places[index] = null;
+    });
+    for (const each of near) if (!places.includes(each)) places[places.indexOf(null)] = each;
+    sky.uniforms.lantern.value = places.findIndex((each) => each?.aboard);
+    survey(boat);
     for (let index = 0; index < LAMPS; index += 1) {
-      const each = near[index];
+      const each = places[index];
       if (each) lights.value[index].set(each.at.x, each.at.y, each.at.z, each.width * each.on);
       else lights.value[index].set(0, 0, 0, 0);
     }
   }
 
-  return { lamp, glow, sweep, headlamp, light, step, dispose: () => halo.map.dispose() };
+  function dispose() {
+    halo.map.dispose();
+    sky.uniforms.lampReach.value.dispose();
+    sky.uniforms.boatReach.value.dispose();
+  }
+
+  return { lamp, glow, sweep, headlamp, enclose, obstruct, light, step, dispose };
 }
 
 /**

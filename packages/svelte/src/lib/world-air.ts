@@ -1,6 +1,7 @@
 /** What the air does with light: the colours of an hour, haze, clouds, and the lamps at night. */
 
 import type { Heavens } from './world-heavens.js';
+import { REACHED } from './world-reach.js';
 import type { Weather } from './world-weather.js';
 
 /** What the light depends on. */
@@ -316,6 +317,8 @@ export const AIR_UNIFORMS = /* glsl */ `
   uniform float night, risen, time, cloud, shade, haze, murk, clear, sight, glow, beamGlow;
   uniform vec2 blown;
   uniform vec4 lights[${LAMPS}], sweeps[${SWEEPS}], beam;
+  uniform sampler2D lampReach, boatReach;
+  uniform float lantern;
 `;
 
 /**
@@ -377,6 +380,14 @@ export const AIR = /* glsl */ `
  * lighthouses. Needs `AIR_UNIFORMS` before it.
  */
 export const LAMPLIGHT = /* glsl */ `
+  ${REACHED}
+  // How much of the light of one of the lamps nearby gets to a spot.
+  float lampReaches(int index, vec3 world) {
+    vec3 lamp = lights[index].xyz;
+    return float(index) == lantern
+      ? reached(boatReach, 0.0, lamp, world)
+      : reached(lampReach, float(index), lamp, world);
+  }
   vec3 lamplight(vec3 world, vec3 normal) {
     if (glow <= 0.001) return vec3(0.0);
     float sum = 0.0;
@@ -387,13 +398,18 @@ export const LAMPLIGHT = /* glsl */ `
       float far = dot(way, way);
       float reach = light.w * light.w * 5.0;
       float edge = max(1.0 - far / reach, 0.0);
-      sum += edge * edge / (0.7 + far * 0.55) * (max(dot(normal, way) / sqrt(far + 0.01), 0.0) * 0.8 + 0.2) * 4.5;
+      if (edge <= 0.0) continue;
+      sum += edge * edge / (1.7 + far * 0.55) * (max(dot(normal, way) / sqrt(far + 0.01), 0.0) * 0.8 + 0.2) * 3.8
+        * lampReaches(index, world);
     }
     vec3 ahead = world - vec3(beam.x, 1.9, beam.y);
     float away = max(length(ahead), 0.01);
     ahead /= away;
     float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, -0.06, beam.w))));
-    sum += cone * smoothstep(0.6, 2.5, away) * exp(-away * 0.055) * beamGlow * (max(-dot(normal, ahead), 0.0) * 1.5 + 0.12);
+    if (cone * beamGlow > 0.0) {
+      sum += cone * smoothstep(0.6, 2.5, away) * exp(-away * 0.055) * beamGlow * (max(-dot(normal, ahead), 0.0) * 1.5 + 0.12)
+        * reached(boatReach, 0.0, vec3(beam.x, 1.9, beam.y), world);
+    }
     #if AIR_DETAIL > 0
       for (int index = 0; index < ${SWEEPS}; index += 1) {
         vec4 light = sweeps[index];
@@ -401,8 +417,10 @@ export const LAMPLIGHT = /* glsl */ `
         vec3 off = world - light.xyz;
         float out2 = max(length(off.xz), 0.01);
         float along = abs(dot(off.xz / out2, vec2(cos(light.w), sin(light.w))));
+        if (along <= 0.975) continue;
         sum += smoothstep(0.975, 0.999, along) * smoothstep(1.5, 4.0, out2) * exp(-out2 * 0.05)
-          * (max(-dot(normal, normalize(off)), 0.0) + 0.15) * 0.7;
+          * (max(-dot(normal, normalize(off)), 0.0) + 0.15) * 0.7
+          * reached(lampReach, float(${LAMPS} + index), light.xyz, world);
       }
     #endif
     return warm * sum * glow;
