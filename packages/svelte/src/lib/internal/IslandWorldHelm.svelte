@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { WorldVehicle } from '../types.js';
-  import type { PlaneReading } from '../world-pilot.js';
+  import type { BoatReading, PlaneReading } from '../world-pilot.js';
   import type { WorldStage } from '../world-stage.js';
   import Button from '../components/Button.svelte';
   import Switch from '../components/Switch.svelte';
@@ -22,12 +22,20 @@
   const verb = $derived(vehicle === 'plane' ? 'Land' : 'Dock');
 
   const REAL = 'loidolt-world-real';
+  const MOTOR = 'loidolt-world-motor';
+  /** What the boat's and the wind's speeds are in knots. A knot is 0.514 metres a second. */
+  const KNOTS = { boat: 0.81, wind: 1.944 };
   /** Where the power lever makes the plane take off, and where it lets it land. */
   const [FLIES, LANDS] = [0.7, 0.28];
   const FLAPS = ['Up', 'Half', 'Full'];
   /** Whether the plane is flown by its own controls. Remembered, where the browser allows it. */
-  let wanted = $state(recall());
+  let wanted = $state(recall(REAL));
   const real = $derived(vehicle === 'plane' && wanted);
+  /** Whether the boat goes by its engine instead of its sails. Remembered in the same way. */
+  let motor = $state(recall(MOTOR));
+  let log = $state.raw<BoatReading | null>(null);
+  /** Said to screen readers, because the key for it changes something elsewhere. */
+  let switched = $state('');
   /** Where someone holds the power lever of the plane. Otherwise it is where the plane has it. */
   let put = $state<number>();
   let holding = false;
@@ -38,22 +46,40 @@
   let reading = $state.raw<PlaneReading | null>(null);
   const power = $derived(put ?? reading?.throttle ?? 0);
 
-  function recall() {
+  function recall(key: string) {
     try {
-      return localStorage.getItem(REAL) === 'yes';
+      return localStorage.getItem(key) === 'yes';
     } catch {
       return false;
     }
   }
-  function change(next: boolean) {
-    flaps = Math.round((stage.reading()?.flaps ?? 0) * 2);
+  function remember(key: string, value: boolean) {
     try {
-      localStorage.setItem(REAL, next ? 'yes' : 'no');
+      localStorage.setItem(key, value ? 'yes' : 'no');
     } catch {
       // Then it only lasts for this visit.
     }
+  }
+  function change(next: boolean) {
+    flaps = Math.round((stage.reading()?.flaps ?? 0) * 2);
+    remember(REAL, next);
     held = {};
     steer();
+  }
+  function setMotor(next: boolean) {
+    motor = next;
+    lever = 0;
+    switched = next ? 'By motor' : 'Under sail';
+    remember(MOTOR, next);
+    steer();
+  }
+  /** Where the wind comes from, in words. */
+  function bearing(angle: number) {
+    const off = Math.abs(angle);
+    if (off < Math.PI / 8) return 'from ahead';
+    if (off > (Math.PI * 7) / 8) return 'from behind';
+    const along = off < (Math.PI * 3) / 8 ? 'ahead ' : off > (Math.PI * 5) / 8 ? 'behind ' : '';
+    return `from ${along}${along ? 'on ' : ''}the ${angle > 0 ? 'right' : 'left'}`;
   }
 
   const SAIL: Record<string, string> = {
@@ -71,8 +97,7 @@
   /** Keys that are down, by where they push. */
   let held: Record<string, boolean> = {};
   let stick = $state({ x: 0, y: 0 });
-  let pedals = $state({ x: 0, y: 0 });
-  /** The boat's engine stays where someone puts it. */
+  /** The boat's engine stays where someone puts it. Under sail it is the sheets, and springs back. */
   let lever = $state(0);
 
   /** Around the middle is a clear stop, so that a thumb never has to find it exactly. */
@@ -82,9 +107,9 @@
     const on = (name: string) => Number(held[name] ?? false);
     const turn = on('right') - on('left') || past(stick.x, 0.12);
     const push = on('ahead') - on('back');
-    if (vehicle === 'boat') return stage.steer({ turn, push: push || past(lever, 0.15) });
-    // Without the pedals, turns stay coordinated by themselves.
-    const rudder = on('starboard') - on('port') || past(pedals.x, 0.12) || undefined;
+    if (vehicle === 'boat') return stage.steer({ turn, push: push || past(lever, 0.15), motor });
+    // Turning brings its own rudder. This is for more of it.
+    const rudder = on('starboard') - on('port') || undefined;
     const helm = {
       turn,
       push: push || -past(stick.y, 0.12) || 0,
@@ -96,6 +121,13 @@
     stage.steer(real ? { ...helm, real, flaps: flaps / 2 } : helm);
   }
 
+  $effect(() => {
+    if (vehicle !== 'boat') return;
+    // So that the boat knows from the start how it goes.
+    untrack(steer);
+    const ticking = setInterval(() => (log = stage.log()), 200);
+    return () => clearInterval(ticking);
+  });
   $effect(() => {
     if (vehicle !== 'plane') return;
     const ticking = setInterval(() => {
@@ -115,6 +147,11 @@
     }, 120);
     return () => clearInterval(ticking);
   });
+  function slacken() {
+    if (motor) return;
+    lever = 0;
+    steer();
+  }
   function setFlaps(next: number) {
     flaps = next;
     handed = false;
@@ -128,7 +165,6 @@
   export function letGo() {
     held = {};
     stick = { x: 0, y: 0 };
-    pedals = { x: 0, y: 0 };
     put = undefined;
     lever = 0;
     handed = true;
@@ -142,7 +178,9 @@
       held[way] = true;
       steer();
     } else if (event.key === 'Escape') onstop();
-    else if (real && event.code === 'KeyF') {
+    else if (vehicle === 'boat' && event.code === 'KeyM') {
+      if (!event.repeat) setMotor(!motor);
+    } else if (real && event.code === 'KeyF') {
       if (!event.repeat) {
         setFlaps(Math.min(2, Math.max(0, flaps + (event.shiftKey ? -1 : 1))));
       }
@@ -205,10 +243,20 @@
     };
 </script>
 
-{#snippet dial(name: string, value: number | string, unit: string)}
+{#snippet dial(name: string, value: number | string, unit: string, from?: number)}
   <div>
     <dt>{name}</dt>
-    <dd>{value}<span>{unit}</span></dd>
+    <dd>
+      {value}<span>{unit}</span>
+      {#if from !== undefined}
+        <!-- The boat from above, bow up, and the wind blowing over it. -->
+        <svg class="ldt-world__wind" viewBox="-15 -15 30 30" aria-hidden="true">
+          <path d="M0-7C5-2 5 4 3 7H-3C-5 4-5-2 0-7Z" />
+          <path d="M0-8L-4-14H4Z" style:rotate={`${from.toFixed(2)}rad`} />
+        </svg>
+        <span class="ldt-sr-only">{bearing(from)}</span>
+      {/if}
+    </dd>
   </div>
 {/snippet}
 
@@ -230,18 +278,25 @@
     <p id={`${uid}-keys`}>
       <span class="ldt-world__keys"
         >{#if real}
-          W and S are the throttle, A and D the rudder, F and Shift+F the flaps. The arrow keys are
-          the yoke: up is nose down.
+          W and S are the throttle, A and D extra rudder, F and Shift+F the flaps. The arrow keys
+          are the yoke: up is nose down.
         {:else if vehicle === 'plane'}
-          W adds power, and it takes off by itself. S takes it away, and it settles onto the water.
-          The arrow keys bank, climb and sink, and A and D are the rudder.
+          W and S set the power, and it stays there: a little taxis, a lot takes off, none lands.
+          The arrow keys steer, climb and sink. On takeoff the propeller pulls to the left: hold a
+          little right.
         {:else}
-          Arrow keys or WASD steer.
+          A and D steer. W fills the sails, S lets them loose to slow down. M switches to the motor.
         {/if}
         Enter docks when an island is close, Escape stops.</span
       >
       {#if vehicle === 'plane' && !real}
-        <span class="ldt-world__touch">Slide the power up to take off, and down to land.</span>
+        <span class="ldt-world__touch"
+          >Slide the power up: a little taxis, a lot takes off. Slide it down to land.</span
+        >
+      {:else if vehicle === 'boat' && !motor}
+        <span class="ldt-world__touch"
+          >Push the lever up to fill the sails, and down to let them loose.</span
+        >
       {/if}
       Press where you want to go, or drag to look around.
     </p>
@@ -250,15 +305,28 @@
   <div class="ldt-world__grips" data-covers="grips" data-vehicle={vehicle}>
     {#if vehicle === 'boat'}
       <label class="ldt-world__lever" data-covers="grip">
-        <span class="ldt-sr-only">Engine, ahead or back</span>
+        <span class="ldt-sr-only">{motor ? 'Engine, ahead or back' : 'Sails, filled or loose'}</span
+        >
         <input
           type="range"
           min="-1"
           max="1"
           step="0.05"
-          aria-valuetext={past(lever, 0.15) === 0 ? 'Stop' : lever > 0 ? 'Ahead' : 'Back'}
+          aria-valuetext={past(lever, 0.15) === 0
+            ? motor
+              ? 'Stop'
+              : 'As they are'
+            : lever > 0
+              ? motor
+                ? 'Ahead'
+                : 'Filling'
+              : motor
+                ? 'Back'
+                : 'Letting loose'}
           bind:value={lever}
           oninput={steer}
+          onpointerup={slacken}
+          onpointercancel={slacken}
         />
       </label>
     {:else}
@@ -284,17 +352,6 @@
           <span class="ldt-world__mark" aria-hidden="true" style:--at={LANDS}>Land</span>
         {/if}
       </label>
-      {#if real}
-        <div
-          class="ldt-world__stick ldt-world__pedals"
-          data-covers="grip"
-          aria-hidden="true"
-          {@attach grip(true, (to) => (pedals = to))}
-        >
-          <span style:--x={pedals.x} style:--y={0}></span>
-          <b>Rudder</b>
-        </div>
-      {/if}
     {/if}
     <div
       class="ldt-world__stick"
@@ -305,7 +362,23 @@
       <span style:--x={stick.x} style:--y={stick.y}></span>
     </div>
   </div>
-  {#if vehicle === 'plane'}
+  {#if vehicle === 'boat'}
+    <div class="ldt-world__panel" data-covers="panel">
+      {#if log}
+        <dl>
+          {@render dial('Speed', Math.abs(Math.round(log.speed * KNOTS.boat)), 'knots')}
+          {#if log.wind}
+            {@render dial('Wind', Math.round(log.wind.speed * KNOTS.wind), 'knots', log.wind.angle)}
+          {/if}
+        </dl>
+      {/if}
+      <Switch bind:checked={motor} onCheckedChange={setMotor}>Motor</Switch>
+      <p class="ldt-world__warning" role="status">
+        {#if log?.caught}Head to wind: turn away.{/if}
+      </p>
+      <span class="ldt-sr-only" role="status">{switched}</span>
+    </div>
+  {:else}
     <div class="ldt-world__panel" data-covers="panel">
       {#if reading}
         <dl>
