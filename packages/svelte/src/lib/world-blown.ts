@@ -31,8 +31,8 @@ export const sway = (material: any, wind: WorldWind) =>
       vec2 foot = (modelMatrix * instanceMatrix[3]).xz;
       float air = windFlow.z + windFlow.w * gustAt(foot);
       float own = dot(foot, vec2(1.7, 2.3));
-      float lean = air / (air + 22.0) * 0.34;
-      float rock = air / (air + 9.0) * 0.045;
+      float lean = air / (air + 22.0) * 0.55;
+      float rock = air / (air + 9.0) * 0.075;
       vec2 off = windFlow.xy * (lean + rock * sin(windPhase.z * 1.5 + own))
         + vec2(-windFlow.y, windFlow.x) * rock * 0.6 * sin(windPhase.z * 1.15 + own * 1.7);
       float up = max(transformed.y, 0.0);
@@ -59,7 +59,7 @@ export const cloth = (material: any, wind: WorldWind, pull?: { value: number }) 
       float beat = windPhase.z * 2.5 + held.x + held.y;
       float wave = sin(along * 5.5 - beat) * (0.03 + 0.13 * smoothstep(1.0, 12.0, air));
       transformed.x = along * cos(hang) + transformed.y * sin(hang) * min(along * 2.0, 1.0) * 0.5;
-      transformed.y -= along * sin(hang);
+      transformed.y -= along * sin(hang) - sin(along * 4.0 - beat * 0.8) * 0.06 * along * smoothstep(5.0, 14.0, air);
       transformed.z += wave * min(along * 1.6, 1.0);`,
     pull ? { pull } : {}
   );
@@ -121,7 +121,7 @@ export function createSmoke(
           gl_Position = projectionMatrix * seen;
           float size = 0.24 + age * (1.0 + own * 0.5);
           gl_PointSize = size * projectionMatrix[1][1] * tall * 0.5 / gl_Position.w;
-          thick = smoothstep(0.0, 0.08, age) * pow(1.0 - age, 1.4) * mix(0.62, 0.4, blown)
+          thick = smoothstep(0.0, 0.08, age) * pow(1.0 - age, 1.4) * mix(0.9, 0.62, blown)
             * (1.0 - smoothstep(sight.x, sight.y, -seen.z));
         }`,
       fragmentShader: /* glsl */ `
