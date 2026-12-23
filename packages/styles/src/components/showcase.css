@@ -801,20 +801,23 @@
 }
 
 @container ldt-world (max-width: 44rem) {
-  .ldt-world .ldt-world__overlay {
-    grid-template:
-      'top top' auto
-      'middle view' minmax(0, 1fr)
-      'start view' auto
-      'card card' auto / minmax(0, 1fr) auto;
-    gap: var(--loidolt-space-2);
-    padding: var(--loidolt-space-2);
-  }
-  .ldt-world .ldt-world__card {
-    max-height: 42cqh;
-  }
-  .ldt-world .ldt-world__helm {
-    grid-area: middle / middle / card / middle;
+  .ldt-world:not([data-status='error']) {
+    .ldt-world__overlay {
+      grid-template:
+        'top top' auto
+        'middle view' minmax(0, 1fr)
+        'start view' auto
+        'card card' auto / minmax(0, 1fr) auto;
+      gap: var(--loidolt-space-2);
+      padding: var(--loidolt-space-2);
+    }
+    .ldt-world__card {
+      max-height: 42cqh;
+      padding-block: var(--loidolt-space-3);
+    }
+    .ldt-world__helm {
+      grid-area: middle / middle / card / middle;
+    }
   }
   .ldt-world__conditions {
     justify-self: stretch;

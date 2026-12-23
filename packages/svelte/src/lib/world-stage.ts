@@ -1301,25 +1301,23 @@ export async function createWorldStage(
     const back = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
-    const centre = points
-      .reduce((sum, point) => sum.add(point), new THREE.Vector3())
-      .divideScalar(points.length);
-    let distance = 60;
-    for (let round = 0; round < 8; round += 1) {
-      let [left, most, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+    /** Where the camera has to be along one axis of the picture, and how far back at least. */
+    const fit = (axis: any, slope: number) => {
+      let [low, high] = [-Infinity, Infinity];
       for (const point of points) {
-        const offset = point.clone().sub(centre);
-        const away = Math.max(0.1, distance - offset.dot(back));
-        const x = offset.dot(right) / away / wide;
-        const y = offset.dot(up) / away / tall;
-        [left, most] = [Math.min(left, x), Math.max(most, x)];
-        [low, high] = [Math.min(low, y), Math.max(high, y)];
+        const [across, near] = [point.dot(axis), point.dot(back) * slope];
+        [low, high] = [Math.max(low, across + near), Math.min(high, across - near)];
       }
-      centre.addScaledVector(right, ((left + most) / 2) * wide * distance);
-      centre.addScaledVector(up, ((low + high) / 2) * tall * distance);
-      distance *= Math.max((most - left) / 2, (high - low) / 2);
-    }
-    return { x: centre.x, y: centre.y, z: centre.z, theta, phi, distance };
+      return { at: (low + high) / 2, depth: (low - high) / 2 / slope };
+    };
+    const [across, along] = [fit(right, wide), fit(up, tall)];
+    const depth = Math.max(across.depth, along.depth);
+    const middle = points.reduce((sum, point) => sum + point.dot(back), 0) / points.length;
+    const centre = new THREE.Vector3()
+      .addScaledVector(right, across.at)
+      .addScaledVector(up, along.at)
+      .addScaledVector(back, middle);
+    return { x: centre.x, y: centre.y, z: centre.z, theta, phi, distance: depth - middle };
   }
 
   /** The view that shows the whole of something, from the side it is best seen from. */
@@ -1391,13 +1389,35 @@ export async function createWorldStage(
     ]));
   }
 
-  /** The direction in which the islands fill the frame best: across a wide one, along a tall one. */
+  /** Whether one island stands in front of another in a view of all of them. */
+  function crowded({ x, y, z, theta, phi, distance }: View) {
+    const back = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+    const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+    const eye = new THREE.Vector3(x, y, z).addScaledVector(back, distance);
+    const seen = homes.map(({ group, reach }) => {
+      const offset = group.position.clone().sub(eye);
+      const away = Math.max(1, -offset.dot(back));
+      return {
+        at: offset.dot(right) / away,
+        size: reach[0].distanceTo(group.position) / away,
+      };
+    });
+    return seen.some((a, index) =>
+      seen.slice(index + 1).some((b) => Math.abs(a.at - b.at) < (a.size + b.size) * 1.1)
+    );
+  }
+
+  /**
+   * The direction from which the islands fill the frame best, each of them in plain view. Mostly
+   * that is along a row of them: one up close, and the others further out to sea.
+   */
   function widestTheta() {
     const points = homes.flatMap(({ reach }) => reach);
     let [best, nearest] = [START.theta, Infinity];
-    for (let theta = -1.2; theta <= 1.2; theta += 0.15) {
-      const { distance } = frameAll(points, { theta, phi: START.phi });
-      if (distance < nearest) [best, nearest] = [theta, distance];
+    for (let theta = -1.2; theta <= 1.2; theta += 0.1) {
+      const framed = frameAll(points, { theta, phi: START.phi });
+      const cost = framed.distance * (crowded(framed) ? 4 : 1);
+      if (cost < nearest) [best, nearest] = [theta, cost];
     }
     return best;
   }
@@ -1771,18 +1791,25 @@ export async function createWorldStage(
         left = Math.min(width - w - edge, Math.max(edge, left));
         top = Math.min(height - h - margins.bottom - edge, Math.max(margins.top + edge, top));
       }
+      const covered = (dx: number, dy: number) =>
+        placed.some(
+          (other) =>
+            left + dx < other[2] + 4 &&
+            left + dx + w > other[0] - 4 &&
+            top + dy < other[3] + 4 &&
+            top + dy + h > other[1] - 4
+        );
+      // Another name in its place: a little to the side or up is still near enough.
+      const aside = [
+        [0, 0],
+        [0, -h - 5],
+        [w * 0.55, 0],
+        [-w * 0.55, 0],
+        [0, h + 5],
+      ].find(([dx, dy]) => !covered(dx, dy));
+      if (aside) [left, top] = [left + aside[0], top + aside[1]];
       const frame: [number, number, number, number] = [left, top, left + w, top + h];
-      const tucked =
-        !focused &&
-        (hazy ||
-          (out && !kept) ||
-          placed.some(
-            (other) =>
-              frame[0] < other[2] + 4 &&
-              frame[2] > other[0] - 4 &&
-              frame[1] < other[3] + 4 &&
-              frame[3] > other[1] - 4
-          ));
+      const tucked = !focused && (hazy || (out && !kept) || !aside);
       element.toggleAttribute('data-tucked', tucked);
       if (out && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
       else delete element.dataset.edge;
