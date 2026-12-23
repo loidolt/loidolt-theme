@@ -8,7 +8,7 @@
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
-  import IslandWorldHelm from './IslandWorldHelm.svelte';
+  import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {

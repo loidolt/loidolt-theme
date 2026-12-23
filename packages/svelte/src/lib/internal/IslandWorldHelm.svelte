@@ -3,8 +3,8 @@
   import type { WorldVehicle } from '../types.js';
   import type { PlaneReading } from '../world-pilot.js';
   import type { WorldStage } from '../world-stage.js';
-  import Button from './Button.svelte';
-  import Switch from './Switch.svelte';
+  import Button from '../components/Button.svelte';
+  import Switch from '../components/Switch.svelte';
 
   /** What someone steers with: the keys, or a stick and a lever under their thumbs. */
   interface Props {
