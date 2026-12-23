@@ -237,3 +237,79 @@ describe('the boat on the waves', () => {
     }
   });
 });
+
+describe('the boat under sail', () => {
+  /** From the north, so that a boat that heads east has it on its port beam. */
+  const beam = { x: 0, z: 9 };
+
+  it('sails in the wind, and goes by engine for whoever asks', () => {
+    const [sailed, motored] = [undefined, true].map((motor) => {
+      const boat = atSea();
+      run(boat, 20, { turn: 0, push: 1, motor }, { wind: beam });
+      return boat;
+    });
+    expect(sailed.craft.rig!.hoist).toBe(1);
+    expect(sailed.craft.throttle).toBeCloseTo(0);
+    expect(sailed.craft.speed).toBeGreaterThan(5);
+    expect(sailed.craft.rig!.boom).toBeGreaterThan(0.2);
+    expect(sailed.log!().wind!.angle).toBeLessThan(0);
+    expect(motored.craft.rig!.hoist).toBe(0);
+    expect(motored.craft.throttle).toBeCloseTo(1);
+    expect(motored.log!().wind).toBeNull();
+  });
+
+  it('changes over without losing its way', () => {
+    const boat = atSea();
+    run(boat, 15, { turn: 0, push: 1 }, { wind: beam });
+    for (const motor of [true, false]) {
+      let least = Infinity;
+      for (let time = 0; time < 6; time += TICK) {
+        run(boat, TICK, { turn: 0, push: 1, motor }, { wind: beam });
+        least = Math.min(least, boat.craft.speed);
+      }
+      expect(least).toBeGreaterThan(4.5);
+      expect(boat.craft.rig!.hoist).toBe(motor ? 0 : 1);
+    }
+  });
+
+  it('heels away from the wind, but not for someone who asked for less motion', () => {
+    const boat = atSea(() => 0);
+    run(boat, 15, { turn: 0, push: 1 }, { wind: beam });
+    expect(boat.craft.roll).toBeGreaterThan(0.08);
+    boat.step(TICK, { turn: 0, push: 1 }, beam);
+    boat.ride!(TICK, true, beam);
+    expect(boat.craft.roll).toBe(0);
+    expect(boat.craft.rig!.flutter).toBe(0);
+  });
+
+  it('gets away from a dock that faces the wind, and takes the sails down at one', () => {
+    const boat = createBoatPilot([home, ann], sea);
+    boat.moor('home');
+    const onshore = { x: 0, z: -14 };
+    run(boat, 4, { turn: 0, push: 1 }, { wind: onshore });
+    expect(boat.craft.z).toBeGreaterThan(home.berths.boat.z + 8);
+    boat.goTo({ ...ann.berths.boat, harbour: 'ann' });
+    expect(run(boat, 90, still, { wind: onshore })).toBe('ann');
+    for (let time = 0; time < 6; time += TICK) boat.ride!(TICK, false, onshore);
+    expect(boat.craft.rig!.hoist).toBe(0);
+    expect(boat.craft.rig!.boom).toBeCloseTo(0);
+  });
+});
+
+describe('the way past an island in between', () => {
+  it('goes round its jetty, by sail and by engine', () => {
+    const middle = island('middle', 0, 0, Math.PI / 2);
+    for (const motor of [false, true]) {
+      for (let at = 0; at < 24; at += 1) {
+        const angle = (at / 24) * Math.PI * 2;
+        const far = (id: string, out: number) =>
+          island(id, Math.cos(angle) * out, Math.sin(angle) * out, angle + (out > 0 ? Math.PI : 0));
+        const pilot = createBoatPilot([middle, far('here', 90), far('there', -90)], sea);
+        pilot.moor('here');
+        pilot.goTo({ ...far('there', -90).berths.boat, harbour: 'there' });
+        const helm = { turn: 0, push: 0, motor };
+        expect(run(pilot, 90, helm, { wind: { x: 5, z: 2 } })).toBe('there');
+      }
+    }
+  });
+});
