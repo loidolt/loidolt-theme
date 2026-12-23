@@ -1,3 +1,4 @@
+import { createFloat } from './world-float.js';
 import { angleTo, clamp, passes } from './world-pilot.js';
 import type { Craft, Destination, Harbour, Helm, Pilot, Rock } from './world-pilot.js';
 
@@ -34,15 +35,18 @@ const STEP = 1 / 60;
 /** Seconds for it to be turned round at the dock. */
 const WARP = 5;
 
-/** Something on a spring, for riding the waves with some weight in it. */
-interface Sprung {
-  at: number;
-  pace: number;
-}
-function spring(each: Sprung, to: number, stiff: number, damp: number, seconds: number) {
-  each.pace += ((to - each.at) * stiff - each.pace * damp) * seconds;
-  each.at += each.pace * seconds;
-}
+/** How it lies in the water, and how it answers to it. */
+export const BOAT = {
+  length: 1.15,
+  beam: 0.6,
+  deep: 0.2,
+  sunk: 0.14,
+  heave: 5.2,
+  pitch: 4.6,
+  roll: 3.3,
+  steady: 0.4,
+};
+
 const ease = (along: number) => along * along * (3 - 2 * along);
 
 /** Steers the boat: by hand, or by itself to wherever someone pointed. */
@@ -80,11 +84,7 @@ export function createBoatPilot(
   let alongside = 0;
   /** On its way from where it touched to lying at the dock with its bow to the sea. */
   let warp: { from: Craft; harbour: Harbour; turn: number; along: number } | null = null;
-  const lift: Sprung = { at: NaN, pace: 0 };
-  const pitch: Sprung = { at: 0, pace: 0 };
-  const roll: Sprung = { at: 0, pace: 0 };
-  /** How steeply the water rises ahead of it. */
-  let slope = 0;
+  const float = createFloat(BOAT);
   let before = 0;
 
   const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
@@ -141,7 +141,12 @@ export function createBoatPilot(
     return { turn, push: clamp((wanted - craft.speed) * 0.9 + wanted * 0.07, -1, 1) };
   }
 
-  function move(seconds: number, helm: Helm, wind: { x: number; z: number } | undefined) {
+  function move(
+    seconds: number,
+    helm: Helm,
+    wind: { x: number; z: number } | undefined,
+    slope: number
+  ) {
     const { turn, push } = helm;
     craft.throttle! += (push - craft.throttle!) * (1 - Math.exp(-seconds / ANSWER.engine));
     rudder += (turn - rudder) * (1 - Math.exp(-seconds / ANSWER.rudder));
@@ -254,6 +259,7 @@ export function createBoatPilot(
     if (moored) return null;
     if (leaving && toBerth(find(leaving) ?? harbours[0]) > 5) leaving = null;
 
+    const slope = water ? climb() : 0;
     const parts = Math.max(1, Math.ceil(seconds / STEP - 0.01));
     for (let part = 0; part < parts; part += 1) {
       let { turn, push } = helm;
@@ -273,7 +279,7 @@ export function createBoatPilot(
           push = Math.max(push, 0.5);
         }
       }
-      move(seconds / parts, { turn, push }, wind);
+      move(seconds / parts, { turn, push }, wind, slope);
       collide();
     }
 
@@ -307,7 +313,6 @@ export function createBoatPilot(
       // Where it is already lying, or on its way to.
       warp = null;
       Object.assign(craft, { x, z, heading: harbour.angle });
-      lift.at = NaN;
     }
     Object.assign(craft, { speed: 0, drift: 0, throttle: 0, lean: 0 });
   }
@@ -327,41 +332,31 @@ export function createBoatPilot(
     if (along === 1) warp = null;
   }
 
+  /** How steeply the water rises ahead of it. */
+  function climb() {
+    const [alongX, alongZ] = [Math.cos(craft.heading), Math.sin(craft.heading)];
+    const { length } = BOAT;
+    const bow = water!(craft.x + alongX * length, craft.z + alongZ * length);
+    return (bow - water!(craft.x - alongX * length, craft.z - alongZ * length)) / length / 2;
+  }
+
   /** Lies on the water: with some weight, so that it lags behind a wave and settles after it. */
   function ride(seconds: number, still = false) {
     warpOn(seconds);
     if (!water) return;
-    const { x, z, heading, speed } = craft;
-    const [alongX, alongZ] = [Math.cos(heading), Math.sin(heading)];
-    const bow = water(x + alongX * 1.2, z + alongZ * 1.2);
-    const stern = water(x - alongX * 1.2, z - alongZ * 1.2);
-    const port = water(x + alongZ * 0.6, z - alongX * 0.6);
-    const starboard = water(x - alongZ * 0.6, z + alongX * 0.6);
-    const level = (bow + stern + port + starboard) / 4;
-    slope = still ? 0 : (bow - stern) / 2.4;
+    const { speed } = craft;
     const gain = seconds > 0 ? clamp((speed - before) / seconds, -9, 9) : 0;
     before = speed;
-    if (still || Number.isNaN(lift.at)) {
-      Object.assign(lift, { at: level, pace: 0 });
-      Object.assign(pitch, { at: 0, pace: 0 });
-      Object.assign(roll, { at: 0, pace: 0 });
-    } else {
-      // The bow comes up under power and drops when the way comes off. In a turn it leans out,
-      // as a boat with a keel does.
-      const nose = slope * 0.95 + clamp(speed, -3, 9) * 0.007 + gain * 0.011;
-      const side = ((port - starboard) / 1.2) * 0.9 - craft.lean * speed * 0.02;
-      const parts = Math.max(1, Math.ceil(seconds / STEP - 0.01));
-      for (let part = 0; part < parts; part += 1) {
-        spring(lift, level, 32, 6.5, seconds / parts);
-        spring(pitch, nose, 26, 5, seconds / parts);
-        spring(roll, side, 14, 2.7, seconds / parts);
-      }
-      // Never under it, nor out of it.
-      lift.at = clamp(lift.at, level - 0.16, level + 0.2);
-    }
-    craft.heave = lift.at;
-    craft.pitch = pitch.at;
-    craft.roll = roll.at;
+    // The bow comes up under power and drops when the way comes off. In a turn it leans out, as
+    // a boat with a keel does.
+    float.step(still ? 0 : seconds, craft, water, {
+      pitch: clamp(speed, -3, 9) * 0.007 + gain * 0.011,
+      roll: craft.lean * speed * 0.02,
+    });
+    craft.heave = float.y;
+    craft.pitch = still ? 0 : float.pitch;
+    craft.roll = still ? 0 : -float.roll;
+    craft.slam = float.slam;
   }
 
   return {

@@ -43,6 +43,8 @@ export interface Craft {
   heave?: number;
   pitch?: number;
   roll?: number;
+  /** How hard its bow has just come down on the water, in units a second. */
+  slam?: number;
 }
 
 export interface Helm {
@@ -77,7 +79,8 @@ export interface Pilot {
   near(): string | null;
 }
 
-export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+export const clamp = (value: number, low: number, high: number) =>
+  Math.min(high, Math.max(low, value));
 
 /** Signed way round from one direction to another, −π to π. */
 export const angleTo = (to: number, from: number) => {
@@ -136,7 +139,8 @@ export function createPilot(
   }
 
   function step(seconds: number, helm: Helm): string | null {
-    let { turn, push } = helm;
+    const { push } = helm;
+    let { turn } = helm;
     if (turn || push) {
       destination = null;
       final = false;
