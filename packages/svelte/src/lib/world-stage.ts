@@ -1520,6 +1520,22 @@ export async function createWorldStage(
     roam();
   }
   /** Comes closer to a point of the picture, or goes away from it. */
+  /**
+   * As near as there is something to see. That is until the next thing in there fills the picture,
+   * and sooner the farther it is from where someone comes closer.
+   */
+  function closestView(towards: { x: number; z: number }) {
+    const at = here();
+    const own = viewOf(at).distance;
+    const inside = map().filter(({ path }) => parentOf(path) === at);
+    if (inside.length === 0) return own * 0.7;
+    if (!at) return Math.min(...inside.map(({ view }) => view.distance)) * 0.6;
+    const each = inside.map(({ view, radius }) => {
+      const beside = Math.hypot(view.x - towards.x, view.z - towards.z) - radius;
+      return view.distance * 0.9 + Math.max(0, beside) * 2;
+    });
+    return Math.min(own * 0.8, ...each);
+  }
   function zoomBy(factor: number, at?: { x: number; y: number }) {
     if (driving()) {
       closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
@@ -1527,9 +1543,8 @@ export async function createWorldStage(
     }
     const all = viewOf(null);
     const before = goal.distance;
-    // Out at sea there is nothing to see from any closer than an island needs.
-    const islands = map().filter(({ path }) => parentOf(path) === null);
-    const least = visiting ? 1.2 : 0.6 * Math.min(...islands.map(({ view }) => view.distance));
+    const towards = at ? pointAt(at) : ahead();
+    const least = Math.min(before, closestView(towards));
     goal.distance = Math.min(all.distance * 1.15, Math.max(least, before / factor));
     const left = goal.distance / before;
     if (factor < 1) {
@@ -1543,7 +1558,6 @@ export async function createWorldStage(
       }
       return roam();
     }
-    const towards = at ? pointAt(at) : ahead();
     goal.x = towards.x + (goal.x - towards.x) * left;
     goal.y = towards.y + (goal.y - towards.y) * left;
     goal.z = towards.z + (goal.z - towards.z) * left;
@@ -1944,7 +1958,9 @@ export async function createWorldStage(
         left + dx + w <= width - edge &&
         top + dy >= margins.top &&
         top + dy + h <= bottom;
-      let aside = [
+      // At the edge it says which way to go, so there it only moves along it.
+      const pinned = off && kept && !hazy;
+      const beside = [
         [0, 0],
         [0, -h - 5],
         [w * 0.55, 0],
@@ -1952,7 +1968,8 @@ export async function createWorldStage(
         [0, h + 5],
         [0, -2 * h - 10],
         [0, 2 * h + 10],
-      ].find(fits);
+      ];
+      let aside = beside.find((step) => fits(step) && !(pinned && step[0] !== 0));
       if (!aside && kept) {
         // Whoever moves through the names by keyboard always sees the one they are at, and an
         // island can always be found.
@@ -1962,7 +1979,8 @@ export async function createWorldStage(
             free.push([right - left, down - top]);
           }
         }
-        free.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+        const far = ([dx, dy]: number[]) => Math.hypot(dx * (pinned ? 6 : 1), dy);
+        free.sort((a, b) => far(a) - far(b));
         aside = free.find(fits);
       }
       if (aside) [left, top] = [left + aside[0], top + aside[1]];

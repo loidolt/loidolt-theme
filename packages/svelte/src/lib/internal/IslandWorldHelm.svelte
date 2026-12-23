@@ -97,7 +97,6 @@
   /** Keys that are down, by where they push. */
   let held: Record<string, boolean> = {};
   let stick = $state({ x: 0, y: 0 });
-  let pedals = $state({ x: 0, y: 0 });
   /** The boat's engine stays where someone puts it. Under sail it is the sheets, and springs back. */
   let lever = $state(0);
 
@@ -109,8 +108,8 @@
     const turn = on('right') - on('left') || past(stick.x, 0.12);
     const push = on('ahead') - on('back');
     if (vehicle === 'boat') return stage.steer({ turn, push: push || past(lever, 0.15), motor });
-    // Without the pedals, turns stay coordinated by themselves.
-    const rudder = on('starboard') - on('port') || past(pedals.x, 0.12) || undefined;
+    // Turning brings its own rudder. This is for more of it.
+    const rudder = on('starboard') - on('port') || undefined;
     const helm = {
       turn,
       push: push || -past(stick.y, 0.12) || 0,
@@ -166,7 +165,6 @@
   export function letGo() {
     held = {};
     stick = { x: 0, y: 0 };
-    pedals = { x: 0, y: 0 };
     put = undefined;
     lever = 0;
     handed = true;
@@ -280,20 +278,21 @@
     <p id={`${uid}-keys`}>
       <span class="ldt-world__keys"
         >{#if real}
-          W and S are the throttle, A and D the rudder, F and Shift+F the flaps. The arrow keys are
-          the yoke: up is nose down.
+          W and S are the throttle, A and D extra rudder, F and Shift+F the flaps. The arrow keys
+          are the yoke: up is nose down.
         {:else if vehicle === 'plane'}
-          W adds power, and it takes off by itself. S takes it away, and it settles onto the water.
-          The arrow keys bank, climb and sink, and A and D are the rudder.
-        {:else if motor}
-          A and D steer, W and S go ahead and back. M puts the sails up.
+          W and S set the power, and it stays there. More climbs, less comes down and lands. The
+          arrow keys turn, climb and sink. On takeoff the propeller pulls to the left: hold a little
+          right.
         {:else}
           A and D steer. W fills the sails, S lets them loose to slow down. M switches to the motor.
         {/if}
         Enter docks when an island is close, Escape stops.</span
       >
       {#if vehicle === 'plane' && !real}
-        <span class="ldt-world__touch">Slide the power up to take off, and down to land.</span>
+        <span class="ldt-world__touch"
+          >Slide the power up to take off, and down to land. It stays where you leave it.</span
+        >
       {:else if vehicle === 'boat' && !motor}
         <span class="ldt-world__touch"
           >Push the lever up to fill the sails, and down to let them loose.</span
@@ -353,17 +352,6 @@
           <span class="ldt-world__mark" aria-hidden="true" style:--at={LANDS}>Land</span>
         {/if}
       </label>
-      {#if real}
-        <div
-          class="ldt-world__stick ldt-world__pedals"
-          data-covers="grip"
-          aria-hidden="true"
-          {@attach grip(true, (to) => (pedals = to))}
-        >
-          <span style:--x={pedals.x} style:--y={0}></span>
-          <b>Rudder</b>
-        </div>
-      {/if}
     {/if}
     <div
       class="ldt-world__stick"
