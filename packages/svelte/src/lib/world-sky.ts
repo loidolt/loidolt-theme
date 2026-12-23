@@ -1,4 +1,5 @@
-/** The sky, and what the hour does to everything under it. */
+/** The sky, and what the hour and the weather do to everything under it. */
+import { FAIR, type Weather } from './world-weather.js';
 
 /** Light at one hour of the day. Colours are light, not paint, so they don't come from the theme. */
 interface Light {
@@ -132,9 +133,56 @@ const SUNSET = 19.9;
 /** The hour someone arrives at: late afternoon in a light theme, night in a dark one. */
 export const ARRIVAL = { light: 16.8, dark: 22 } as const;
 /** Where the button for the time of day goes next. */
-export const HOURS = [7, 12, 17.6, 19.3, 22];
+export const HOURS = [
+  { name: 'Morning', hour: 7 },
+  { name: 'Noon', hour: 12 },
+  { name: 'Late afternoon', hour: 17.6 },
+  { name: 'Sunset', hour: 19.3 },
+  { name: 'Night', hour: 22 },
+];
 
 const mix = (a: number, b: number, along: number) => a + (b - a) * along;
+
+const DAY_LENGTH = 86_400_000;
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** When the sun rises and sets around a moment, by the sunrise equation. Good to a few minutes. */
+export function sunTimes(time: number, latitude: number, longitude: number) {
+  const noon2000 = Date.UTC(2000, 0, 1, 12);
+  const cycle = Math.round((time - noon2000) / DAY_LENGTH + longitude / 360);
+  return [-1, 0, 1].map((off) => {
+    const day = cycle + off - longitude / 360;
+    const anomaly = radians((357.5291 + 0.98560028 * day) % 360);
+    const centre = 1.9148 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly);
+    const along = radians((((anomaly * 180) / Math.PI + centre + 282.9372) % 360) + 0);
+    const noon = day + 0.0053 * Math.sin(anomaly) - 0.0069 * Math.sin(2 * along);
+    const tilt = Math.asin(Math.sin(along) * Math.sin(radians(23.4397)));
+    const reach =
+      (Math.sin(radians(-0.833)) - Math.sin(radians(latitude)) * Math.sin(tilt)) /
+      (Math.cos(radians(latitude)) * Math.cos(tilt));
+    // Near the poles, a day without a sunrise still gets a moment of one.
+    const half = Math.acos(Math.min(0.999, Math.max(-0.999, reach))) / (2 * Math.PI);
+    return {
+      rise: noon2000 + (noon - half) * DAY_LENGTH,
+      set: noon2000 + (noon + half) * DAY_LENGTH,
+    };
+  });
+}
+
+/** The hour of the sky at a place on Earth, so that its sun rises and sets when it does there. */
+export function hourAt(time: number, latitude: number, longitude: number): number {
+  const days = sunTimes(time, latitude, longitude);
+  for (const [index, { rise, set }] of days.entries()) {
+    if (time >= rise && time < set) {
+      return SUNRISE + ((time - rise) / (set - rise)) * (SUNSET - SUNRISE);
+    }
+    const next = days[index + 1]?.rise;
+    if (next && time >= set && time < next) {
+      return (SUNSET + ((time - set) / (next - set)) * (24 - SUNSET + SUNRISE)) % 24;
+    }
+  }
+  return 0;
+}
 
 /** Direction of the sun, or of the moon when it is down, and how far it is through its arc. */
 export function sunAt(hour: number): { x: number; y: number; z: number; risen: number } {
@@ -175,6 +223,11 @@ export function createSky(THREE: any) {
     night: { value: 0 },
     risen: { value: 1 },
     time: { value: 0 },
+    cloud: { value: FAIR.cloud },
+    /** How far the wind has carried the clouds. */
+    blown: { value: new THREE.Vector2() },
+    /** Lightning, somewhere in the clouds. */
+    flash: { value: 0 },
   };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(700, 32, 24),
@@ -191,7 +244,8 @@ export function createSky(THREE: any) {
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 zenith, horizon, sun, direction;
-        uniform float night, risen, time;
+        uniform float night, risen, time, cloud, flash;
+        uniform vec2 blown;
         varying vec3 look;
         ${NOISE}
         // Far mountains with straight edges, like cut paper.
@@ -212,19 +266,27 @@ export function createSky(THREE: any) {
 
           // Long flat clouds that catch the sun from below.
           vec2 lie = ray.xz / (up + 0.16);
-          float cloud = noise(lie * vec2(0.55, 1.5) + time * 0.004) * 0.62
-            + noise(lie * vec2(1.5, 3.4) - time * 0.006) * 0.38;
-          float bank = smoothstep(0.5, 0.68, cloud) * smoothstep(0.02, 0.14, up) * (1.0 - smoothstep(0.5, 0.9, up));
-          float lit = fall(0.5, 0.74, cloud) * (1.0 - night * 0.85);
+          float puff = noise(lie * vec2(0.55, 1.5) - blown) * 0.62
+            + noise(lie * vec2(1.5, 3.4) - blown * 1.7) * 0.38;
+          // The more clouds there are, the lower and wider the banks.
+          float from = mix(0.78, 0.12, pow(cloud, 0.7));
+          float bank = smoothstep(from, from + 0.18, puff) * smoothstep(0.02, 0.14, up)
+            * (1.0 - smoothstep(0.5, 0.9, up) * (1.0 - cloud)) * step(0.01, cloud);
+          float lit = fall(from, from + 0.26, puff) * (1.0 - night * 0.85);
           colour = mix(colour, mix(mix(zenith, horizon, 0.55), mix(horizon, sun, 0.55), lit), bank * mix(0.55, 0.35, night));
+          // Under a full cover, only the folds in it tell that it is made of clouds.
+          float fold = noise(lie * vec2(0.8, 2.2) - blown * 1.3) - 0.5 + (noise(lie * vec2(2.4, 6.0) - blown * 2.0) - 0.5) * 0.4;
+          colour *= 1.0 + fold * 0.5 * smoothstep(0.55, 1.0, cloud) * smoothstep(0.03, 0.2, up);
 
-          float disc = smoothstep(0.99885, 0.9991, facing) * risen;
+          colour += vec3(0.62, 0.68, 0.8) * flash * bank * (0.35 + 0.65 * smoothstep(0.35, 0.65, noise(lie * 0.4 + 3.0)));
+
+          float disc = smoothstep(0.99885, 0.9991, facing) * risen * (1.0 - bank * smoothstep(0.5, 0.95, cloud));
           colour = mix(colour, mix(sun, vec3(1.0), 0.45), disc);
 
           vec2 grid = vec2(atan(ray.z, ray.x) * 60.0, ray.y * 90.0);
           vec2 cell = floor(grid);
           float star = step(0.975, hash(cell)) * fall(0.05, 0.24, length(fract(grid) - 0.5));
-          colour += star * night * smoothstep(0.05, 0.25, up) * (1.0 - bank * 0.8);
+          colour += star * night * smoothstep(0.05, 0.25, up) * (1.0 - bank * 0.8) * (1.0 - smoothstep(0.4, 0.9, cloud));
 
           float around = atan(ray.z, ray.x) + 3.1416;
           float far = ridge(around, 3.0, 5.0) * 0.075 + ridge(around, 5.0, 17.0) * 0.018 - 0.022;
@@ -243,8 +305,13 @@ export function createSky(THREE: any) {
   dome.frustumCulled = false;
 
   const [one, other] = [new THREE.Color(), new THREE.Color()];
-  /** Sets the light for an hour of the day. */
-  function set(hour: number) {
+  /** Takes the colour out of something, as far as clouds are in front of the sun. */
+  const dull = (colour: any, amount: number, shade: number) => {
+    const grey = (colour.r * 0.3 + colour.g * 0.59 + colour.b * 0.11) * shade;
+    colour.lerp(one.setRGB(grey * 0.8, grey * 0.97, grey * 1.06), amount);
+  };
+  /** Sets the light for an hour of the day in some weather. */
+  function set(hour: number, weather: Weather = FAIR) {
     const at = ((hour % 24) + 24) % 24;
     const next = DAY.findIndex((light) => light.hour > at);
     const from = DAY[(next < 0 ? DAY.length : next) - 1];
@@ -261,6 +328,24 @@ export function createSky(THREE: any) {
     now.strength *= risen;
     uniforms.risen.value = risen;
     uniforms.night.value = Math.max(0, (now.lamps - 0.6) / 0.4);
+
+    const { cloud, rain, snow, fog, thunder } = weather;
+    const veil = Math.min(1, Math.max(0, (cloud - 0.45) / 0.5));
+    const gloom = 1 - 0.16 * veil - 0.14 * rain - 0.22 * thunder;
+    now.zenith.lerp(now.horizon, veil * 0.55 + fog * 0.4 * (1 - veil));
+    for (const key of ['zenith', 'horizon', 'air'] as const) {
+      dull(now[key], Math.max(veil * 0.85, fog * 0.7, snow * 0.9), gloom);
+    }
+    dull(now.sun, veil * 0.8, 1);
+    dull(now.deep, veil * 0.45, gloom);
+    dull(now.shallow, veil * 0.5, gloom);
+    // Less sun, and more light from everywhere instead: no shadows under a grey sky.
+    now.strength *= (1 - veil * 0.88) * (1 - fog * 0.7);
+    now.fill *= 1 + veil * 0.45 * (1 - now.lamps) - thunder * 0.2;
+    now.sight *= (1 - rain * 0.45) * (1 - snow * 0.5) * (1 - fog * 0.85);
+    now.lamps = Math.max(now.lamps, rain * 0.45, snow * 0.4, fog * 0.6, thunder * 0.75);
+    uniforms.cloud.value = Math.max(cloud, fog);
+    uniforms.risen.value = risen * (1 - veil * 0.9) * (1 - fog * 0.8);
   }
   return { dome, now, uniforms, set };
 }
