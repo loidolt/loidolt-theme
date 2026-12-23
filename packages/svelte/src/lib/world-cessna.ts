@@ -495,9 +495,11 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
               wingAt(HINGE + 0.004, across, 1),
             ].reverse() as Point[]);
       });
-      moving.sheet('paper', rows, side > 0);
-      moving.cap('paper', rows[0].slice(0, -1), side < 0);
-      moving.cap('paper', rows[1].slice(0, -1), side > 0);
+      // In the accent colour, like the rudder, so that they show from behind when they move.
+      const colour = kind ? 'paper' : 'accent';
+      moving.sheet(colour, rows, side > 0);
+      moving.cap(colour, rows[0].slice(0, -1), side < 0);
+      moving.cap(colour, rows[1].slice(0, -1), side > 0);
       return moving.finish();
     })
   );
@@ -576,7 +578,7 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       true
     );
     elevator.plate(
-      'paper',
+      'accent',
       out([
         [7.543, 0.17],
         [7.543, 1.72],
@@ -598,7 +600,7 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       [1.05, 7.98],
       [1.35, 7.88],
     ]) {
-      elevator.bar('paper', [7.6, level, z * side], [end, level, z * side], 0.036, 4);
+      elevator.bar('accent', [7.6, level, z * side], [end, level, z * side], 0.036, 4);
     }
     // The extra fins that a 195 needs with floats.
     airframe.plate(
@@ -762,10 +764,13 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       down: number
     ) {
       raised = 1 - Math.min(1, Math.max(0, down));
-      ailerons[0].rotation.z = aileron * 0.35;
-      ailerons[1].rotation.z = -aileron * 0.35;
-      moving.elevator.rotation.z = -pull * 0.44;
-      moving.rudder.rotation.y = yaw * 0.38;
+      // About half as far again as on the real one, to be seen from the camera behind it. Ailerons
+      // go further up than down.
+      const roll = (way: number) => way * (way < 0 ? 0.55 : 0.4);
+      ailerons[0].rotation.z = roll(aileron);
+      ailerons[1].rotation.z = roll(-aileron);
+      moving.elevator.rotation.z = -pull * 0.65;
+      moving.rudder.rotation.y = yaw * 0.6;
       for (const flap of flaps) flap.rotation.z = drop * 0.785;
       for (const each of waterRudders)
         each.rotation.set(0, yaw * 0.5 * (1 - raised), -raised * 1.9);
