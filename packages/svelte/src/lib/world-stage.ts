@@ -36,14 +36,8 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
-import {
-  buildBoat,
-  buildBuoy,
-  buildDock,
-  buildPlane,
-  buildSock,
-  buildStreamer,
-} from './world-vehicles.js';
+import { buildBoat, buildBuoy, buildDock, buildSock, buildStreamer } from './world-vehicles.js';
+import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
 
@@ -129,15 +123,19 @@ const TIME_PER_UNIT = 0.006 * 3_600_000;
 /** How things lie in the water, and how they answer to it. */
 type Keel = Hull & { deep: number; sunk: number };
 const FLOATS: Keel = {
-  length: 1.05,
-  beam: 0.7,
+  length: 1.2,
+  beam: 0.89,
   deep: 0.09,
-  sunk: 0.08,
+  sunk: CESSNA.draught,
   heave: 6.5,
   pitch: 5,
   roll: 4.6,
   steady: 0.42,
 };
+/** The plane's water rudders steer it while it taxis, and come up before it runs faster than this. */
+const TAXI = 2.9;
+/** Over this much height the plane's nose comes down from how it sits on its floats. */
+const LEVELLING = 3;
 const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
@@ -978,7 +976,9 @@ export async function createWorldStage(
   const streamer = buildStreamer(kit, streaming);
   boat.add(streamer);
   lamps.headlamp(boat);
-  const { plane, propeller } = buildPlane(kit);
+  const cessna = buildCessna(kit);
+  const { plane } = cessna;
+  let rudders = 1;
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
   for (const [vehicle, group] of Object.entries(crafts)) {
@@ -1165,7 +1165,7 @@ export async function createWorldStage(
     plane.rotation.set(
       (flying.roll ?? 0) + tilt * riding,
       -flying.heading,
-      (flying.pitch ?? 0) + rock * riding,
+      (flying.pitch ?? 0) - CESSNA.rigging * Math.min(1, flying.y / LEVELLING) + rock * riding,
       'YZX'
     );
     const afloat = flying.y < 0.3;
@@ -1180,7 +1180,9 @@ export async function createWorldStage(
       Math.cos(flying.heading),
       Math.sin(flying.heading)
     );
-    if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
+    rudders += ((afloat && Math.abs(flying.speed) < TAXI ? 1 : 0) - rudders) * smooth(2.5, seconds);
+    cessna.pose(flying.surfaces ?? {}, rudders);
+    if (vehicle === 'plane') cessna.spin(seconds * (9 + (flying.throttle ?? 0) * 32));
     boatShade.lay(boat.position.y + 0.14);
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 
