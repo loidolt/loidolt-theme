@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBoatPilot } from '../src/lib/world-boat.js';
 import { inwardOf, layLake, leftOf, shapeShore, GROUNDS } from '../src/lib/world-lake.js';
 import type { Harbour, Helm } from '../src/lib/world-pilot.js';
 import { PACE, createPlanePilot } from '../src/lib/world-plane.js';
+
+// Hundreds of trips are simulated here, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const TICK = 1 / 60;
 const still: Helm = { turn: 0, push: 0 };

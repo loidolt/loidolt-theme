@@ -48,6 +48,10 @@ const HARBOUR = { out: 6, in: 13 };
  * what distance that is worth it, and seconds by engine before it tries the sails again.
  */
 const BEAT = { longer: 3.2, least: 20, motor: 5 };
+/** The engine lends a hand when it sets off: how hard, up to what speed, and for how many seconds. */
+const START = { push: 5, until: 5, most: 4 };
+/** What it ran into it turns away from, until it points this far from it, in radians. */
+const SHEER = { off: 1.75, pace: 1.6 };
 /**
  * With the sheets hauled in and nobody turning, the bow doesn't stay so close to the wind that the
  * sails only flap: from `flaps` it falls off to `fills`. In radians, with units of clear water.
@@ -102,6 +106,12 @@ export function createBoatPilot(
   let sailing = false;
   /** The side to which the bow is falling off the wind, or 0. */
   let falling = 0;
+  /** Seconds the engine still helps it to get going. */
+  let starting = 0;
+  /** Whether the helm was pushing before. */
+  let pushed = false;
+  /** Where the land lies that it ran into, and the side to which it turns away from it. */
+  let sheer: { land: number; side: number } | null = null;
   /** What the helm asked for last. */
   let motor = false;
   /** Seconds it goes on by engine, on its own way, before it tries the sails again. */
@@ -197,6 +207,15 @@ export function createBoatPilot(
     if (!wind || helm.motor || moored || final || leaving || motoring > 0) return false;
     const harbour = destination && find(destination.harbour);
     return !harbour || toBerth(harbour) > HARBOUR.in;
+  }
+
+  /** Turns the bow away from what it ran into, for someone who only pushes on. */
+  function sheerOff({ turn, push }: Helm) {
+    if (turn || push <= 0) sheer = null;
+    if (!sheer) return 0;
+    const off = angleTo(craft.heading, sheer.land);
+    if (sheer.side * off > SHEER.off) sheer = null;
+    return sheer?.side ?? 0;
   }
 
   /** Turns the bow off the wind, for someone who wants to get going and doesn't steer. */
@@ -326,6 +345,12 @@ export function createBoatPilot(
     let vz = alongZ * craft.speed + alongX * craft.drift!;
     const into = vx * nx + vz * nz;
     if (into >= 0) return;
+    if (!sheer && into < -0.05 && Math.abs(craft.speed) < SHEER.pace) {
+      const land = Math.atan2(-nz, -nx);
+      const off = angleTo(craft.heading, land);
+      // Along the side of it that it points to already. Going astern there is nothing to turn from.
+      if (Math.abs(off) < 1.4) sheer = { land, side: Math.sign(off) || 1 };
+    }
     // A hard knock throws it back a little; when it only leans on something, it stays there.
     const back = 1 + 0.25 * clamp((-into - 1) / 2, 0, 1);
     vx -= nx * into * back;
@@ -411,6 +436,10 @@ export function createBoatPilot(
     // Whoever is under way already doesn't have to haul the sheets in first.
     if (sailing && !before && (helm.push > 0 || craft.speed > 1.5)) sail.fillAway();
 
+    if (helm.push > 0 && !pushed && craft.speed < 1.5) starting = START.most;
+    if (helm.push <= 0 || craft.speed > START.until) starting = 0;
+    pushed = helm.push > 0;
+
     const slope = water ? climb() : 0;
     const parts = Math.max(1, Math.ceil(seconds / STEP - 0.01));
     for (let part = 0; part < parts; part += 1) {
@@ -421,7 +450,7 @@ export function createBoatPilot(
         const harbour = find(destination.harbour);
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
         if (!harbour && left < 2) destination = null;
-      } else turn ||= fallOff(helm, wind);
+      } else turn ||= sheerOff(helm) || fallOff(helm, wind);
       // Before it runs onto the bank the helm brings itself round, until it goes along it.
       const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.8;
       const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.8;
@@ -434,6 +463,12 @@ export function createBoatPilot(
       }
       go(seconds / parts, { turn, push, sheet: destination ? undefined : helm.sheet }, wind, slope);
       collide();
+      // From a standstill, and again off whatever it lies against, until the sails do it.
+      if (starting > 0 || sheer) {
+        starting -= seconds / parts;
+        const left = 1 - craft.speed / (sheer ? 2 : START.until);
+        craft.speed += (Math.max(0, left) * hoist * START.push * seconds) / parts;
+      }
     }
 
     // Brought in by hand, slowly and close enough, it ties up as well.
@@ -456,7 +491,8 @@ export function createBoatPilot(
     moored = true;
     destination = null;
     final = false;
-    swing = rudder = motoring = falling = 0;
+    swing = rudder = motoring = falling = starting = 0;
+    sheer = null;
     sailing = false;
     const { x, z } = harbour.berths.boat;
     if (gently && toBerth(harbour) < 4) {
@@ -552,6 +588,12 @@ export function createBoatPilot(
     moor(id, gently = false) {
       const harbour = find(id);
       if (harbour) tie(harbour, gently);
+    },
+    rest() {
+      Object.assign(craft, { speed: 0, drift: 0, throttle: 0, lean: 0 });
+      destination = null;
+      swing = rudder = 0;
+      moored = true;
     },
     place(next) {
       if (Math.hypot((next.x ?? craft.x) - craft.x, (next.z ?? craft.z) - craft.z) > 4)

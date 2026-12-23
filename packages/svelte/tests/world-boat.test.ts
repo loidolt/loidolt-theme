@@ -126,9 +126,17 @@ describe('the boat among things', () => {
   it('gets off a shore it ran straight onto', () => {
     const boat = createBoatPilot([home, ann], sea);
     boat.place({ x: -20, z: 0, heading: 0, speed: 8 });
-    run(boat, 4, { turn: 0, push: 1 });
-    expect(Math.abs(boat.craft.speed)).toBeLessThan(1);
+    let slowest = Infinity;
+    for (let step = 0; step < 2 / TICK; step += 1) {
+      run(boat, TICK, { turn: 0, push: 1 });
+      slowest = Math.min(slowest, Math.abs(boat.craft.speed));
+    }
+    expect(slowest).toBeLessThan(1);
     run(boat, 4, { turn: 0, push: -1 });
+    expect(Math.hypot(boat.craft.x, boat.craft.z)).toBeGreaterThan(12);
+    // Pushing on instead, it turns away along the shore.
+    boat.place({ x: -20, z: 0, heading: 0, speed: 8 });
+    run(boat, 8, { turn: 0, push: 1 });
     expect(Math.hypot(boat.craft.x, boat.craft.z)).toBeGreaterThan(14);
   });
 
@@ -297,6 +305,53 @@ describe('the boat under sail', () => {
       }
       expect(flapping, `the wind at ${from} degrees`).toBeLessThan(1);
       expect(boat.craft.speed, `the wind at ${from} degrees`).toBeGreaterThan(4);
+    }
+  });
+
+  it('waits until someone steers, and then sets off at once', () => {
+    const wind = { x: -7, z: 0 };
+    for (const place of ['dock', 'sea']) {
+      const boat = createBoatPilot([home, ann], sea);
+      boat.moor('home');
+      if (place === 'sea') {
+        boat.place({ x: 0, z: 150, heading: 0.3, speed: 3 });
+        boat.rest!();
+      }
+      const { x, z } = boat.craft;
+      const steer = (push: number, seconds: number) => {
+        for (let step = 0; step < seconds / TICK; step += 1) {
+          boat.step(TICK, { turn: 0, push }, wind);
+          boat.ride!(TICK, false, wind);
+          expect(boat.craft.speed).toBeGreaterThan(-0.05);
+        }
+        return Math.hypot(boat.craft.x - x, boat.craft.z - z);
+      };
+      expect(steer(0, 20)).toBe(0);
+      expect(steer(1, 3), place).toBeGreaterThan(6);
+    }
+  });
+
+  it('turns away by itself from a rock it runs into', () => {
+    for (const from of [-150, -90, -30, 30, 90, 150]) {
+      for (const aside of [-1.5, 0, 1.5]) {
+        const angle = (from * Math.PI) / 180;
+        const wind = { x: -Math.cos(angle) * 6, z: -Math.sin(angle) * 6 };
+        const boat = createBoatPilot([home, ann], sea, [{ x: 12, z: 150 + aside, radius: 3 }]);
+        boat.place({ x: 0, z: 150, heading: 0, speed: 5 });
+        let longest = 0;
+        let slow = 0;
+        for (let step = 0; step < 20 / TICK; step += 1) {
+          boat.step(TICK, { turn: 0, push: 1 }, wind);
+          boat.ride!(TICK, false, wind);
+          slow = Math.abs(boat.craft.speed) < 1 ? slow + TICK : 0;
+          longest = Math.max(longest, slow);
+        }
+        const { x, z, speed } = boat.craft;
+        const said = `the wind at ${from} degrees, ${aside} aside`;
+        expect(longest, said).toBeLessThan(3.5);
+        expect(speed, said).toBeGreaterThan(3);
+        expect(Math.hypot(x - 12, z - 150 - aside), said).toBeGreaterThan(12);
+      }
     }
   });
 
