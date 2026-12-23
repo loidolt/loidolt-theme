@@ -317,6 +317,7 @@ export const AIR_UNIFORMS = /* glsl */ `
   uniform float night, risen, time, cloud, shade, haze, murk, clear, sight, glow, beamGlow;
   uniform vec2 blown;
   uniform vec4 lights[${LAMPS}], sweeps[${SWEEPS}], beam;
+  uniform vec2 beamTilt;
   uniform sampler2D lampReach, boatReach;
   uniform float lantern;
 `;
@@ -402,13 +403,14 @@ export const LAMPLIGHT = /* glsl */ `
       sum += edge * edge / (1.7 + far * 0.55) * (max(dot(normal, way) / sqrt(far + 0.01), 0.0) * 0.8 + 0.2) * 3.8
         * lampReaches(index, world);
     }
-    vec3 ahead = world - vec3(beam.x, 1.9, beam.y);
+    vec3 source = vec3(beam.x, beamTilt.x, beam.y);
+    vec3 ahead = world - source;
     float away = max(length(ahead), 0.01);
     ahead /= away;
-    float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, -0.06, beam.w))));
+    float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, beamTilt.y, beam.w))));
     if (cone * beamGlow > 0.0) {
       sum += cone * smoothstep(0.6, 2.5, away) * exp(-away * 0.055) * beamGlow * (max(-dot(normal, ahead), 0.0) * 1.5 + 0.12)
-        * reached(boatReach, 0.0, vec3(beam.x, 1.9, beam.y), world);
+        * reached(boatReach, 0.0, source, world);
     }
     #if AIR_DETAIL > 0
       for (int index = 0; index < ${SWEEPS}; index += 1) {

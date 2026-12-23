@@ -193,7 +193,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         if (beamGlow > 0.0) {
           vec2 off = p - beam.xy;
           float away = length(off);
-          if (away < 80.0 && dot(off, normalize(beam.zw)) > away * 0.88 - room) return 1.0;
+          if (away < 80.0 && dot(off, normalize(beam.zw)) > away * (0.88 + min(beamTilt.y, 0.0) * 0.25) - room) return 1.0;
         }
         #if AIR_DETAIL > 0
           for (int index = 0; index < 2; index += 1) {
