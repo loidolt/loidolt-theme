@@ -2,15 +2,20 @@ import { createTerrain } from './terrain.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldPlace, WorldVehicle } from './types.js';
+import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
   createPilot,
   groundAt,
+  type Craft,
   type Destination,
   type Harbour,
   type Helm,
   type Pilot,
+  type Rock,
 } from './world-pilot.js';
-import { buildBoat, buildDock, buildPlane } from './world-vehicles.js';
+import { createSea, shoreMap, swellAt } from './world-sea.js';
+import { ARRIVAL, createSky, HOURS } from './world-sky.js';
+import { buildBoat, buildBuoy, buildDock, buildPlane } from './world-vehicles.js';
 
 export interface WorldStageOptions {
   islands: WorldIsland[];
@@ -43,6 +48,8 @@ export interface WorldStage {
   steer(helm: Helm): void;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
+  /** Moves on to the next time of day. */
+  pass(): void;
   recolor(): void;
   destroy(): void;
 }
@@ -55,8 +62,10 @@ const SPAN = 20;
 /** An island grows with what stands on it, so its places never crowd each other. */
 const spanFor = (places: number) => Math.min(32, 17 + places * 0.65);
 /** Height of one layer. */
-const STEP = 0.42;
-const FIELD_OF_VIEW = 24;
+const STEP = 0.64;
+const FIELD_OF_VIEW = 34;
+/** Hours that go by for each unit of the world someone travels. Nothing passes while they rest. */
+const HOURS_PER_UNIT = 0.006;
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
 
@@ -259,17 +268,44 @@ const HEIGHTS: Record<WorldPlace['kind'], number> = {
 
 const rank = (kind: WorldPlace['kind']) => (kind === 'flag' ? 0 : kind === 'mailbox' ? 1 : 2);
 
-/** Paints the scene uses, as CSS, so presets and dark mode reach into the world too. */
+/**
+ * Paints the scene uses, as CSS, so presets reach into the world too. The base colours rather than
+ * the roles: a wall is the same red at night, there is only less light on it.
+ */
 const PAINTS = {
-  paper: 'light-dark(var(--loidolt-surface), var(--loidolt-text))',
-  ink: 'var(--loidolt-chart-sequential-5)',
-  accent: 'var(--loidolt-accent)',
-  wood: 'var(--loidolt-chart-sequential-2)',
-  bark: 'var(--loidolt-chart-sequential-3)',
-  leaf: 'var(--loidolt-chart-3)',
-  slate: 'var(--loidolt-chart-2)',
-  foam: 'var(--ldt-on-water)',
+  paper: 'color-mix(in srgb, var(--loidolt-color-panel) 88%, var(--loidolt-color-sequential-3))',
+  ink: 'color-mix(in srgb, var(--loidolt-color-deep) 86%, var(--loidolt-color-info))',
+  accent: 'color-mix(in srgb, var(--loidolt-color-orange) 84%, var(--loidolt-color-sequential-5))',
+  wood: 'color-mix(in srgb, var(--loidolt-color-sequential-3) 58%, var(--loidolt-color-deep))',
+  bark: 'color-mix(in srgb, var(--loidolt-color-sequential-5) 42%, var(--loidolt-color-deep))',
+  leaf: 'color-mix(in srgb, var(--loidolt-color-series-3) 58%, var(--loidolt-color-deep))',
+  slate: 'color-mix(in srgb, var(--loidolt-color-info) 72%, var(--loidolt-color-deep))',
+  stone: 'color-mix(in srgb, var(--loidolt-color-deep) 58%, var(--loidolt-color-panel-alt))',
+  foam: 'var(--loidolt-color-panel)',
 } as const;
+/** What an island is covered with, by its palette. */
+const COVERS: Record<string, Record<Cover, string>> = {
+  warm: {
+    sand: 'color-mix(in srgb, var(--loidolt-color-sequential-1) 62%, var(--loidolt-color-sequential-3))',
+    rock: 'color-mix(in srgb, var(--loidolt-color-sequential-5) 26%, color-mix(in srgb, var(--loidolt-color-deep) 55%, var(--loidolt-color-panel-alt)))',
+    grass:
+      'color-mix(in srgb, var(--loidolt-color-sequential-3) 48%, var(--loidolt-color-series-3))',
+    top: 'color-mix(in srgb, var(--loidolt-color-orange) 20%, var(--loidolt-color-sequential-3))',
+  },
+  moss: {
+    sand: 'color-mix(in srgb, var(--loidolt-color-panel-alt) 62%, var(--loidolt-color-sequential-3))',
+    rock: 'color-mix(in srgb, var(--loidolt-color-info) 24%, color-mix(in srgb, var(--loidolt-color-deep) 55%, var(--loidolt-color-panel-alt)))',
+    grass:
+      'color-mix(in srgb, var(--loidolt-color-series-3) 88%, var(--loidolt-color-sequential-3))',
+    top: 'color-mix(in srgb, var(--loidolt-color-series-3) 66%, var(--loidolt-color-panel-alt))',
+  },
+  slate: {
+    sand: 'color-mix(in srgb, var(--loidolt-color-panel-alt) 70%, var(--loidolt-color-info))',
+    rock: 'color-mix(in srgb, var(--loidolt-color-info) 40%, var(--loidolt-color-deep))',
+    grass: 'color-mix(in srgb, var(--loidolt-color-info) 45%, var(--loidolt-color-series-3))',
+    top: 'color-mix(in srgb, var(--loidolt-color-panel) 80%, var(--loidolt-color-info))',
+  },
+};
 type Paint = keyof typeof PAINTS;
 
 /** Draws the islands in `container`. Browser only. */
@@ -280,8 +316,9 @@ export async function createWorldStage(
   const { THREE, GLTFLoader, RoomEnvironment } = await loadThree();
   const { islands, labels, calm } = options;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const small = window.matchMedia('(max-width: 760px)').matches;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // Nothing that casts a shadow moves by itself.
@@ -297,24 +334,33 @@ export async function createWorldStage(
   room.dispose?.();
   generator.dispose();
 
-  const sky = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  const air = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = 0.04;
-  sun.shadow.radius = 3;
-  scene.add(sky, sun, sun.target);
-  const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 600);
+  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  sun.shadow.normalBias = 0.12;
+  sun.shadow.radius = 2;
+  scene.add(air, sun, sun.target);
+  const sky = createSky(THREE);
+  scene.add(sky.dome);
+  scene.fog = new THREE.Fog(0xffffff, 60, 200);
+  const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 1500);
 
   // ---------- Colours ----------
   const painted: Array<{ material: any; css: string; palette?: string }> = [];
   const lamps: any[] = [];
   const cache = new Map<string, any>();
+  const foam = new THREE.Color();
 
-  function material(css: string, palette?: string) {
-    const key = `${palette ?? ''}|${css}`;
+  function material(css: string, palette?: string, grained = false) {
+    const key = `${palette ?? ''}|${css}|${grained}`;
     if (!cache.has(key)) {
-      const made = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+      const made = new THREE.MeshStandardMaterial({
+        roughness: 0.95,
+        metalness: 0,
+        flatShading: true,
+        vertexColors: grained,
+      });
       cache.set(key, made);
       painted.push({ material: made, css, palette });
     }
@@ -322,6 +368,10 @@ export async function createWorldStage(
   }
   const paint = (name: Paint) => material(PAINTS[name]);
 
+  let scheme: 'light' | 'dark' | null = null;
+  let hour = 12;
+  /** The hour the light is on its way to. */
+  let wanted = 12;
   function recolor() {
     const probe = document.createElement('span');
     probe.hidden = true;
@@ -331,16 +381,41 @@ export async function createWorldStage(
       probe.style.color = css;
       target.color.set((normalizeColor(getComputedStyle(probe).color) ?? '#888888').slice(0, 7));
     }
+    probe.style.color = PAINTS.foam;
+    foam.set((normalizeColor(getComputedStyle(probe).color) ?? '#eeeeee').slice(0, 7));
     probe.remove();
-    const night = colorSchemeOf(container) === 'dark';
-    sky.intensity = night ? 0.9 : 1.15;
-    sky.color.set(night ? 0x9db4d0 : 0xffffff);
-    sky.groundColor.set(night ? 0x23323a : 0xb9c7c9);
-    sun.intensity = night ? 1.3 : 1.9;
-    sun.color.set(night ? 0xbdd0ff : 0xfff1dc);
-    scene.environmentIntensity = night ? 0.12 : 0.25;
-    for (const lamp of lamps) lamp.emissiveIntensity = night ? 1.6 : 0;
-    lantern.intensity = night ? 14 : 0;
+    const next = colorSchemeOf(container);
+    if (next !== scheme) {
+      scheme = next;
+      hour = wanted = ARRIVAL[next];
+    }
+    light();
+  }
+
+  let lit = NaN;
+  /** Puts the light of the hour on everything. */
+  function light() {
+    lit = hour;
+    sky.set(hour);
+    const { now: there } = sky;
+    air.color.copy(there.air);
+    air.groundColor.copy(there.deep).lerp(there.air, 0.35);
+    air.intensity = there.fill * 1.5;
+    sun.color.copy(there.sun);
+    sun.intensity = there.strength * 1.25;
+    scene.environmentIntensity = 0.1 * (1 - there.lamps * 0.7);
+    scene.fog.color.copy(there.horizon);
+    for (const each of lamps) each.emissiveIntensity = there.lamps * 1.7;
+    halo.opacity = there.lamps * 0.8;
+    shaft.opacity = there.lamps * 0.3;
+    lantern.intensity = there.lamps * 16;
+    headlamp.intensity = there.lamps * 260;
+    sea.uniforms.glow.value = there.lamps;
+    sea.uniforms.foam.value.copy(foam);
+    const bright = 1 - Math.max(0, there.lamps - 0.4) * 1.05;
+    spray.color.copy(foam).multiplyScalar(bright);
+    buoy.material.color.copy(foam);
+    shadows = true;
     dirty = true;
   }
 
@@ -362,6 +437,46 @@ export async function createWorldStage(
     lamps.push(glass);
     return glass;
   }
+  // A soft disc around every lamp, which is what light looks like in fog.
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = haloCanvas.height = 64;
+  const brush = haloCanvas.getContext('2d');
+  if (brush) {
+    const fade = brush.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fade.addColorStop(0, 'rgba(255, 214, 150, 1)');
+    fade.addColorStop(0.18, 'rgba(255, 190, 110, 0.5)');
+    fade.addColorStop(1, 'rgba(255, 170, 80, 0)');
+    brush.fillStyle = fade;
+    brush.fillRect(0, 0, 64, 64);
+  }
+  const halo = new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(haloCanvas),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    fog: false,
+  });
+  /** Lamps the water mirrors, and how wide their light falls. */
+  const shining: Array<{ from: any; width: number }> = [];
+  function glow(parent: any, x: number, y: number, z: number, size: number, width = 0) {
+    const made = new THREE.Sprite(halo);
+    made.position.set(x, y, z);
+    made.scale.setScalar(size);
+    made.raycast = () => {};
+    parent.add(made);
+    if (width) shining.push({ from: made, width });
+  }
+  const shaft = new THREE.MeshBasicMaterial({
+    color: 0xffd9a0,
+    vertexColors: true,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const beams: any[] = [];
+
   function roof(width: number, height: number, depth: number, name: Paint, y: number) {
     const gable = new THREE.Shape([
       new THREE.Vector2(-width / 2, 0),
@@ -378,7 +493,7 @@ export async function createWorldStage(
     return made;
   }
 
-  function stack(seed: string, palette: string, levels: number, span: number, detail: number) {
+  function chart(seed: string, levels: number, span: number, detail: number) {
     const terrain = createTerrain({
       seed,
       levels,
@@ -387,7 +502,12 @@ export async function createWorldStage(
       detail,
       spread: 0.37,
     });
-    const layers = terrain.layers.map((path) => readLoops(path, span));
+    return terrain.layers.map((path) => readLoops(path, span));
+  }
+
+  /** A small relief of cut sheets, for something that has no picture. */
+  function stack(seed: string, palette: string, levels: number, span: number, detail: number) {
+    const layers = chart(seed, levels, span, detail);
     const group = new THREE.Group();
     const step = (STEP * span) / SPAN;
     layers.forEach((loops, index) => {
@@ -416,7 +536,7 @@ export async function createWorldStage(
       );
       group.add(land);
     });
-    return { group, layers };
+    return group;
   }
 
   const loader = new THREE.TextureLoader();
@@ -440,6 +560,7 @@ export async function createWorldStage(
       );
       add(mesh(new THREE.BoxGeometry(0.36, 0.32, 0.05), lamp(), 0.3, 0.5, 0.56));
       add(mesh(new THREE.BoxGeometry(0.05, 0.32, 0.36), lamp(), 0.76, 0.5, 0));
+      glow(group, 0.3, 0.5, 0.75, 1.5);
     } else if (place.kind === 'flag') {
       add(rod(0.05, 2.7, 'paper'));
       const cloth = new THREE.PlaneGeometry(1.15, 0.7, 10, 1);
@@ -502,10 +623,31 @@ export async function createWorldStage(
         rod(0.42, 0.08, 'ink', 0, 1.9),
         mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 16), lamp(0xffe2a0), 0, 2.18)
       );
-      add(mesh(new THREE.ConeGeometry(0.36, 0.36, 20), paint('accent'), 0, 2.55));
+      add(mesh(new THREE.ConeGeometry(0.36, 0.36, 10), paint('accent'), 0, 2.55));
+      glow(group, 0, 2.18, 0, 5.5, 5);
+      const turning = new THREE.Group();
+      turning.position.y = 2.18;
+      for (const side of [-1, 1]) {
+        const cone = new THREE.ConeGeometry(1.5, 26, 20, 12, true);
+        // Brightest at the lamp, and gone before it ends.
+        const along = cone.attributes.position;
+        const tones: number[] = [];
+        for (let index = 0; index < along.count; index += 1) {
+          const tone = Math.max(0, along.getY(index) / 26 + 0.5) ** 2;
+          tones.push(tone, tone, tone);
+        }
+        cone.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
+        cone.rotateZ((side * Math.PI) / 2);
+        cone.translate(side * 13, 0, 0);
+        const ray = new THREE.Mesh(cone, shaft);
+        ray.raycast = () => {};
+        turning.add(ray);
+      }
+      beams.push(turning);
+      add(turning);
     } else {
       // Something someone made, on a stand like in a museum.
-      add(mesh(new THREE.CylinderGeometry(0.95, 1.02, 0.2, 36), paint('paper'), 0, 0.1));
+      add(mesh(new THREE.CylinderGeometry(1, 1.06, 0.2, 9), paint('wood'), 0, 0.1));
       const stand = new THREE.Group();
       stand.position.y = 0.2;
       add(stand);
@@ -538,7 +680,7 @@ export async function createWorldStage(
           }
         });
       } else {
-        stand.add(stack(place.seed ?? place.id, place.palette ?? 'warm', 6, 2.3, 26).group);
+        stand.add(stack(place.seed ?? place.id, place.palette ?? 'warm', 6, 2.3, 26));
       }
     }
     return group;
@@ -566,25 +708,78 @@ export async function createWorldStage(
     reach: any[];
   }
 
-  const kit = { THREE, mesh, paint, lamp };
+  const kit = { THREE, mesh, paint, lamp, glow };
   let destroyed = false;
   let dirty = true;
+  /** The islands' shadows have to be worked out anew. */
+  let shadows = true;
   const homes: Home[] = [];
   const harbours: Harbour[] = [];
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
   const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places.length)), 0);
+  // And with open water between them, or there would be nowhere to sail.
   const ring = Math.max(
-    (spanFor(islands[0]?.places.length ?? 0) + widest) * 0.47,
-    outer > 1 ? (widest * 0.95) / (2 * Math.sin(Math.PI / outer)) : 0
+    (spanFor(islands[0]?.places.length ?? 0) + widest) * 1.08,
+    outer > 1 ? (widest * 1.7) / (2 * Math.sin(Math.PI / outer)) : 0
   );
-  const foam = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.32 });
-  painted.push({ material: foam, css: PAINTS.foam });
+  const pine = buildPine(THREE);
+  const lands: Array<{ x: number; z: number; heightAt: (x: number, z: number) => number }> = [];
+
+  /** Puts shaped land into a group, and a little unevenness into its colours. */
+  function settle(
+    group: any,
+    faces: Record<Cover, number[]>,
+    palette: string,
+    random: () => number
+  ) {
+    for (const [cover, points] of Object.entries(faces) as Array<[Cover, number[]]>) {
+      if (points.length === 0) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      const tones: number[] = [];
+      for (let index = 0; index < points.length; index += 9) {
+        const tone = 0.86 + random() * 0.24;
+        for (let corner = 0; corner < 9; corner += 1) tones.push(tone);
+      }
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
+      geometry.computeVertexNormals();
+      group.add(mesh(geometry, material((COVERS[palette] ?? COVERS.warm)[cover], undefined, true)));
+    }
+  }
+  function plant(
+    group: any,
+    spots: Array<{ x: number; y: number; z: number }>,
+    random: () => number
+  ) {
+    const needles = new THREE.InstancedMesh(pine.needles, paint('leaf'), spots.length);
+    const trunks = new THREE.InstancedMesh(pine.trunk, paint('bark'), spots.length);
+    const matrix = new THREE.Matrix4();
+    const turn = new THREE.Quaternion();
+    const tone = new THREE.Color();
+    spots.forEach(({ x, y, z }, at) => {
+      const scale = 0.7 + random() * 0.85;
+      turn.setFromEuler(
+        new THREE.Euler((random() - 0.5) * 0.12, random() * 6, (random() - 0.5) * 0.12)
+      );
+      matrix.compose(
+        new THREE.Vector3(x, y - 0.05, z),
+        turn,
+        new THREE.Vector3(scale, scale * (0.95 + random() * 0.45), scale)
+      );
+      needles.setMatrixAt(at, matrix);
+      trunks.setMatrixAt(at, matrix);
+      needles.setColorAt(at, tone.setScalar(0.72 + random() * 0.5));
+    });
+    needles.castShadow = needles.receiveShadow = trunks.castShadow = true;
+    group.add(needles, trunks);
+  }
 
   islands.forEach((island, index) => {
     const palette = island.palette ?? 'warm';
     const span = spanFor(island.places.length);
-    const { group, layers } = stack(island.seed ?? island.id, palette, 7, span, 48);
+    const layers = chart(island.seed ?? island.id, 7, span, 48);
+    const group = new THREE.Group();
     const step = (STEP * span) / SPAN;
     // The first island is home; the others lie around it, the nearest ones in front.
     const angle = outer === 1 ? 0.35 : Math.PI * 0.12 + ((index - 1) / outer) * Math.PI * 2;
@@ -592,16 +787,6 @@ export async function createWorldStage(
     group.userData = { island: island.id };
 
     const coast = layers[0].reduce((a, b) => (Math.abs(area(a)) > Math.abs(area(b)) ? a : b));
-    for (const scale of [1.06, 1.14, 1.25]) {
-      const line = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(
-          coast.map(([x, z]) => new THREE.Vector3(x * scale, 0.02, z * scale))
-        ),
-        foam
-      );
-      group.add(line);
-    }
-
     const random = randomFrom(island.id);
     // The dock looks to the other islands and to whoever is watching, whichever is nearer.
     const others = index > 0 ? angle + Math.PI : outer === 1 ? 0.35 : Math.PI / 2;
@@ -610,6 +795,21 @@ export async function createWorldStage(
     const levelAt = levelMap(layers, span);
     let shore = span / 2;
     while (shore > 1 && levelAt(outX * shore, outZ * shore) === 0) shore -= 0.1;
+    const { spots, spare } = findSpots(layers, island.places, 90, span, [
+      [outX * (shore - 0.6), outZ * (shore - 0.6)],
+    ]);
+    const { heightAt, faces } = shapeLand(
+      levelAt,
+      span,
+      step,
+      [
+        ...spots.map(({ x, z, level }) => ({ x, z, level, radius: 1.2 })),
+        { x: outX * (shore - 0.9), z: outZ * (shore - 0.9), level: 1.1, radius: 0.8 },
+      ],
+      random
+    );
+    settle(group, faces, palette, random);
+    while (shore < span * 0.55 && heightAt(outX * shore, outZ * shore) > 0.1) shore += 0.1;
     const dock = buildDock(kit);
     dock.position.set(outX * shore, 0, outZ * shore);
     dock.rotation.y = -dockAngle;
@@ -626,31 +826,18 @@ export async function createWorldStage(
       radius: Math.max(...coast.map(([x, z]) => Math.hypot(x, z))),
       angle: dockAngle,
       berths: { boat: berth(1.35, 1.6), plane: berth(-3.4, 2) },
-      levelAt: (x, z) => levelAt(x - homeX, z - homeZ),
-      step,
+      levelAt: (x, z) => Math.max(0, heightAt(x - homeX, z - homeZ)),
+      step: 1,
     });
+    lands.push({ x: homeX, z: homeZ, heightAt });
 
-    const { spots, spare } = findSpots(layers, island.places, 40, span, [
-      [outX * (shore - 0.6), outZ * (shore - 0.6)],
-    ]);
     const slots = island.places.map((place, at): Slot => {
       const spot = spots[at];
       const slot = { island: island.id, place, size: 1 } as Slot;
       const made = build(place, slot);
-      made.position.set(spot.x, spot.level * step, spot.z);
+      made.position.set(spot.x, rise(spot.level, step), spot.z);
       // Buildings turn a little toward the middle; stands face the visitor.
       if (place.kind !== 'project') made.rotation.y = (random() - 0.5) * 0.9;
-      if (spot.level > spot.foot) {
-        const depth = (spot.level - spot.foot) * step;
-        made.add(
-          mesh(
-            new THREE.CylinderGeometry(1.02, 1.02, depth, 36),
-            paint('wood'),
-            0,
-            0.02 - depth / 2
-          )
-        );
-      }
       const reach = mesh(
         new THREE.CylinderGeometry(1.15, 1.15, 2.4, 12),
         new THREE.MeshBasicMaterial(),
@@ -663,25 +850,24 @@ export async function createWorldStage(
       made.userData = { island: island.id, place: place.id };
       group.add(made);
       slot.group = made;
-      slot.centre = new THREE.Vector3(spot.x, spot.level * step + 1, spot.z).add(group.position);
+      slot.centre = new THREE.Vector3(spot.x, rise(spot.level, step) + 1, spot.z).add(
+        group.position
+      );
       const low = place.kind === 'project' && !place.image && !(place.model && place.poster);
       slot.height = low ? 1.4 : HEIGHTS[place.kind];
       return slot;
     });
 
-    const trunk = new THREE.ConeGeometry(0.27, 0.95, 7);
-    trunk.translate(0, 0.55, 0);
-    const trees = new THREE.InstancedMesh(trunk, paint('leaf'), spare.length);
-    trees.castShadow = true;
-    trees.receiveShadow = true;
-    const matrix = new THREE.Matrix4();
-    spare.forEach((spot, at) => {
-      const scale = 0.7 + random() * 0.75;
-      matrix.makeScale(scale, scale * (0.9 + random() * 0.4), scale);
-      matrix.setPosition(spot.x, spot.level * step, spot.z);
-      trees.setMatrixAt(at, matrix);
-    });
-    group.add(trees);
+    plant(
+      group,
+      spare
+        .map(({ x, z }) => ({ x, y: heightAt(x, z), z }))
+        // Not on a cliff.
+        .filter(({ x, y, z }) =>
+          [0.4, -0.4].every((off) => Math.abs(heightAt(x + off, z + off) - y) < 0.35)
+        ),
+      random
+    );
     scene.add(group);
     const top = layers.length * step;
     const reach = coast
@@ -691,40 +877,154 @@ export async function createWorldStage(
     homes.push({ island, group, slots, top, reach });
   });
 
-  // The water is the page's own background; this only catches the islands' shadows.
-  const shade = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400),
-    new THREE.ShadowMaterial({ opacity: 0.22 })
+  const bounds = new THREE.Box3();
+  for (const { group } of homes) bounds.expandByPoint(group.position);
+  const middle = bounds.getCenter(new THREE.Vector3());
+  const world = Math.max(
+    ...homes.flatMap(({ reach }) => reach.map((point) => point.distanceTo(middle)))
   );
-  shade.rotation.x = -Math.PI / 2;
-  shade.receiveShadow = true;
-  scene.add(shade);
+  const waters = { x: middle.x, z: middle.z, radius: world + 48 };
 
-  // Short strokes on the open water, so that moving over it shows.
-  const stroke = new THREE.PlaneGeometry(1, 0.05);
-  stroke.rotateX(-Math.PI / 2);
-  const swell = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.22 });
-  painted.push({ material: swell, css: PAINTS.foam });
-  const strokes = new THREE.InstancedMesh(stroke, swell, 420);
+  // ---------- Rocks, islets and buoys: something to steer by, and to steer round ----------
+  const rocks: Rock[] = [];
   {
-    const random = randomFrom('swell');
-    const at = new THREE.Matrix4();
-    for (let index = 0; index < strokes.count; index += 1) {
-      const [x, z] = [(random() - 0.5) * 130, (random() - 0.5) * 130];
-      const clear = harbours.every((each) => Math.hypot(x - each.x, z - each.z) > each.radius + 3);
-      const length = clear ? 0.5 + random() * 1.3 : 0;
-      at.makeScale(length, 1, 1).setPosition(x, 0.03, z);
-      strokes.setMatrixAt(index, at);
+    const random = randomFrom('rocks');
+    /** Clear of the islands, their docks and what is already there. */
+    const free = (x: number, z: number, radius: number) =>
+      harbours.every((each) => {
+        const { x: berthX, z: berthZ } = each.berths.boat;
+        const approach = [6, 14, 22].every(
+          (out) =>
+            Math.hypot(
+              x - berthX - Math.cos(each.angle) * out,
+              z - berthZ - Math.sin(each.angle) * out
+            ) >
+            radius + 7
+        );
+        return approach && Math.hypot(x - each.x, z - each.z) > each.radius + radius + 5;
+      }) && rocks.every((rock) => Math.hypot(x - rock.x, z - rock.z) > rock.radius + radius + 6);
+    const somewhere = (radius: number) => {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const angle = random() * Math.PI * 2;
+        const out = Math.sqrt(random()) * (waters.radius + 25);
+        const [x, z] = [waters.x + Math.cos(angle) * out, waters.z + Math.sin(angle) * out];
+        if (free(x, z, radius)) return { x, z };
+      }
+      return null;
+    };
+    for (let index = 0; index < 9; index += 1) {
+      const span = 8 + random() * 5;
+      const spot = somewhere(span * 0.45);
+      if (!spot) continue;
+      const layers = chart(`islet-${index}`, 4, span, 30);
+      const levelAt = levelMap(layers, span);
+      const { heightAt, faces } = shapeLand(levelAt, span, 0.7, [], random);
+      const group = new THREE.Group();
+      group.position.set(spot.x, 0, spot.z);
+      settle(group, faces, index % 3 === 0 ? 'warm' : 'moss', random);
+      const trees: Array<{ x: number; y: number; z: number }> = [];
+      for (let tree = 0; tree < 26; tree += 1) {
+        const [x, z] = [(random() - 0.5) * span * 0.6, (random() - 0.5) * span * 0.6];
+        const y = heightAt(x, z);
+        if (y > 0.6 && Math.abs(heightAt(x + 0.4, z) - y) < 0.35) trees.push({ x, y, z });
+      }
+      plant(group, trees, random);
+      scene.add(group);
+      const reach = Math.max(
+        ...layers[0].flatMap((loop) => loop.map(([x, z]) => Math.hypot(x, z)))
+      );
+      rocks.push({ ...spot, radius: reach + 0.8 });
+      lands.push({ ...spot, heightAt });
     }
+    const kinds = [0, 1, 2].map(() => buildRock(THREE, random));
+    const places: any[][] = [[], [], []];
+    for (let index = 0; index < 44; index += 1) {
+      const tall = random() < 0.35;
+      const wide = tall ? 0.9 + random() * 0.8 : 0.8 + random() * 1.6;
+      const spot = somewhere(wide);
+      if (!spot) continue;
+      rocks.push({ ...spot, radius: wide * 1.15 + 0.8 });
+      for (let part = 0; part < 1 + Math.floor(random() * 3); part += 1) {
+        const size = part === 0 ? wide : wide * (0.35 + random() * 0.3);
+        const [offX, offZ] = part === 0 ? [0, 0] : [random() * 2 - 1, random() * 2 - 1];
+        const height = part === 0 && tall ? 2 + random() * 1.7 : size * (0.6 + random() * 0.5);
+        places[index % 3].push(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(spot.x + offX * wide, -0.25, spot.z + offZ * wide),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * 6, 0)),
+            new THREE.Vector3(size, height, size)
+          )
+        );
+        const [x, z] = [spot.x + offX * wide, spot.z + offZ * wide];
+        lands.push({ x, z, heightAt: (dx, dz) => 0.9 - Math.hypot(dx, dz) / size });
+      }
+    }
+    kinds.forEach((geometry, kind) => {
+      const made = new THREE.InstancedMesh(geometry, paint('stone'), places[kind].length);
+      places[kind].forEach((matrix, at) => made.setMatrixAt(at, matrix));
+      made.castShadow = made.receiveShadow = true;
+      made.frustumCulled = false;
+      scene.add(made);
+    });
   }
-  strokes.frustumCulled = false;
-  scene.add(strokes);
+  const markers = harbours.flatMap(({ angle, berths }) =>
+    [-1, 1].map((side) => {
+      const made = buildBuoy(kit, side < 0);
+      const [outX, outZ] = [Math.cos(angle), Math.sin(angle)];
+      made.position.set(
+        berths.boat.x + outX * 8 - outZ * side * 4.5,
+        0,
+        berths.boat.z + outZ * 8 + outX * side * 4.5
+      );
+      scene.add(made);
+      return made;
+    })
+  );
+
+  const size = (waters.radius + 30) * 2;
+  const shoreAt = shoreMap(
+    (x, z) =>
+      lands.some((land) => {
+        const [dx, dz] = [x - land.x, z - land.z];
+        return Math.abs(dx) < 18 && Math.abs(dz) < 18 && land.heightAt(dx, dz) > -0.1;
+      }),
+    waters,
+    size
+  );
+  const sea = createSea(THREE, sky, shoreAt, waters, size);
+  scene.add(sea.water);
+  const swell = (x: number, z: number) => swellAt(x, z, calm ? 0 : clock, shoreAt(x, z));
+
+  // Gulls.
+  const wing = new THREE.BufferGeometry();
+  wing.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([0.14, 0, 0, -0.12, 0, 0, -0.05, 0.05, 0.75], 3)
+  );
+  wing.computeVertexNormals();
+  const feather = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  painted.push({ material: feather, css: PAINTS.foam });
+  const gulls = Array.from({ length: calm ? 0 : 7 }, (_, index) => {
+    const made = new THREE.Group();
+    const left = new THREE.Mesh(wing, feather);
+    const right = new THREE.Mesh(wing, feather);
+    right.scale.z = -1;
+    made.add(left, right);
+    scene.add(made);
+    const over = harbours[index % harbours.length];
+    return { made, left, right, over, phase: index * 2.4, wide: 7 + (index % 3) * 4 };
+  });
 
   // The boat is always on its way between the islands, until someone takes the helm.
   const boat = buildBoat(kit);
-  const lantern = new THREE.PointLight(0xffd9a0, 0, 12, 1.6);
-  lantern.position.set(1, 2.6, 0);
+  const lantern = new THREE.PointLight(0xffd09a, 0, 14, 1.6);
+  lantern.position.set(0.2, 2.7, 0);
   boat.add(lantern);
+  // The lamp on the wheelhouse, for what is ahead in the dark.
+  const headlamp = new THREE.SpotLight(0xffd9a4, 0, 60, 0.42, 0.7, 1.4);
+  headlamp.position.set(0.4, 1.9, 0);
+  headlamp.target.position.set(12, 0.4, 0);
+  boat.add(headlamp, headlamp.target);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const darkness = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.2 });
@@ -770,48 +1070,101 @@ export async function createWorldStage(
   planeShadow.geometry.rotateX(-Math.PI / 2);
   scene.add(planeShadow);
 
-  // What the boat leaves behind it, and a ring where it is going.
-  const ripple = new THREE.CircleGeometry(0.42, 16);
-  ripple.rotateX(-Math.PI / 2);
-  const wake = Array.from({ length: 36 }, () => {
-    const made = new THREE.Mesh(ripple, swell);
-    made.scale.setScalar(0);
-    scene.add(made);
-    return { made, age: 9 };
+  // What the boat leaves behind it: two arms that open, and the churn between them.
+  const TRAIL = 44;
+  const spray = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  let wakeNext = 0;
-  let wakeSince = 0;
+  const wash = new THREE.BufferGeometry();
+  const washAt = new Float32Array(TRAIL * 6 * 3);
+  const washTone = new Float32Array(TRAIL * 6 * 4).fill(1);
+  wash.setAttribute('position', new THREE.BufferAttribute(washAt, 3));
+  wash.setAttribute('color', new THREE.BufferAttribute(washTone, 4));
+  wash.setIndex(
+    Array.from({ length: TRAIL - 1 }, (_, at) =>
+      [0, 2, 4].flatMap((strip) => {
+        const [a, b] = [at * 6 + strip, (at + 1) * 6 + strip];
+        return [a, b, a + 1, a + 1, b, b + 1];
+      })
+    ).flat()
+  );
+  const wake = new THREE.Mesh(wash, spray);
+  wake.frustumCulled = false;
+  scene.add(wake);
+  let trail: Array<{ x: number; z: number; heading: number; age: number; force: number }> = [];
+
+  function churn({ x, z, heading, speed }: Craft, seconds: number) {
+    for (const each of trail) each.age += seconds;
+    trail = trail.filter(({ age }) => age < 5);
+    const stern = { x: x - Math.cos(heading) * 1.25, z: z - Math.sin(heading) * 1.25 };
+    const since = trail[0] ? Math.hypot(trail[0].x - stern.x, trail[0].z - stern.z) : 9;
+    // It was put somewhere else.
+    if (since > 6) trail = [];
+    if (since > 0.5) {
+      trail.unshift({ ...stern, heading, age: 0, force: Math.min(1, Math.abs(speed) / 6) });
+      trail.length = Math.min(trail.length, TRAIL - 1);
+    }
+    const points = [
+      { ...stern, heading, age: 0, force: Math.min(1, Math.abs(speed) / 6) },
+      ...trail,
+    ];
+    for (let at = 0; at < TRAIL; at += 1) {
+      const each = points[Math.min(at, points.length - 1)];
+      const [sideX, sideZ] = [-Math.sin(each.heading), Math.cos(each.heading)];
+      const open = 0.38 + each.age * 0.85 * (0.4 + each.force * 0.6);
+      const thick = 0.16 + each.age * 0.1;
+      const fade = (1 - each.age / 5) ** 1.6 * each.force;
+      const middle = 0.3 + each.age * 0.18;
+      [-open - thick, -open, open, open + thick, -middle, middle].forEach((off, corner) => {
+        const index = at * 6 + corner;
+        const [px, pz] = [each.x + sideX * off, each.z + sideZ * off];
+        washAt.set([px, swell(px, pz) + 0.05, pz], index * 3);
+        washTone[index * 4 + 3] =
+          at >= points.length
+            ? 0
+            : corner > 3
+              ? fade * 0.34 * Math.max(0, 1 - each.age / 2.4)
+              : fade * (corner === 1 || corner === 2 ? 0.75 : 0.2);
+      });
+    }
+    wash.attributes.position.needsUpdate = true;
+    wash.attributes.color.needsUpdate = true;
+  }
+
   const buoy = new THREE.Mesh(
     new THREE.RingGeometry(0.6, 0.75, 32),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 })
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthTest: false })
   );
-  painted.push({ material: buoy.material, css: PAINTS.foam });
   buoy.geometry.rotateX(-Math.PI / 2);
   buoy.visible = false;
   scene.add(buoy);
 
-  const bounds = new THREE.Box3();
-  for (const { group } of homes) bounds.expandByPoint(group.position);
-  const middle = bounds.getCenter(new THREE.Vector3());
-  const world = Math.max(
-    ...homes.flatMap(({ reach }) => reach.map((point) => point.distanceTo(middle)))
-  );
-  sun.position.set(middle.x - world, world * 1.55, middle.z + world * 0.65);
-  sun.target.position.copy(middle);
-  Object.assign(sun.shadow.camera, {
-    left: -world,
-    right: world,
-    top: world,
-    bottom: -world,
-    near: 1,
-    far: world * 4,
-  });
+  Object.assign(sun.shadow.camera, { near: 1, far: 420 });
+  const shaded = { x: NaN, z: NaN, reach: 0 };
+  /** Keeps the shadows sharp by casting them only around what is being looked at. */
+  function shadow() {
+    const reach = driving() ? 46 : visiting ? 22 : world + 6;
+    const x = driving() || visiting ? Math.round(now.x / 4) * 4 : middle.x;
+    const z = driving() || visiting ? Math.round(now.z / 4) * 4 : middle.z;
+    if (!shadows && x === shaded.x && z === shaded.z && reach === shaded.reach) return;
+    shadows = false;
+    Object.assign(shaded, { x, z, reach });
+    sun.target.position.set(x, 0, z);
+    sun.position.copy(sky.now.direction).multiplyScalar(180).add(sun.target.position);
+    sun.target.updateMatrixWorld();
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    sun.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+  }
 
   // ---------- At the helm ----------
-  const sea = { x: middle.x, z: middle.z, radius: world + 12 };
+  const spot = new THREE.Vector3();
   const pilots: Record<WorldVehicle, Pilot> = {
-    boat: createPilot('boat', harbours, sea),
-    plane: createPilot('plane', harbours, sea),
+    boat: createPilot('boat', harbours, waters, rocks),
+    plane: createPilot('plane', harbours, waters),
   };
   const first = islands[0]?.id;
   if (first) pilots.plane.moor(first);
@@ -855,71 +1208,122 @@ export async function createWorldStage(
       });
     }
     const { craft: sailing } = pilots.boat;
-    const bob = calm ? 0 : Math.sin(clock * 1.6) * 0.05;
-    boat.position.set(sailing.x, bob - 0.12, sailing.z);
-    boat.rotation.set(
-      calm ? 0 : Math.sin(clock * 1.1) * 0.04 + sailing.lean * 0.1,
-      -sailing.heading,
-      calm ? 0 : Math.sin(clock * 1.4) * 0.03 + sailing.speed * 0.012,
-      'YXZ'
-    );
     const { craft: flying } = pilots.plane;
-    const aloft = Math.min(1, flying.y);
-    plane.position.set(flying.x, flying.y + (1 - aloft) * bob - 0.08, flying.z);
-    plane.rotation.set(calm ? 0 : flying.lean * 0.5 * aloft, -flying.heading, 0, 'YXZ');
-    propeller.rotation.x += seconds * flying.speed * 4;
-    planeShadow.position.set(flying.x, groundAt(harbours, flying.x, flying.z) + 0.05, flying.z);
-    planeShadow.rotation.y = -flying.heading;
+    float(boat, sailing, -0.14);
+    boat.rotation.x += calm ? 0 : sailing.lean * Math.min(1, Math.abs(sailing.speed) / 5) * 0.13;
+    // The bow comes up as it gathers way.
+    boat.rotation.z += calm ? 0 : Math.max(0, sailing.speed) * 0.009;
+    churn(sailing, seconds);
 
-    wakeSince += Math.abs(sailing.speed) * seconds;
-    if (!calm && wakeSince > 0.42) {
-      wakeSince = 0;
-      const each = wake[wakeNext++ % wake.length];
-      each.age = 0;
-      each.made.position.set(
-        sailing.x - Math.cos(sailing.heading) * 1.1,
-        0.025,
-        sailing.z - Math.sin(sailing.heading) * 1.1
-      );
+    const aloft = Math.min(1, flying.y);
+    float(plane, flying, -0.08);
+    const rest = plane.rotation.x;
+    plane.position.y = flying.y + plane.position.y * (1 - aloft);
+    plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
+    plane.rotation.z *= 1 - aloft;
+    propeller.rotation.x += seconds * flying.speed * 4;
+    const below = groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z);
+    planeShadow.position.set(flying.x, below + 0.12, flying.z);
+    planeShadow.rotation.y = -flying.heading;
+    planeShadow.visible = aloft > 0.2;
+
+    if (vehicle && driving()) {
+      const { speed } = pilots[vehicle].craft;
+      const passed = Math.abs(speed) * seconds * HOURS_PER_UNIT;
+      hour += passed;
+      wanted += passed;
     }
-    for (const each of wake) {
-      each.age += seconds;
-      each.made.scale.setScalar(Math.max(0, Math.sin(Math.min(1, each.age / 2.6) * Math.PI)));
+    if (wanted > hour) {
+      hour = calm
+        ? wanted
+        : Math.min(wanted, hour + Math.max(0.2, (wanted - hour) * 1.6) * seconds);
     }
+    if (hour >= 48) [hour, wanted] = [hour - 24, wanted - 24];
+    if (Math.abs(hour - lit) > 0.012) light();
 
     const destination = vehicle && driving() ? pilots[vehicle].destination : null;
     buoy.visible = destination !== null;
     if (destination) {
       buoy.position.set(
         destination.x,
-        groundAt(harbours, destination.x, destination.z) + 0.06,
+        groundAt(harbours, destination.x, destination.z) +
+          swell(destination.x, destination.z) +
+          0.1,
         destination.z
       );
       buoy.scale.setScalar(calm ? 1 : 1 + Math.sin(clock * 4) * 0.12);
     }
-    if (vehicle && driving()) follow(pilots[vehicle].craft);
+    if (vehicle && driving()) follow(pilots[vehicle].craft, seconds);
   }
 
+  /** Lays something on the water, tilted the way the water under it is. */
+  function float(group: any, { x, z, heading }: Craft, draught: number) {
+    const [alongX, alongZ] = [Math.cos(heading), Math.sin(heading)];
+    const bow = swell(x + alongX * 1.2, z + alongZ * 1.2);
+    const stern = swell(x - alongX * 1.2, z - alongZ * 1.2);
+    const port = swell(x + alongZ * 0.6, z - alongX * 0.6);
+    const starboard = swell(x - alongZ * 0.6, z + alongX * 0.6);
+    group.position.set(x, (bow + stern) / 2 + draught, z);
+    const roll = calm ? 0 : Math.sin(clock * 1.3 + x) * 0.02;
+    group.rotation.set(
+      Math.atan2(port - starboard, 1.2) * 0.8 + roll,
+      -heading,
+      Math.atan2(bow - stern, 2.4) * 0.9,
+      'YXZ'
+    );
+  }
+
+  /** Looking around from the helm, which eases back once someone is under way again. */
+  const glance = { theta: 0, phi: 0, since: 9 };
+
   /** Keeps the camera behind whatever is being steered. */
-  function follow({ x, y, z, heading }: { x: number; y: number; z: number; heading: number }) {
-    const ahead = calm ? 0 : vehicle === 'plane' ? 4 : 3;
+  function follow({ x, y, z, heading, speed }: Craft, seconds: number) {
+    const air = vehicle === 'plane';
+    const ahead = calm ? 0 : air ? 4 : 2.5;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = y * 0.85 + 0.6;
+    goal.y = y * 0.9 + (air ? 2.6 : 3.6);
     goal.z = z + Math.sin(heading) * ahead;
-    goal.distance = (vehicle === 'plane' ? 34 : 27) / closeness;
+    // A little further back at speed, which is most of what makes it feel fast.
+    goal.distance = ((air ? 23 : 15.5) + (calm ? 0 : Math.abs(speed) * 0.35)) / closeness;
+    glance.since += seconds;
+    if (glance.since > 1.6 && Math.abs(speed) > 1) {
+      glance.theta *= 1 - smooth(1.5, seconds);
+      glance.phi *= 1 - smooth(1.5, seconds);
+    }
+    goal.phi = Math.min(1.5, Math.max(0.35, (calm ? 1.05 : air ? 1.33 : 1.4) + glance.phi));
     // A view that swings round with every turn is just what `calm` is there to spare people.
-    goal.phi = calm ? 0.8 : 1.12;
-    goal.theta = calm ? START.theta : -heading - Math.PI / 2;
+    goal.theta = (calm ? START.theta : -heading - Math.PI / 2) + glance.theta;
     if (!calm) {
       goal.theta -= Math.round((goal.theta - now.theta) / (2 * Math.PI)) * 2 * Math.PI;
     }
+    // Closer, and over a hill or trees that would be in the way.
+    for (let attempt = 0; attempt < 16 && hidden(x, y + 0.6, z); attempt += 1) {
+      goal.phi -= 0.06;
+      goal.distance *= 0.975;
+      // From above there is no horizon to leave room for.
+      goal.x += (x - goal.x) * 0.15;
+      goal.y += (y + 0.8 - goal.y) * 0.15;
+      goal.z += (z - goal.z) * 0.15;
+    }
+  }
+  /** Whether land is between the camera and something it follows. */
+  function hidden(x: number, y: number, z: number) {
+    spot
+      .setFromSphericalCoords(goal.distance, goal.phi, goal.theta)
+      .add(new THREE.Vector3(goal.x, goal.y, goal.z));
+    return [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].some((along) => {
+      const land = groundAt(harbours, x + (spot.x - x) * along, z + (spot.z - z) * along);
+      return land > 0 && land + 2 > y + (spot.y - y) * along;
+    });
   }
 
   // ---------- Camera ----------
-  const START = { theta: 0.12, phi: 0.98 };
+  const START = { theta: 0.12, phi: 1.34 };
   const goal = { x: 0, y: 0, z: 0, ...START, distance: 60 };
   const now = { ...goal };
   let inset = 0;
+  /** How far the picture has moved aside for it. */
+  let shift = NaN;
   let width = 1;
   let height = 1;
   let closeness = 1;
@@ -984,7 +1388,7 @@ export async function createWorldStage(
     const home = homes.find(({ island }) => island.id === visiting);
     const slot = home?.slots.find(({ place }) => place.id === selected);
     if (turned) {
-      goal.phi = slot ? 1.12 : home ? 0.92 : START.phi;
+      goal.phi = slot ? 1.2 : home ? 1.06 : START.phi;
       goal.theta = slot && home ? outside(slot, home) : home ? START.theta : widestTheta();
       // The short way round.
       const turns = Math.round((now.theta - goal.theta) / (2 * Math.PI));
@@ -996,7 +1400,13 @@ export async function createWorldStage(
       Object.assign(goal, { x: slot.centre.x, y: slot.centre.y, z: slot.centre.z });
       goal.distance = 3.6 / across / closeness;
     } else {
-      const points = home ? home.reach : homes.flatMap(({ reach }) => reach);
+      // All of them, with the sky they stand against.
+      const points = home
+        ? home.reach
+        : homes.flatMap(({ reach, group, top }) => [
+            ...reach,
+            group.position.clone().setY(top + 11),
+          ]);
       const { centre, distance } = frameAll(points);
       Object.assign(goal, { x: centre.x, y: centre.y, z: centre.z });
       goal.distance = distance / closeness;
@@ -1011,14 +1421,13 @@ export async function createWorldStage(
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.setViewOffset(width, height, -inset / 2, 0, width, height);
+    shift = NaN;
     aim();
     // Resizing empties the canvas, and the next frame can be a while off in a hidden tab.
     frame(last);
   }
 
   // ---------- Models, only for the island someone visits ----------
-  const small = window.matchMedia('(max-width: 760px)').matches;
   const saving = Boolean((navigator as any).connection?.saveData);
 
   async function furnish(home: Home) {
@@ -1065,7 +1474,7 @@ export async function createWorldStage(
         for (const still of [...slot.stand.children]) slot.stand.remove(still);
         slot.stand.add(turned);
         slot.furnished = true;
-        renderer.shadowMap.needsUpdate = true;
+        shadows = true;
         dirty = true;
       } catch {
         // The still stays, which shows the same thing.
@@ -1135,6 +1544,14 @@ export async function createWorldStage(
     if (drag) {
       const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
       if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      if (driving() && event.pointerType === 'mouse') {
+        Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
+        glance.theta -= dx * 0.006;
+        glance.phi -= dy * 0.004;
+        glance.since = 0;
+        dirty = true;
+        return;
+      }
       if (driving()) {
         // Like a joystick, held from where the press began.
         drag.moved = true;
@@ -1145,7 +1562,7 @@ export async function createWorldStage(
       }
       Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
       goal.theta -= dx * 0.006;
-      goal.phi = Math.min(1.36, Math.max(0.4, goal.phi - dy * 0.004));
+      goal.phi = Math.min(1.45, Math.max(0.4, goal.phi - dy * 0.004));
       now.theta = goal.theta;
       now.phi = goal.phi;
       dirty = true;
@@ -1166,7 +1583,7 @@ export async function createWorldStage(
       if (hit?.island) sailTo(hit.island);
       else if (hit?.vehicle !== vehicle) {
         const spot = onWater(event);
-        if (spot && Math.hypot(spot.x - sea.x, spot.z - sea.z) < sea.radius) head(spot);
+        if (spot && Math.hypot(spot.x - waters.x, spot.z - waters.z) < waters.radius) head(spot);
       }
       return;
     }
@@ -1185,7 +1602,6 @@ export async function createWorldStage(
   canvas.addEventListener('pointerleave', onleave);
 
   // ---------- Frames ----------
-  const spot = new THREE.Vector3();
   function letter() {
     const placed: Array<[number, number, number, number]> = [];
     const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].map(
@@ -1230,6 +1646,57 @@ export async function createWorldStage(
     }
   }
 
+  /** Everything that moves by itself, or goes along with the camera. */
+  function surround(seconds: number) {
+    const { x, z } = camera.position;
+    sky.dome.position.set(x, 0, z);
+    sky.uniforms.time.value = calm ? 0 : clock;
+    sea.water.position.set(x, 0, z);
+    // As much fog as there is at this hour, but never between the view and what it is of.
+    scene.fog.near = sea.uniforms.clear.value = now.distance * 0.95;
+    scene.fog.far = sea.uniforms.sight.value = now.distance * 0.95 + sky.now.sight;
+    if (!calm) {
+      for (const each of beams) each.rotation.y += seconds * 0.45;
+      for (const each of markers) {
+        each.position.y = swell(each.position.x, each.position.z) * 0.9;
+        each.rotation.set(
+          Math.sin(clock * 1.2 + each.position.x) * 0.09,
+          0,
+          Math.sin(clock * 1.5 + each.position.z) * 0.09
+        );
+      }
+      for (const { made, left, right, over, phase, wide } of gulls) {
+        const along = clock * 0.28 + phase;
+        made.visible = sky.now.lamps < 0.8;
+        made.position.set(
+          over.x + Math.cos(along) * wide,
+          9 + Math.sin(clock * 0.4 + phase) * 1.4,
+          over.z + Math.sin(along) * wide
+        );
+        made.rotation.y = -along - Math.PI / 2;
+        // A few beats, then a glide.
+        const beat = Math.sin(clock * 9 + phase) * Math.max(0, Math.sin(clock * 0.9 + phase)) * 0.6;
+        left.rotation.x = -0.15 - beat;
+        right.rotation.x = 0.15 + beat;
+      }
+    }
+    const { lights, beam, beamGlow } = sea.uniforms;
+    const nearest = shining
+      .map(({ from, width }) => {
+        const at = from.getWorldPosition(new THREE.Vector3());
+        return { at, width, away: at.distanceTo(camera.position) };
+      })
+      .sort((a, b) => a.away - b.away);
+    lights.value.forEach((light: any, index: number) => {
+      const each = nearest[index];
+      if (each) light.set(each.at.x, each.at.y, each.at.z, each.width);
+      else light.set(0, 0, 0, 0);
+    });
+    const { craft } = pilots.boat;
+    beam.value.set(craft.x, craft.z, Math.cos(craft.heading), Math.sin(craft.heading));
+    beamGlow.value = 1;
+  }
+
   let last = 0;
   let clock = 0;
   function frame(time: number) {
@@ -1239,15 +1706,27 @@ export async function createWorldStage(
     dirty = false;
     clock += seconds;
     voyage(seconds);
-    const step = smooth(3.4, seconds);
+    const step = smooth(driving() ? 3 : 2.6, seconds);
     for (const key of Object.keys(goal) as Array<keyof typeof goal>) {
       now[key] = calm ? goal[key] : now[key] + (goal[key] - now[key]) * step;
     }
     camera.position
       .setFromSphericalCoords(now.distance, now.phi, now.theta)
       .add(spot.set(now.x, now.y, now.z));
+    camera.position.y = Math.max(
+      camera.position.y,
+      groundAt(harbours, camera.position.x, camera.position.z) + 1.2
+    );
     camera.lookAt(now.x, now.y, now.z);
     camera.updateMatrixWorld();
+    if (shift !== inset) {
+      const still = calm || Number.isNaN(shift) || Math.abs(inset - shift) < 1;
+      shift = still ? inset : shift + (inset - shift) * step;
+      dirty = true;
+      camera.setViewOffset(width, height, -shift / 2, 0, width, height);
+    }
+    surround(seconds);
+    shadow();
 
     for (const { slots } of homes) {
       for (const slot of slots) {
@@ -1272,7 +1751,6 @@ export async function createWorldStage(
   aim(true);
   Object.assign(now, goal);
   if (!calm) now.distance *= 1.35;
-  renderer.shadowMap.needsUpdate = true;
   dirty = true;
   frame(last);
 
@@ -1299,11 +1777,10 @@ export async function createWorldStage(
     },
     setInset(pixels) {
       if (pixels === inset) return;
+      const first = Number.isNaN(shift);
       inset = pixels;
-      resize();
       aim(true);
-      Object.assign(now, goal);
-      frame(last);
+      if (first) Object.assign(now, goal);
     },
     turn(radians) {
       goal.theta += radians;
@@ -1341,6 +1818,12 @@ export async function createWorldStage(
       dirty = true;
     },
     sailTo,
+    pass() {
+      const at = wanted % 24;
+      const next = HOURS.find((each) => each > at + 0.3) ?? HOURS[0] + 24;
+      wanted += next - at;
+      dirty = true;
+    },
     recolor,
     destroy() {
       destroyed = true;
@@ -1353,6 +1836,8 @@ export async function createWorldStage(
       canvas.removeEventListener('pointercancel', oncancel);
       canvas.removeEventListener('pointerleave', onleave);
       dispose(scene);
+      halo.map.dispose();
+      sea.uniforms.shores.value.dispose();
       scene.environment?.dispose();
       renderer.dispose();
       canvas.remove();

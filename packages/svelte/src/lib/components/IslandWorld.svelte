@@ -48,6 +48,8 @@
   let status = $state<'loading' | 'ready' | 'error'>('loading');
   let stage = $state.raw<WorldStage | null>(null);
   let labels = $state<HTMLElement | null>(null);
+  /** Tells the stage how much of it the guide covers. */
+  let measure = $state.raw<(() => void) | null>(null);
   let guide = $state<HTMLElement | null>(null);
   let heading = $state<HTMLElement | null>(null);
   let selected = $state<string | null>(null);
@@ -104,10 +106,10 @@
         stage = next;
         status = 'ready';
         unobserve = observeColorScheme(() => next.recolor());
-        const measure = () => next.setInset(beside() ? guide!.offsetLeft + guide!.offsetWidth : 0);
-        sizes = new ResizeObserver(measure);
+        measure = () =>
+          next.setInset(beside() && !driving ? guide!.offsetLeft + guide!.offsetWidth : 0);
+        sizes = new ResizeObserver(() => measure?.());
         sizes.observe(node);
-        measure();
       })
       .catch(() => {
         if (!closed) status = 'error';
@@ -118,6 +120,7 @@
       unobserve?.();
       created?.destroy();
       stage = null;
+      measure = null;
     };
   }
 
@@ -200,6 +203,10 @@
     const back = vehicle !== null && !next;
     void tick().then(() => (back ? helm : heading)?.focus({ preventScroll: true }));
   });
+  $effect(() => {
+    void driving;
+    measure?.();
+  });
   $effect(() => stage?.visit(island?.id ?? null, selected));
   $effect(() => {
     const [on, place] = hovered?.split('/') ?? [];
@@ -212,6 +219,7 @@
   class={cx('ldt-world', className)}
   aria-labelledby={`${uid}-title`}
   data-status={status}
+  data-driving={driving || undefined}
   {...rest}
 >
   <div class="ldt-world__stage">
@@ -286,7 +294,9 @@
                 ? 'Arrow keys or WASD turn and climb.'
                 : 'Arrow keys or WASD steer.'}</span
             >
-            Drag anywhere to steer, or press where you want to go.
+            <span class="ldt-world__mouse">Drag to look around, or press where you want to go.</span
+            >
+            <span class="ldt-world__touch">Drag to steer, or press where you want to go.</span>
             <span class="ldt-sr-only">Enter docks when an island is close, Escape stops.</span>
           </p>
         </div>
@@ -332,6 +342,11 @@
           {/if}
         </div>
         <div class="ldt-world__group">
+          <IconButton label="Next time of day" size="sm" onclick={() => stage?.pass()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"
+              ><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10" /></svg
+            >
+          </IconButton>
           {#if !driving}
             <IconButton label="Turn left" size="sm" onclick={() => stage?.turn(-TURN)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"

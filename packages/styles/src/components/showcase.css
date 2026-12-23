@@ -550,15 +550,22 @@
   color: var(--ldt-on-water);
   font-size: var(--loidolt-font-size-sm);
 }
+.ldt-world__touch {
+  display: none;
+}
 @media (pointer: coarse) {
-  .ldt-world__keys {
+  .ldt-world__keys,
+  .ldt-world__mouse {
     display: none;
+  }
+  .ldt-world__touch {
+    display: inline;
   }
 }
 .ldt-world__call {
   position: absolute;
   inset-block-end: calc(var(--loidolt-size-control) + var(--loidolt-space-6));
-  inset-inline: var(--ldt-world-inset, 0) 0;
+  inset-inline: 0;
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -660,9 +667,6 @@
   .ldt-world__stage {
     height: clamp(34rem, 86svh, 60rem);
   }
-  .ldt-world__call {
-    --ldt-world-inset: 24rem;
-  }
   .ldt-world__guide {
     position: absolute;
     inset-block: var(--loidolt-space-5);
@@ -674,6 +678,18 @@
     padding: var(--loidolt-space-5);
     border-radius: var(--loidolt-radius-surface);
     box-shadow: var(--loidolt-shadow-popover);
+  }
+  /* The sea gets the room while someone steers; the list is back when they stop. */
+  .ldt-world[data-driving] .ldt-world__guide {
+    width: auto;
+    max-width: 22rem;
+    padding: var(--loidolt-space-2) var(--loidolt-space-4);
+  }
+  .ldt-world[data-driving] .ldt-world__title {
+    font-size: var(--loidolt-font-size-lg);
+  }
+  .ldt-world[data-driving] .ldt-world__guide > :not(.ldt-world__title) {
+    display: none;
   }
 }
 

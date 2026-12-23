@@ -96,3 +96,24 @@ it('turns the short way round', () => {
   expect(angleTo(3, -3)).toBeCloseTo(6 - 2 * Math.PI);
   expect(angleTo(0.5, 0.2)).toBeCloseTo(0.3);
 });
+
+it('goes round rocks on its way, and slides off them when steered into one', () => {
+  const rock = { x: 13, z: 16, radius: 3 };
+  const clear = (pilot: ReturnType<typeof createPilot>) =>
+    expect(Math.hypot(pilot.craft.x - rock.x, pilot.craft.z - rock.z)).toBeGreaterThan(2.9);
+  const auto = createPilot('boat', harbours, sea, [rock]);
+  auto.place({ x: 13, z: 26, heading: 0 });
+  auto.goTo({ ...harbours[1].berths.boat, harbour: 'ann' });
+  let docked: string | null = null;
+  for (let time = 0; time < 60 && !docked; time += TICK) {
+    docked = auto.step(TICK, still);
+    clear(auto);
+  }
+  expect(docked).toBe('ann');
+  const steered = createPilot('boat', harbours, sea, [rock]);
+  steered.place({ x: 13, z: 26, heading: -Math.PI / 2 });
+  for (let time = 0; time < 12; time += TICK) {
+    steered.step(TICK, { turn: 0, push: 1 });
+    clear(steered);
+  }
+});

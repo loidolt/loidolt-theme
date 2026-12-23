@@ -16,6 +16,13 @@ export interface Harbour {
   step: number;
 }
 
+/** A rock the boat has to go round. */
+export interface Rock {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export interface Craft {
   x: number;
   y: number;
@@ -76,7 +83,9 @@ const HIGHEST = 16;
 export function createPilot(
   kind: WorldVehicle,
   harbours: Harbour[],
-  sea: { x: number; z: number; radius: number }
+  sea: { x: number; z: number; radius: number },
+  /** Rocks that stand in the water. */
+  rocks: Rock[] = []
 ): Pilot {
   const flying = kind === 'plane';
   const craft: Craft = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0 };
@@ -84,6 +93,8 @@ export function createPilot(
   /** On the last straight stretch to a dock. */
   let final = false;
   let cruise = CRUISE_HEIGHT;
+  /** How fast it is coming round. A boat takes a moment to start turning, and to stop. */
+  let swing = 0;
 
   const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
 
@@ -107,7 +118,7 @@ export function createPilot(
     }
     if (flying) return { x, z };
     // Round the islands that are in the way.
-    for (const each of harbours) {
+    for (const each of [...harbours, ...rocks]) {
       const clear = each.radius + 1;
       const from = Math.atan2(craft.z - each.z, craft.x - each.x);
       const inside = Math.hypot(craft.x - each.x, craft.z - each.z) < clear;
@@ -131,7 +142,7 @@ export function createPilot(
     }
     let pace = flying ? 9 : 0;
     let height = cruise;
-    let agility = flying ? 1.1 : 1.5;
+    let agility = flying ? 1 : 1.05;
 
     if (destination) {
       const target = waypoint(destination);
@@ -152,7 +163,7 @@ export function createPilot(
         pace = final ? clamp(left * 0.9, 2.5, 8) : left < 14 ? 6 : 9;
         if (final) height = Math.max(0, (left - 4) * 0.45);
       } else {
-        const wanted = final ? Math.min(5, left * 0.8 + 0.7) : Math.abs(off) > 1 ? 2.5 : 6.5;
+        const wanted = final ? Math.min(5, left * 0.8 + 0.7) : Math.abs(off) > 1 ? 2.5 : 7.5;
         push = clamp(wanted - craft.speed, -1, 1);
       }
     }
@@ -175,9 +186,12 @@ export function createPilot(
       craft.y += (height - craft.y) * (1 - Math.exp(-(final ? 3 : 1.4) * seconds));
       craft.heading += turn * agility * seconds * Math.min(1, craft.speed / 4);
     } else {
-      craft.speed += (push * (push > 0 ? 6 : 4) - craft.speed * 0.9) * seconds;
-      const grip = clamp(Math.abs(craft.speed) / 3, final ? 1 : 0.25, 1);
-      craft.heading += turn * agility * grip * Math.sign(craft.speed || 1) * seconds;
+      // Slow to get going and slow to stop: there is weight in it.
+      craft.speed += (push * (push > 0 ? 5.2 : 3.4) - craft.speed * 0.6) * seconds;
+      const grip = clamp(Math.abs(craft.speed) / 3.5, final ? 1 : 0.2, 1);
+      const wanted = turn * agility * grip * Math.sign(craft.speed || 1);
+      swing += (wanted - swing) * (1 - Math.exp(-(destination ? 9 : 2.6) * seconds));
+      craft.heading += swing * seconds;
     }
     craft.lean += (turn - craft.lean) * (1 - Math.exp(-5 * seconds));
 
@@ -188,6 +202,17 @@ export function createPilot(
       craft.x = x;
       craft.z = z;
       craft.speed *= -0.35;
+    }
+    if (!flying) {
+      for (const rock of rocks) {
+        const [offX, offZ] = [craft.x - rock.x, craft.z - rock.z];
+        const away = Math.hypot(offX, offZ) || 1;
+        if (away >= rock.radius) continue;
+        // Slides off along its side.
+        craft.x = rock.x + (offX / away) * rock.radius;
+        craft.z = rock.z + (offZ / away) * rock.radius;
+        craft.speed *= 1 - 1.5 * seconds;
+      }
     }
     return null;
   }
@@ -210,6 +235,7 @@ export function createPilot(
       final = false;
     },
     moor(id) {
+      swing = 0;
       const harbour = find(id);
       if (!harbour) return;
       const { x, z } = harbour.berths[kind];

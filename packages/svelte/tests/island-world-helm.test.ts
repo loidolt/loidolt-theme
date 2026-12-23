@@ -16,6 +16,7 @@ const { stage, sea } = vi.hoisted(() => ({
     drive: vi.fn(),
     steer: vi.fn(),
     sailTo: vi.fn(),
+    pass: vi.fn(),
     destroy: vi.fn(),
   } satisfies WorldStage,
   sea: { onnear: (_island: string | null) => {} },
@@ -76,6 +77,12 @@ describe('the helm of IslandWorld', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Dock at Ann' }));
     await fireEvent.keyDown(helm, { key: 'Enter', code: 'Enter' });
     expect(stage.sailTo.mock.calls).toEqual([['ann'], ['ann']]);
+  });
+
+  it('moves on to the next time of day', async () => {
+    await takeHelm();
+    await fireEvent.click(screen.getByRole('button', { name: 'Next time of day' }));
+    expect(stage.pass).toHaveBeenCalledOnce();
   });
 
   it('can be left out', async () => {
