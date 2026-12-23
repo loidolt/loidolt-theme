@@ -4,7 +4,7 @@ import { createRipples, type Ripples } from './world-ripples.js';
 import { drawRuffle } from './world-ruffle.js';
 import type { Shores } from './world-shore.js';
 import type { Sky } from './world-sky.js';
-import { between, createWaves, SLOPES, WAVES, type Breeze } from './world-waves.js';
+import { between, createWaves, SLOPES, WAVES, type Basin, type Breeze } from './world-waves.js';
 import { WIND } from './world-wind.js';
 
 /** What each level draws: corners of the sea, the living water around a boat, and the extras. */
@@ -60,6 +60,8 @@ export interface SeaOptions {
   shores: Shores;
   /** The square of the world that `shores` covers. */
   middle: { x: number; z: number };
+  /** The lake it fills. Without one, waves are as high everywhere. */
+  lake?: Basin;
   size: number;
   /** From `createWind`: the gusts that ruffle the water are the ones that bend the trees. */
   wind: { uniforms: Record<string, { value: any }> };
@@ -98,9 +100,9 @@ function sheet(THREE: any, around: number, growth: number) {
 
 /** The sea: waves from the wind, surf on the shores, and water that answers to a boat. */
 export function createSea(THREE: any, options: SeaOptions) {
-  const { sky, shores, middle, size, wind } = options;
+  const { sky, shores, middle, lake, size, wind } = options;
   let { calm = false } = options;
-  const waves = createWaves(shores);
+  const waves = createWaves(shores, lake);
 
   const picture = (pixels: Uint8Array, side: number, wrap: any) => {
     const made = new THREE.DataTexture(pixels, side, side, THREE.RGBAFormat);
@@ -130,6 +132,8 @@ export function createSea(THREE: any, options: SeaOptions) {
     trains: { value: waves.trains },
     strength: { value: 1 },
     surf: { value: 0 },
+    lake: { value: new THREE.Vector3(lake?.x ?? 0, lake?.z ?? 0, lake?.radius ?? 0) },
+    heading: { value: new THREE.Vector2(1, 0) },
     ruffle: { value: ruffle },
     /** How far the small water has drifted, once for each time it is drawn. */
     drift: { value: new THREE.Vector2() },
@@ -220,7 +224,7 @@ export function createSea(THREE: any, options: SeaOptions) {
       void main() {
         rest = (modelMatrix * vec4(position, 1.0)).xz;
         vec4 shore = shoreAt(rest);
-        vec3 moved = swell(rest, openAt(shore), gap);
+        vec3 moved = swell(rest, openAt(shore, rest), gap);
         moved.y += surfAt(rest, shore).x + pondWater(rest + moved.xz).x;
         world = vec3(rest.x, 0.0, rest.y) + moved;
         float room = gap * 1.5 + 0.5;
@@ -284,7 +288,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         vec2 aside = vec2(-way.y, way.x);
         vec2 lie = vec2(dot(rest, way), dot(rest, aside));
         broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
-        small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
+        small = texture2D(ruffle, vec2(lie.x * 0.99 - lie.y * 0.14, lie.x * 0.14 + lie.y * 0.99) / ${TILES[1].toFixed(2)} - drift.y * vec2(0.99, 0.14));
         vec2 tiny = (broad.xy * 2.0 - 1.0) * 0.2 + (small.xy * 2.0 - 1.0) * 0.17;
         return way * tiny.x + aside * tiny.y;
       }
@@ -299,7 +303,7 @@ export function createSea(THREE: any, options: SeaOptions) {
       void main() {
         vec2 p = world.xz;
         vec4 shore = shoreAt(p);
-        vec3 lean = swellLean(rest, openAt(shore));
+        vec3 lean = swellLean(rest, openAt(shore, p));
         vec2 slope = lean.xy;
         float pinch = lean.z;
         // Out at sea there is no surf to work out.
@@ -328,8 +332,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         // Foam is looked up a little aside, so that the squares it is worked out in never show. The
         // slope is not: the lace would be stamped into the waves.
         if (living.w > 0.004) living.w = pondWater(p + vec2(broad.a + small.a - 1.0, small.b - 0.5) * 0.55).w;
-        // Behind land the water lies smooth; under a gust it turns rough and dark.
-        float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);
+        // Without wind it is a mirror. Behind land it lies smooth; under a gust it turns rough and dark.
+        float ruffled = (0.08 + min(windFlow.z, 14.0) * 0.07 + gust * 0.5) * (1.0 - shore.w * 0.7);
         tiny *= ruffled;
         vec3 normal = normalize(vec3(-slope.x * 1.5 - tiny.x, 1.0, -slope.y * 1.5 - tiny.y));
 
@@ -379,6 +383,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         float bright = mix(1.0, 0.26, night) * mix(0.72, 1.0, open);
         float lace = mix(small.b, broad.b, 0.35);
         float caps = smoothstep(0.2, 0.5, pinch + (broad.a - 0.5) * 0.22 + gust * 0.05) * fine;
+        // A breeze is too weak to break them.
+        caps *= smoothstep(4.5, 10.0, windFlow.z + gust * 3.0);
         if (windFlow.z > 8.0) {
           // Strong wind pulls the foam into long streaks.
           float streaks = streaked(grain.xy);
@@ -506,13 +512,15 @@ export function createSea(THREE: any, options: SeaOptions) {
     }
     uniforms.strength.value = waves.strength;
     uniforms.surf.value = waves.surf;
+    uniforms.heading.value.set(Math.cos(waves.heading), Math.sin(waves.heading));
     uniforms.rain.value = calm ? 0 : rain;
     if (!calm) {
       const { value } = uniforms.drift;
-      const pace = 0.35 + breeze.speed * 0.05;
-      value.x = (value.x + (pace * seconds) / TILES[0]) % 10;
+      // Small ripples are slower than larger ones, and the wind pushes all of them along.
+      const push = breeze.speed * 0.03;
+      value.x = (value.x + ((0.45 + push) * seconds) / TILES[0]) % 10;
       // Both start over where every use of them has gone round a whole number of times.
-      value.y = (value.y + (pace * 1.3 * seconds) / TILES[1]) % 100;
+      value.y = (value.y + ((0.3 + push) * seconds) / TILES[1]) % 100;
     }
     ripples.follow(near.x, near.z);
     uniforms.pondAt.value.x = ripples.middle.x;

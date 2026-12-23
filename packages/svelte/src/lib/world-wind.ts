@@ -45,7 +45,7 @@ function patch(x: number, z: number, wayX: number, wayZ: number, phase: readonly
   const along = x * wayX + z * wayZ;
   const across = z * wayX - x * wayZ;
   const front = 0.5 + 0.5 * Math.sin(along * WAVES[0] - phase[0] + 1.6 * Math.sin(across * 0.06));
-  const group = 0.5 + 0.5 * Math.sin(along * WAVES[1] - phase[1] + across * 0.047);
+  const group = 0.5 + 0.5 * Math.sin(along * WAVES[1] - phase[1] + 1.3 * Math.sin(across * 0.047));
   return smoothstep(0.18, 0.8, front * (0.35 + 0.65 * group));
 }
 
@@ -61,7 +61,7 @@ export const WIND = /* glsl */ `
     float along = dot(p, windGrain);
     float across = p.y * windGrain.x - p.x * windGrain.y;
     float front = 0.5 + 0.5 * sin(along * ${WAVES[0]} - windPhase.x + 1.6 * sin(across * 0.06));
-    float group = 0.5 + 0.5 * sin(along * ${WAVES[1]} - windPhase.y + across * 0.047);
+    float group = 0.5 + 0.5 * sin(along * ${WAVES[1]} - windPhase.y + 1.3 * sin(across * 0.047));
     return smoothstep(0.18, 0.8, front * (0.35 + 0.65 * group));
   }
 `;

@@ -40,7 +40,7 @@ export function drawRuffle(side = SIDE): Uint8Array<ArrayBuffer> {
   for (let index = 0; index < 34; index += 1) {
     const length = 3 + 25 * random() ** 1.6;
     // Most ripples run with the wind, some at an angle.
-    const angle = (random() + random() + random() - 1.5) * 1.25;
+    const angle = (random() + random() + random() - 1.5) * 0.8;
     const [kx, ky] = [
       Math.round(Math.cos(angle) * length) || 1,
       Math.round(Math.sin(angle) * length),

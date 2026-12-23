@@ -987,7 +987,16 @@ export async function createWorldStage(
     // Fine enough for the surf to follow the shore, however big the sea is.
     Math.min(quality === 'low' ? 448 : 704, Math.max(256, Math.ceil(size / 0.7)))
   );
-  const sea = createSea(THREE, { sky, wind, shores, middle: waters, size, quality, calm });
+  const sea = createSea(THREE, {
+    sky,
+    wind,
+    shores,
+    middle: waters,
+    lake: waters,
+    size,
+    quality,
+    calm,
+  });
   scene.add(sea.water);
   const fall = createFall(THREE, quality);
   scene.add(fall.rain, fall.snow);

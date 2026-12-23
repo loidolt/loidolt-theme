@@ -12,14 +12,15 @@ export interface Breeze {
 /**
  * Length and height of each wave in a light breeze, and how far it runs off the wind. The water is
  * a mountain lake: the wind has no long way over it, so waves stay low and short. Few, so a
- * boat rides them well; no two lengths fit into each other, so they never repeat.
+ * boat rides them well; no two lengths fit into each other, so they never repeat. They run off to
+ * both sides alike, the long ones least: what one sees of them all together runs with the wind.
  */
 const TRAINS = [
-  { length: 16.4, height: 0.082, turn: -0.42 },
-  { length: 10.3, height: 0.06, turn: 0.55 },
-  { length: 6.4, height: 0.038, turn: -0.12 },
-  { length: 4.3, height: 0.024, turn: 0.85 },
-  { length: 2.9, height: 0.014, turn: -0.7 },
+  { length: 16.4, height: 0.082, turn: -0.14 },
+  { length: 10.3, height: 0.06, turn: 0.2 },
+  { length: 6.4, height: 0.038, turn: -0.3 },
+  { length: 4.3, height: 0.024, turn: 0.38 },
+  { length: 2.9, height: 0.014, turn: -0.45 },
   { length: 2, height: 0.008, turn: 0.3 },
 ];
 export const COUNT = TRAINS.length;
@@ -35,10 +36,24 @@ const FADE = { out: 3, in: 4 };
 /** Big ones and small ones take turns at that, two at a time, so that the sea never lies flat. */
 const ORDER = [0, 3, 1, 4, 2, 5];
 /** What a wave puts up with before that: how far off the wind it is, and off its length. */
-const LOOSE = { turn: 0.12, length: 0.05 };
+const LOOSE = { turn: 0.12, length: 0.1 };
 
-/** How much bigger the waves are than in a light breeze. Never too big for a small boat. */
-export const strengthOf = (speed: number) => Math.min(2.3, 0.45 + Math.max(0, speed) / 8);
+/**
+ * How much bigger the waves are than in a light breeze: next to nothing without wind, and as many
+ * times higher as it blows harder. Never too big for a small boat.
+ */
+export const strengthOf = (speed: number) => Math.min(2.2, 0.06 + Math.max(0, speed) * 0.17);
+/** How much longer they are. Little wind makes short waves, which are slow as well. */
+const stretchOf = (speed: number) => Math.min(1.35, Math.max(0.6, Math.sqrt(speed / 6)));
+
+/** A round lake. */
+export interface Basin {
+  x: number;
+  z: number;
+  radius: number;
+}
+/** How high waves are where the wind first meets the lake, and how they build across it. */
+const GROWTH = { least: 0.45, more: 0.6, most: 1.1 };
 
 const smoothstep = (from: number, to: number, value: number) => {
   const along = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -63,7 +78,7 @@ export interface Waves {
 }
 
 /** Waves that grow with the wind, run at the pace their length gives them, and break on shores. */
-export function createWaves(shores: Shores): Waves {
+export function createWaves(shores: Shores, lake?: Basin): Waves {
   const trains = new Float32Array(COUNT * 4);
   let strength = 0;
   let heading = 0;
@@ -88,7 +103,7 @@ export function createWaves(shores: Shores): Waves {
     // A wave keeps its direction and its length for as long as it lives. Turned or stretched in one
     // piece, the far parts of it would race over the sea.
     const toward = blows ? (wind.to ?? now) : heading;
-    const stretch = 0.84 + wanted * 0.16;
+    const stretch = stretchOf(wind.speed);
     let away = lives.filter(({ much }) => much < 1).length;
     for (const index of ORDER) {
       const life = lives[index];
@@ -121,10 +136,20 @@ export function createWaves(shores: Shores): Waves {
     }
   }
 
+  /** How far the waves have come by here, for all the open water the wind has had. */
+  function grownAt(x: number, z: number) {
+    if (!lake) return 1;
+    const [offX, offZ] = [(x - lake.x) / lake.radius, (z - lake.z) / lake.radius];
+    const along = offX * Math.cos(heading) + offZ * Math.sin(heading);
+    const edge = Math.sqrt(Math.max(0, 1 - offX * offX - offZ * offZ + along * along));
+    const fetch = Math.max(0, along + edge);
+    return Math.min(GROWTH.most, GROWTH.least + GROWTH.more * Math.sqrt(fetch));
+  }
+
   const shore: Shore = { distance: 0, outX: 0, outZ: 0, lee: 0 };
   function heightAt(x: number, z: number) {
     const { distance, lee } = shores.at(x, z, shore);
-    const open = smoothstep(0.5, REACH - 1, distance) * (1 - lee * 0.6);
+    const open = smoothstep(0.5, REACH - 1, distance) * (1 - lee * 0.6) * grownAt(x, z);
     // What stands here now came from a little beside it.
     let [fromX, fromZ] = [x, z];
     let height = 0;
@@ -179,6 +204,9 @@ export const WAVES = /* glsl */ `
   uniform vec3 square;
   uniform float strength, surf;
   uniform sampler2D shores;
+  // The lake: its middle and radius, and the way the wind has worked on it of late.
+  uniform vec3 lake;
+  uniform vec2 heading;
 
   // Distance to land, direction away from it, and how sheltered it is.
   vec4 shoreAt(vec2 p) {
@@ -188,8 +216,16 @@ export const WAVES = /* glsl */ `
     found = mix(vec4(1.0, 0.5, 0.5, 0.0), found, inside.x * inside.y);
     return vec4(found.x * ${f(REACH)}, found.yz * 2.0 - 1.0, found.w);
   }
-  float openAt(vec4 shore) {
-    return smoothstep(0.5, ${f(REACH - 1)}, shore.x) * (1.0 - shore.w * 0.6);
+  // How far the waves have come by here, for all the open water the wind has had.
+  float grownAt(vec2 p) {
+    if (lake.z <= 0.0) return 1.0;
+    vec2 off = (p - lake.xy) / lake.z;
+    float along = dot(off, heading);
+    float fetch = max(0.0, along + sqrt(max(0.0, 1.0 - dot(off, off) + along * along)));
+    return min(${f(GROWTH.most)}, ${f(GROWTH.least)} + ${f(GROWTH.more)} * sqrt(fetch));
+  }
+  float openAt(vec4 shore, vec2 p) {
+    return smoothstep(0.5, ${f(REACH - 1)}, shore.x) * (1.0 - shore.w * 0.6) * grownAt(p);
   }
   // Moves a point of the resting water. A wave that is short beside the gap to the next point is
   // left out: caught at too few places it turns into another one, which swims about with the eye.
