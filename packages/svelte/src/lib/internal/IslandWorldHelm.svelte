@@ -252,9 +252,9 @@
       {value}<span>{unit}</span>
       {#if from !== undefined}
         <!-- The boat from above, bow up, and the wind blowing over it. -->
-        <svg class="ldt-world__wind" viewBox="-12 -12 24 24" aria-hidden="true">
-          <path d="M0-6C4-2 4 3 2.5 6H-2.5C-4 3-4-2 0-6Z" />
-          <path d="M0-7L-4-12H4Z" style:rotate={`${from.toFixed(2)}rad`} />
+        <svg class="ldt-world__wind" viewBox="-15 -15 30 30" aria-hidden="true">
+          <path d="M0-7C5-2 5 4 3 7H-3C-5 4-5-2 0-7Z" />
+          <path d="M0-8L-4-14H4Z" style:rotate={`${from.toFixed(2)}rad`} />
         </svg>
         <span class="ldt-sr-only">{bearing(from)}</span>
       {/if}
