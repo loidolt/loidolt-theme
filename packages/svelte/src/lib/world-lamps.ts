@@ -155,10 +155,10 @@ export function createLamps(THREE: any, sky: Sky) {
     return turning;
   }
 
-  /** The lamp on the wheelhouse, for what is ahead in the dark. */
-  function headlamp(boat: any) {
+  /** The lamp at the bow, for what is ahead in the dark. */
+  function headlamp(boat: any, x: number, y: number) {
     const ray = new THREE.Mesh(rayGeometry(THREE, 17, 3.8, 0), ahead);
-    ray.position.set(0.66, 1.47, 0);
+    ray.position.set(x, y, 0);
     ray.rotation.z = -0.05;
     ray.raycast = () => {};
     ray.renderOrder = 3;
@@ -279,25 +279,44 @@ export function createLamps(THREE: any, sky: Sky) {
 
 /**
  * The shadow of something that moves, laid flat on what is under it. One draw for all of it, where
- * a real shadow would mean drawing every island again in each frame.
+ * a real shadow would mean drawing every island again in each frame. Parts marked `loose` move on
+ * their own, and `stir` takes in how they are now.
  */
 export function createShade(THREE: any, sky: Sky, object: any) {
   const points: number[] = [];
   const point = new THREE.Vector3();
-  object.updateMatrixWorld(true);
-  const home = object.matrixWorld.clone().invert();
-  object.traverse((part: any) => {
-    if (!part.isMesh || !part.visible || part.material.isShaderMaterial) return;
+  const home = new THREE.Matrix4();
+  const place = new THREE.Matrix4();
+  const loose: Array<{ part: any; from: number }> = [];
+  function trace(part: any, into: { [at: number]: number }, from: number) {
     const { position } = part.geometry.attributes;
     const { index } = part.geometry;
-    const place = home.clone().multiply(part.matrixWorld);
-    for (let at = 0; at < (index?.count ?? position.count); at += 1) {
+    place.multiplyMatrices(home, part.matrixWorld);
+    const count = index?.count ?? position.count;
+    for (let at = 0; at < count; at += 1) {
       point.fromBufferAttribute(position, index ? index.getX(at) : at).applyMatrix4(place);
-      points.push(point.x, point.y, point.z);
+      into[from + at * 3] = point.x;
+      into[from + at * 3 + 1] = point.y;
+      into[from + at * 3 + 2] = point.z;
     }
+  }
+  object.updateMatrixWorld(true);
+  home.copy(object.matrixWorld).invert();
+  object.traverse((part: any) => {
+    if (!part.isMesh || !part.visible || part.material.isShaderMaterial) return;
+    if (part.userData.loose) loose.push({ part, from: points.length });
+    trace(part, points, points.length);
   });
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const laid = new THREE.Float32BufferAttribute(points, 3);
+  geometry.setAttribute('position', laid);
+  function stir() {
+    if (!mesh.visible) return;
+    object.updateMatrixWorld(true);
+    home.copy(object.matrixWorld).invert();
+    for (const { part, from } of loose) trace(part, laid.array, from);
+    laid.needsUpdate = true;
+  }
   const floor = { value: 0 };
   const depth = { value: 0 };
   const mesh = new THREE.Mesh(
@@ -357,5 +376,5 @@ export function createShade(THREE: any, sky: Sky, object: any) {
     depth.value = Math.min(1, strength) * contrast * (0.42 - night * 0.12);
     mesh.visible = depth.value > 0.02;
   }
-  return { mesh, lay };
+  return { mesh, lay, stir };
 }

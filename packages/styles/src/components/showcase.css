@@ -887,12 +887,15 @@
 }
 .ldt-world__lever {
   position: relative;
-  padding: var(--loidolt-space-2) var(--loidolt-space-3);
   border-radius: var(--loidolt-border-radius-pill);
   background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
 }
+/* A thumb that comes down on the edge has to move it too, so the space around it is its own. */
 .ldt-world__lever > input {
   display: block;
+  box-sizing: content-box;
+  margin: 0;
+  padding: var(--loidolt-space-2) var(--loidolt-space-3);
   width: 2.75rem;
   height: 8rem;
   writing-mode: vertical-lr;

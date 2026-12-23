@@ -1,6 +1,7 @@
 import { createFloat } from './world-float.js';
 import { angleTo, clamp, passes } from './world-pilot.js';
-import type { Craft, Destination, Harbour, Helm, Pilot, Rock } from './world-pilot.js';
+import type { Craft, Destination, Harbour, Helm, Pilot, Rig, Rock } from './world-pilot.js';
+import { createSail } from './world-sail.js';
 
 /**
  * How the boat handles. Lengths are in units of the world, of which the boat is three long; a
@@ -34,6 +35,20 @@ const JETTY = 0.5;
 const STEP = 1 / 60;
 /** Seconds for it to be turned round at the dock. */
 const WARP = 5;
+/** Seconds to get the sails up or down. */
+const HOIST = 2.2;
+/** How far from a dock the sails go up after leaving it, and come down again on the way in. */
+const HARBOUR = { out: 6, in: 13 };
+/**
+ * When it finds its own way: how much longer than by engine it may take to beat to windward, for
+ * what distance that is worth it, and seconds by engine before it tries the sails again.
+ */
+const BEAT = { longer: 3.2, least: 20, motor: 5 };
+/**
+ * With the sheets hauled in and nobody turning, the bow doesn't stay so close to the wind that the
+ * sails only flap: from `flaps` it falls off to `fills`. In radians, with units of clear water.
+ */
+const FALL_OFF = { flaps: 0.76, fills: 1.05, room: 14 };
 
 /** How it lies in the water, and how it answers to it. */
 export const BOAT = {
@@ -49,7 +64,12 @@ export const BOAT = {
 
 const ease = (along: number) => along * along * (3 - 2 * along);
 
-/** Steers the boat: by hand, or by itself to wherever someone pointed. */
+type Wind = { x: number; z: number };
+
+/**
+ * Steers the boat: by hand, or by itself to wherever someone pointed. It sails when there is wind,
+ * unless the helm asks for the engine. Out of a dock and into one it always goes by engine.
+ */
 export function createBoatPilot(
   harbours: Harbour[],
   sea: { x: number; z: number; radius: number },
@@ -69,7 +89,21 @@ export function createBoatPilot(
     heave: 0,
     pitch: 0,
     roll: 0,
+    rig: { hoist: 0, boom: 0, jib: 0, fill: 0, flutter: 0, reef: 0 },
   };
+  const rig = craft.rig as Rig;
+  const sail = createSail();
+  /** How far the sails are up, and whether they should be. */
+  let hoist = 0;
+  let sailing = false;
+  /** The side to which the bow is falling off the wind, or 0. */
+  let falling = 0;
+  /** What the helm asked for last. */
+  let motor = false;
+  /** Seconds it goes on by engine, on its own way, before it tries the sails again. */
+  let motoring = 0;
+  /** It has moved since it last lay on the water, so that the sails are trimmed already. */
+  let stepped = false;
   const solid = rocks.filter(({ soft }) => !soft);
   let destination: Destination | null = null;
   /** On the last straight stretch to a dock. */
@@ -95,6 +129,14 @@ export function createBoatPilot(
   const toBerth = ({ berths }: Harbour) =>
     Math.hypot(craft.x - berths.boat.x, craft.z - berths.boat.z);
 
+  /** How far to stay from the middle of something: at an island in passing, clear of its jetty. */
+  function reach(each: Harbour | Rock) {
+    if (!('jetty' in each) || !each.jetty) return each.radius;
+    if (each.id === leaving || each.id === destination?.harbour) return each.radius;
+    const [, end] = each.jetty;
+    return Math.max(each.radius, Math.hypot(end.x - each.x, end.z - each.z) + JETTY);
+  }
+
   /** Where to head for next on the way to the destination. */
   function waypoint(target: Destination): { x: number; z: number } {
     const harbour = find(target.harbour);
@@ -116,7 +158,7 @@ export function createBoatPilot(
     let [nearest, least]: [Rock | null, number] = [null, Infinity];
     const whole = Math.hypot(x - craft.x, z - craft.z);
     for (const each of [...harbours, ...solid]) {
-      const clear = each.radius + 1;
+      const clear = reach(each) + 1;
       const away = Math.hypot(craft.x - each.x, craft.z - each.z);
       if (away - clear > whole) continue;
       const inside = away < clear;
@@ -128,15 +170,53 @@ export function createBoatPilot(
     const from = Math.atan2(craft.z - nearest.z, craft.x - nearest.x);
     const way = Math.sign(angleTo(Math.atan2(z - nearest.z, x - nearest.x), from)) || 1;
     const next = from + way * (least < 0 ? 0.15 : 0.55);
-    const out = nearest.radius + 3.5;
+    const out = reach(nearest) + 3.5;
     return { x: nearest.x + Math.cos(next) * out, z: nearest.z + Math.sin(next) * out };
   }
 
+  /** Whether nothing is in the way for a while in some direction. */
+  function clearAhead(heading: number, far: number) {
+    const x = craft.x + Math.cos(heading) * far;
+    const z = craft.z + Math.sin(heading) * far;
+    if (Math.hypot(x - sea.x, z - sea.z) > sea.radius) return false;
+    return ![...harbours, ...solid].some((each) => {
+      const clear = reach(each) + 0.8;
+      // What it is moving away from is not in the way.
+      const away = Math.hypot(craft.x - each.x, craft.z - each.z);
+      if (Math.hypot(x - each.x, z - each.z) > away && away > clear) return false;
+      return passes(each.x, each.z, craft.x, craft.z, x, z) < clear;
+    });
+  }
+
+  /** Whether to have the sails up. */
+  function underSail(helm: Helm, wind?: Wind) {
+    if (!wind || helm.motor || moored || final || leaving || motoring > 0) return false;
+    const harbour = destination && find(destination.harbour);
+    return !harbour || toBerth(harbour) > HARBOUR.in;
+  }
+
+  /** Turns the bow off the wind, for someone who wants to get going and doesn't steer. */
+  function fallOff({ turn, push }: Helm, wind?: Wind) {
+    // Once begun it goes on without a hand on the sheets, until someone lets them go.
+    if (!wind || !sailing || turn || push < (falling ? 0 : 0.01)) return (falling = 0);
+    const upwind = Math.atan2(-wind.z, -wind.x);
+    const from = angleTo(upwind, craft.heading);
+    if (!falling && Math.abs(from) < FALL_OFF.flaps) {
+      falling = -Math.sign(from) || 1;
+      // The other way round if there is land on this side.
+      const open = (side: number) => clearAhead(upwind + side * FALL_OFF.fills, FALL_OFF.room);
+      if (!open(falling) && open(-falling)) falling = -falling;
+    }
+    if (falling && -falling * from >= FALL_OFF.fills) falling = 0;
+    return falling;
+  }
+
   /** Turns the helm to where it wants to go. */
-  function navigate(target: Destination, seconds: number): Helm {
+  function navigate(target: Destination, seconds: number, wind?: Wind): Helm {
     stuck = Math.abs(craft.speed) < 0.4 ? stuck + seconds : 0;
     if (stuck > 1.4) [stuck, backing] = [0, 1.8];
     backing -= seconds;
+    if (backing > 0) motoring = BEAT.motor;
     if (backing > 0) return { turn: 0, push: -1 };
     let next = waypoint(target);
     const dock = leaving !== target.harbour && find(leaving ?? undefined);
@@ -146,8 +226,23 @@ export function createBoatPilot(
       next = { x: x + Math.cos(dock.angle) * 9, z: z + Math.sin(dock.angle) * 9 };
     }
     const left = Math.hypot(next.x - craft.x, next.z - craft.z);
-    const off = angleTo(Math.atan2(next.z - craft.z, next.x - craft.x), craft.heading);
+    let towards = Math.atan2(next.z - craft.z, next.x - craft.x);
+    motoring -= seconds;
+    if (wind) {
+      // By engine it still has to feel where the wind is.
+      if (hoist === 0) sail.feel(seconds, wind);
+      const { heading, upwind, longer } = sail.course(craft, next, clearAhead);
+      const worth = !upwind || (longer < BEAT.longer && left > BEAT.least);
+      if (heading === null || !worth) motoring = BEAT.motor;
+      else if (sailing) towards = heading;
+    }
+    const off = angleTo(towards, craft.heading);
     const turn = clamp(off * 2.6 - swing * 0.7, -1, 1);
+    // Under sail it goes as fast as the wind has it.
+    if (sailing) {
+      sail.fillAway();
+      return { turn, push: 0 };
+    }
     // Slower in a sharp turn, and early enough to stop.
     let wanted = Math.abs(off) > 1 ? 2.2 : 8.2 - Math.abs(off) * 4;
     if (final) wanted = Math.abs(off) > 0.8 ? 0.6 : Math.min(4.5, 0.7 + left * 0.75);
@@ -155,12 +250,30 @@ export function createBoatPilot(
     return { turn, push: clamp((wanted - craft.speed) * 0.9 + wanted * 0.07, -1, 1) };
   }
 
-  function move(
-    seconds: number,
-    helm: Helm,
-    wind: { x: number; z: number } | undefined,
-    slope: number
-  ) {
+  /** Moves by sail, by engine, or by some of each while the sails go up or down. */
+  function go(seconds: number, helm: Helm, wind: Wind | undefined, slope: number) {
+    if (!wind || hoist === 0) return move(seconds, helm, wind, slope);
+    const before = { ...craft };
+    craft.lean = swing;
+    sail.hoist = hoist;
+    sail.move(seconds, craft, helm, wind, slope);
+    const spun = craft.lean;
+    if (hoist === 1) {
+      swing = spun;
+      craft.throttle! *= Math.exp(-seconds / ANSWER.engine);
+      rudder = helm.turn;
+      return;
+    }
+    const sailed = { ...craft };
+    Object.assign(craft, before);
+    move(seconds, helm, wind, slope);
+    for (const key of ['x', 'z', 'heading', 'speed', 'drift', 'lean'] as const) {
+      craft[key] = craft[key]! + (sailed[key]! - craft[key]!) * hoist;
+    }
+    swing = craft.lean;
+  }
+
+  function move(seconds: number, helm: Helm, wind: Wind | undefined, slope: number) {
     const { turn, push } = helm;
     craft.throttle! += (push - craft.throttle!) * (1 - Math.exp(-seconds / ANSWER.engine));
     rudder += (turn - rudder) * (1 - Math.exp(-seconds / ANSWER.rudder));
@@ -271,26 +384,34 @@ export function createBoatPilot(
     }
   }
 
-  function step(seconds: number, helm: Helm, wind?: { x: number; z: number }): string | null {
+  function step(seconds: number, helm: Helm, wind?: Wind): string | null {
     if (helm.turn || helm.push) {
       destination = null;
       final = moored = false;
       warp = null;
     }
     if (moored) return null;
-    if (leaving && toBerth(find(leaving) ?? harbours[0]) > 5) leaving = null;
+    if (leaving && toBerth(find(leaving) ?? harbours[0]) > HARBOUR.out) leaving = null;
+
+    stepped = true;
+    motor = helm.motor ?? false;
+    if (!destination) motoring = 0;
+    const before = sailing;
+    sailing = underSail(helm, wind);
+    // Whoever is under way already doesn't have to haul the sheets in first.
+    if (sailing && !before && (helm.push > 0 || craft.speed > 1.5)) sail.fillAway();
 
     const slope = water ? climb() : 0;
     const parts = Math.max(1, Math.ceil(seconds / STEP - 0.01));
     for (let part = 0; part < parts; part += 1) {
       let { turn, push } = helm;
       if (destination) {
-        ({ turn, push } = navigate(destination, seconds / parts));
+        ({ turn, push } = navigate(destination, seconds / parts, wind));
         const left = Math.hypot(destination.x - craft.x, destination.z - craft.z);
         const harbour = find(destination.harbour);
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
         if (!harbour && left < 2) destination = null;
-      }
+      } else turn ||= fallOff(helm, wind);
       // The sea has an edge, where the helm brings itself round, a little before it gets there.
       const outX = craft.x + Math.cos(craft.heading) * craft.speed * 0.4 - sea.x;
       const outZ = craft.z + Math.sin(craft.heading) * craft.speed * 0.4 - sea.z;
@@ -301,7 +422,7 @@ export function createBoatPilot(
           push = Math.max(push, 0.5);
         }
       }
-      move(seconds / parts, { turn, push }, wind, slope);
+      go(seconds / parts, { turn, push, sheet: destination ? undefined : helm.sheet }, wind, slope);
       collide();
     }
 
@@ -325,7 +446,8 @@ export function createBoatPilot(
     moored = true;
     destination = null;
     final = false;
-    swing = rudder = 0;
+    swing = rudder = motoring = falling = 0;
+    sailing = false;
     const { x, z } = harbour.berths.boat;
     if (gently && toBerth(harbour) < 4) {
       if (warp?.harbour === harbour) return;
@@ -362,18 +484,38 @@ export function createBoatPilot(
     return (bow - water!(craft.x - alongX * length, craft.z - alongZ * length)) / length / 2;
   }
 
+  /** Gets the sails up or down, and shows how they stand. */
+  function trim(seconds: number, still: boolean, wind?: Wind) {
+    if (!stepped) {
+      // Nobody is at the helm: on its way by itself, or at a dock.
+      sailing = !moored && wind !== undefined;
+      if (sailing) {
+        sail.fillAway();
+        sail.move(seconds, { ...craft }, { turn: 0, push: 0 }, wind);
+      }
+    }
+    stepped = false;
+    hoist = still ? Number(sailing) : clamp(hoist + (sailing ? seconds : -seconds) / HOIST, 0, 1);
+    if (hoist === 0 && !sailing) sail.reset();
+    const { boom, jib, fill, flutter, reef } = sail.state;
+    // The boom comes to the middle as the sail comes down.
+    Object.assign(rig, { hoist: ease(hoist), boom: boom * hoist, jib, fill, reef });
+    rig.flutter = still ? 0 : Math.max(flutter, hoist < 1 ? 0.5 * hoist : 0);
+  }
+
   /** Lies on the water: with some weight, so that it lags behind a wave and settles after it. */
-  function ride(seconds: number, still = false) {
+  function ride(seconds: number, still = false, wind?: Wind) {
     warpOn(seconds);
+    trim(seconds, still, wind);
     if (!water) return;
     const { speed } = craft;
     const gain = seconds > 0 ? clamp((speed - before) / seconds, -9, 9) : 0;
     before = speed;
     // The bow comes up under power and drops when the way comes off. In a turn it leans out, as
-    // a boat with a keel does.
+    // a boat with a keel does; under sail, away from the wind.
     float.step(still ? 0 : seconds, craft, water, {
       pitch: clamp(speed, -3, 9) * 0.007 + gain * 0.011,
-      roll: craft.lean * speed * 0.02,
+      roll: craft.lean * speed * 0.02 * (1 - hoist) - (moored ? 0 : sail.state.heel),
     });
     craft.heave = float.y;
     craft.pitch = still ? 0 : float.pitch;
@@ -391,7 +533,7 @@ export function createBoatPilot(
     goTo(next) {
       destination = next;
       final = false;
-      stuck = backing = 0;
+      stuck = backing = motoring = 0;
       if (next) {
         moored = false;
         warp = null;
@@ -402,9 +544,21 @@ export function createBoatPilot(
       if (harbour) tie(harbour, gently);
     },
     place(next) {
+      if (Math.hypot((next.x ?? craft.x) - craft.x, (next.z ?? craft.z) - craft.z) > 4)
+        sail.reset();
       moored = false;
       warp = null;
       Object.assign(craft, { drift: 0 }, next);
+    },
+    log() {
+      const { apparent, stuck: caught } = sail.state;
+      return {
+        speed: craft.speed,
+        motor,
+        hoist,
+        wind: hoist > 0 ? { angle: apparent.from, speed: apparent.speed } : null,
+        caught: hoist === 1 && caught,
+      };
     },
     near() {
       let [closest, least]: [string | null, number] = [null, 8];
