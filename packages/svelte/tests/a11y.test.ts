@@ -35,6 +35,7 @@ import Badge from '../src/lib/components/Badge.svelte';
 import Brand from '../src/lib/components/Brand.svelte';
 import Breadcrumbs from '../src/lib/components/Breadcrumbs.svelte';
 import Button from '../src/lib/components/Button.svelte';
+import DescriptionList from '../src/lib/components/DescriptionList.svelte';
 import Card from '../src/lib/components/Card.svelte';
 import Checkbox from '../src/lib/components/Checkbox.svelte';
 import ContextBar from '../src/lib/components/ContextBar.svelte';
@@ -198,6 +199,16 @@ const cases: Array<[string, Parameters<typeof render>[0], Record<string, unknown
   ['Topbar as a drag region', Topbar, { brand: text('<span>Loidolt</span>'), dragRegion: true }],
   ['Badge', Badge, { children: text('Ready'), variant: 'success' }],
   ['Button', Button, { children: text('Create project'), variant: 'primary' }],
+  [
+    'DescriptionList',
+    DescriptionList,
+    {
+      items: [
+        { term: 'Built', description: '2024' },
+        { term: 'Source', description: 'GitHub', href: 'https://github.com' },
+      ],
+    },
+  ],
   ['Card', Card, { title: 'Terrain project', children: text('Details'), headingLevel: 2 }],
   ['Checkbox', Checkbox, { children: text('Alignment guides') }],
   ['Checkbox (label prop)', Checkbox, { label: 'Alignment guides' }],

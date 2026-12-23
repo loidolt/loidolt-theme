@@ -28,6 +28,7 @@ const inMap: Array<[keyof typeof lib, Record<string, unknown>, string]> = [
   ['BasemapSwitcher', {}, 'Plain'],
   ['MapSource', { id: 'stops' }, ''],
   ['LayerManager', {}, 'Layers'],
+  ['MapDraw', {}, 'aria-label="Draw"'],
   ['DeckOverlay', { layers: [] }, ''],
   ['FillLayer', { id: 'fill', source: 'stops' }, ''],
   ['LineLayer', { id: 'line', source: 'stops' }, ''],

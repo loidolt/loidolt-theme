@@ -21,6 +21,7 @@ export { default as DataTableColumnVisibility } from './components/DataTableColu
 export { default as DataTableFacetedFilter } from './components/DataTableFacetedFilter.svelte';
 export { default as DataTablePagination } from './components/DataTablePagination.svelte';
 export { default as DataTableSearch } from './components/DataTableSearch.svelte';
+export { default as DescriptionList } from './components/DescriptionList.svelte';
 export { default as Dialog } from './components/Dialog.svelte';
 export { default as Drawer } from './components/Drawer.svelte';
 export { default as DropdownMenu } from './components/DropdownMenu.svelte';
@@ -253,6 +254,7 @@ export type {
   Disclosure,
   ControlSize,
   DialogSize,
+  DescriptionItem,
   HeadingLevel,
   ImageRegion,
   MenuCheckboxItem,

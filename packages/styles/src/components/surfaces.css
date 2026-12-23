@@ -23,6 +23,16 @@
 .ldt-card__content {
   width: 100%;
 }
+/* Edge to edge: the card already frames it, so a thumbnail's own border would be a second one. */
+.ldt-card__media {
+  border-bottom: var(--loidolt-border-width) solid var(--loidolt-border-soft);
+}
+.ldt-card__media > .ldt-thumbnail {
+  border: 0;
+  border-radius: 0;
+  border-start-start-radius: var(--loidolt-radius-surface);
+  border-start-end-radius: var(--loidolt-radius-surface);
+}
 .ldt-card__header,
 .ldt-card__content,
 .ldt-card__footer,

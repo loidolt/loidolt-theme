@@ -83,6 +83,7 @@ README), so the loidolt control, popup and attribution styles win without `!impo
 | `CoordinateDisplay`  | Coordinate under the pointer (or at the centre) and zoom                  |
 | `BasemapSwitcher`    | Switch between the loidolt basemap, the plain one, and your own styles    |
 | `MapFeatureList`     | Every place as a list that flies the map there — the non-visual route     |
+| `MapDraw`            | Draw, measure, reshape and delete points, lines and areas, as GeoJSON     |
 | `LayerManager`       | Show, fade and reorder layers; keyboard reordering, announced             |
 | `DeckOverlay`        | deck.gl layers on the map (optional peer)                                 |
 

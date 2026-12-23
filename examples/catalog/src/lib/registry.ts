@@ -304,6 +304,7 @@ export const entries: Entry[] = [
     summary: 'A titled block of content with an optional footer.',
     notes: [
       'With `href` the whole card is one block-level link — the hover accent border says so.',
+      '`media` puts a picture across the top, edge to edge. A `Thumbnail` there drops its own frame.',
       'The content region is always full width, so intrinsic-less children (viewBox-only SVGs) fill the card even when a consumer centers it.',
     ],
   },
@@ -373,6 +374,16 @@ export const entries: Entry[] = [
     ],
   },
 
+  {
+    slug: 'description-list',
+    name: 'DescriptionList',
+    group: 'Data',
+    summary: 'Facts about one thing, as terms and values.',
+    notes: [
+      'A real `dl`, so assistive technology reads each value with its term.',
+      'Give an item an `href` to link its value, or pass the `value` snippet to draw badges or several links.',
+    ],
+  },
   {
     slug: 'table',
     name: 'Table',
@@ -1258,6 +1269,18 @@ export const entries: Entry[] = [
     summary: 'Every place on a map as a list — the non-visual way to find one and go to it.',
     notes: [
       'Choosing an item flies the map there (or jumps, for reduced motion). Place it beside the map and pass the bound `map`.',
+    ],
+  },
+  {
+    slug: 'map-draw',
+    name: 'MapDraw',
+    package: 'maps',
+    group: 'Maps',
+    summary: 'Draw, measure, reshape and delete points, lines and areas on a map.',
+    notes: [
+      '`value` is plain GeoJSON: bind it, store it, or start with shapes of your own.',
+      'Without a pointer, move the map with its arrow keys and press Enter, or use "Add map centre". Backspace takes back a point and Escape stops drawing.',
+      'Choose a shape on the map or in the list to drag its points. Dragging needs a pointer; from the keyboard, delete the shape and draw it again.',
     ],
   },
   {
