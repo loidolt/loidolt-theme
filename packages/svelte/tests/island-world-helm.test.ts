@@ -248,7 +248,9 @@ describe('the helm of IslandWorld', () => {
     await fireEvent.input(lever, { target: { value: '0.6' } });
     expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.6 }));
     await fireEvent.pointerUp(lever);
-    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }));
+    await waitFor(() =>
+      expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }))
+    );
     // With the keyboard there is nothing to let go of.
     await fireEvent.input(lever, { target: { value: '0.7' } });
     expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.7 }));

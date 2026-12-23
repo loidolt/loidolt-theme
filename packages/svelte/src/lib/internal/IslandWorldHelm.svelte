@@ -101,8 +101,9 @@
     const ticking = setInterval(() => {
       const next = stage.reading();
       reading = next;
-      if (put !== undefined && !holding) {
-        // Moved with a key, which nobody lets go of.
+      const there = !next || next.mishap || Math.abs(next.throttle - (put ?? 0)) < 0.02;
+      if (put !== undefined && !holding && there) {
+        // Only once the plane has it: a quick tap can be over before the next frame.
         put = undefined;
         steer();
       }
@@ -157,11 +158,6 @@
   }
   function onblur() {
     held = {};
-    steer();
-  }
-  function letLever() {
-    holding = false;
-    put = undefined;
     steer();
   }
   function sail() {
@@ -276,8 +272,8 @@
           aria-valuetext={`${Math.round(power * 100)} percent`}
           value={power}
           onpointerdown={() => (holding = true)}
-          onpointerup={letLever}
-          onpointercancel={letLever}
+          onpointerup={() => (holding = false)}
+          onpointercancel={() => (holding = false)}
           oninput={(event) => {
             put = event.currentTarget.valueAsNumber;
             steer();
