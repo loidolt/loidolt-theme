@@ -122,6 +122,14 @@ export function createBoatPilot(
   const toBerth = ({ berths }: Harbour) =>
     Math.hypot(craft.x - berths.boat.x, craft.z - berths.boat.z);
 
+  /** How far to stay from the middle of something: at an island in passing, clear of its jetty. */
+  function reach(each: Harbour | Rock) {
+    if (!('jetty' in each) || !each.jetty) return each.radius;
+    if (each.id === leaving || each.id === destination?.harbour) return each.radius;
+    const [, end] = each.jetty;
+    return Math.max(each.radius, Math.hypot(end.x - each.x, end.z - each.z) + JETTY);
+  }
+
   /** Where to head for next on the way to the destination. */
   function waypoint(target: Destination): { x: number; z: number } {
     const harbour = find(target.harbour);
@@ -143,7 +151,7 @@ export function createBoatPilot(
     let [nearest, least]: [Rock | null, number] = [null, Infinity];
     const whole = Math.hypot(x - craft.x, z - craft.z);
     for (const each of [...harbours, ...solid]) {
-      const clear = each.radius + 1;
+      const clear = reach(each) + 1;
       const away = Math.hypot(craft.x - each.x, craft.z - each.z);
       if (away - clear > whole) continue;
       const inside = away < clear;
@@ -155,7 +163,7 @@ export function createBoatPilot(
     const from = Math.atan2(craft.z - nearest.z, craft.x - nearest.x);
     const way = Math.sign(angleTo(Math.atan2(z - nearest.z, x - nearest.x), from)) || 1;
     const next = from + way * (least < 0 ? 0.15 : 0.55);
-    const out = nearest.radius + 3.5;
+    const out = reach(nearest) + 3.5;
     return { x: nearest.x + Math.cos(next) * out, z: nearest.z + Math.sin(next) * out };
   }
 
@@ -165,7 +173,7 @@ export function createBoatPilot(
     const z = craft.z + Math.sin(heading) * far;
     if (Math.hypot(x - sea.x, z - sea.z) > sea.radius) return false;
     return ![...harbours, ...solid].some((each) => {
-      const clear = each.radius + 0.8;
+      const clear = reach(each) + 0.8;
       // What it is moving away from is not in the way.
       const away = Math.hypot(craft.x - each.x, craft.z - each.z);
       if (Math.hypot(x - each.x, z - each.z) > away && away > clear) return false;
@@ -199,7 +207,7 @@ export function createBoatPilot(
     motoring -= seconds;
     if (wind) {
       // By engine it still has to feel where the wind is.
-      if (hoist === 0) sail.move(seconds, { ...craft }, { turn: 0, push: 0 }, wind);
+      if (hoist === 0) sail.feel(seconds, wind);
       const { heading, upwind, longer } = sail.course(craft, next, clearAhead);
       const worth = !upwind || (longer < BEAT.longer && left > BEAT.least);
       if (heading === null || !worth) motoring = BEAT.motor;

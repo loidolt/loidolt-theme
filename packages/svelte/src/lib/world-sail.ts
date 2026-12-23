@@ -154,6 +154,7 @@ export function createSail() {
   /** Where it last came about. */
   const turned = { x: NaN, z: NaN };
 
+  /** Takes in the wind. `move` does so by itself; under engine it keeps `course` up to date. */
   function feel(seconds: number, wind: { x: number; z: number } | undefined) {
     const real = wind ? Math.hypot(wind.x, wind.z) : 0;
     const speed = breeze(real);
@@ -355,6 +356,7 @@ export function createSail() {
   return {
     state: state as Readonly<SailState>,
     move,
+    feel,
     course,
     /** How much of the sails is up, 0 to 1. */
     get hoist() {
