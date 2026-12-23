@@ -108,7 +108,7 @@ const HEIGHTS: Key[] = [
     sunlight: 0xffd29a,
     air: 0xb2c2c2,
     deep: 0x1a4e5e,
-    shallow: 0x559b92,
+    shallow: 0x4fa294,
     strength: 2.75,
     fill: 1.28,
     sight: 185,
@@ -124,7 +124,7 @@ const HEIGHTS: Key[] = [
     sunlight: 0xffecca,
     air: 0xb5ccd0,
     deep: 0x1b5262,
-    shallow: 0x58a197,
+    shallow: 0x4eaa9a,
     strength: 2.9,
     fill: 1.35,
     sight: 195,
@@ -140,7 +140,7 @@ const HEIGHTS: Key[] = [
     sunlight: 0xfff3dd,
     air: 0xb8d0d4,
     deep: 0x1b5566,
-    shallow: 0x5ba69c,
+    shallow: 0x50b09e,
     strength: 3,
     fill: 1.4,
     sight: 200,
@@ -317,6 +317,7 @@ export const AIR_UNIFORMS = /* glsl */ `
   uniform float night, risen, time, cloud, shade, haze, murk, clear, sight, glow, beamGlow;
   uniform vec2 blown;
   uniform vec4 lights[${LAMPS}], sweeps[${SWEEPS}], beam;
+  uniform vec2 beamTilt;
   uniform sampler2D lampReach, boatReach;
   uniform float lantern;
 `;
@@ -402,13 +403,14 @@ export const LAMPLIGHT = /* glsl */ `
       sum += edge * edge / (1.7 + far * 0.55) * (max(dot(normal, way) / sqrt(far + 0.01), 0.0) * 0.8 + 0.2) * 3.8
         * lampReaches(index, world);
     }
-    vec3 ahead = world - vec3(beam.x, 1.9, beam.y);
+    vec3 source = vec3(beam.x, beamTilt.x, beam.y);
+    vec3 ahead = world - source;
     float away = max(length(ahead), 0.01);
     ahead /= away;
-    float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, -0.06, beam.w))));
+    float cone = smoothstep(0.9, 0.995, dot(ahead, normalize(vec3(beam.z, beamTilt.y, beam.w))));
     if (cone * beamGlow > 0.0) {
       sum += cone * smoothstep(0.6, 2.5, away) * exp(-away * 0.055) * beamGlow * (max(-dot(normal, ahead), 0.0) * 1.5 + 0.12)
-        * reached(boatReach, 0.0, vec3(beam.x, 1.9, beam.y), world);
+        * reached(boatReach, 0.0, source, world);
     }
     #if AIR_DETAIL > 0
       for (int index = 0; index < ${SWEEPS}; index += 1) {

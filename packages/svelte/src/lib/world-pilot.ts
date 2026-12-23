@@ -1,4 +1,5 @@
 import type { WorldVehicle } from './types.js';
+import type { Waters } from './world-lake.js';
 import { createBoatPilot } from './world-boat.js';
 import { createPlanePilot, type Air } from './world-plane.js';
 
@@ -127,6 +128,8 @@ export interface PlaneReading {
   afloat: boolean;
   /** It has just crashed, and is back at a dock. */
   mishap: boolean;
+  /** It is at the edge of the lake, and brings itself round whatever is asked for. */
+  homing: boolean;
 }
 
 /** What someone who sails the boat wants to know. */
@@ -167,6 +170,8 @@ export interface Pilot {
   /** Ties up at an island, facing the open water: at once, or gently when it is there already. */
   moor(harbour: string, gently?: boolean): void;
   place(craft: Partial<Craft>): void;
+  /** Stays where it is until someone touches the helm. */
+  rest?(): void;
   /** The island whose dock is close enough to call at. */
   near(): string | null;
   /** What the instruments show, in the plane. */
@@ -195,7 +200,7 @@ export function passes(cx: number, cz: number, ax: number, az: number, bx: numbe
 export function createPilot(
   kind: WorldVehicle,
   harbours: Harbour[],
-  sea: { x: number; z: number; radius: number },
+  sea: Waters,
   /** Rocks that stand in the water. */
   rocks: Rock[] = [],
   world: {
@@ -210,5 +215,5 @@ export function createPilot(
     : createPlanePilot(harbours, sea, rocks, world.air);
 }
 
-export const groundAt = (harbours: Harbour[], x: number, z: number) =>
-  Math.max(0, ...harbours.map(({ levelAt, step }) => levelAt(x, z) * step));
+export const groundAt = (lands: Pick<Harbour, 'levelAt' | 'step'>[], x: number, z: number) =>
+  Math.max(0, ...lands.map(({ levelAt, step }) => levelAt(x, z) * step));

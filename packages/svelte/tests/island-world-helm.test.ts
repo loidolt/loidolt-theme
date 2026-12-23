@@ -324,11 +324,14 @@ describe('the helm of IslandWorld', () => {
       slip: 0,
       stall: false,
       mishap: false,
+      homing: true,
     } as PlaneReading);
     await takeHelm('Fly the Cessna');
     expect(await screen.findByText('Airspeed')).toBeInTheDocument();
     expect(screen.getByText('72')).toBeInTheDocument();
     expect(screen.getByText('210')).toBeInTheDocument();
+    // Without a word about it, it would seem that the controls are broken.
+    expect(screen.getByText('Mountains ahead: turning back to the lake.')).toBeInTheDocument();
     stage.reading.mockReturnValue(null);
   });
 

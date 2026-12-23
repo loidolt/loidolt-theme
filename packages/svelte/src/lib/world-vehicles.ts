@@ -1,8 +1,13 @@
+import type { Signal } from './world-lamps.js';
+
 /** What `createWorldStage` builds with: its meshes, and materials that follow the theme. */
 export interface WorldKit {
   THREE: any;
   mesh: (geometry: any, surface: any, x?: number, y?: number, z?: number) => any;
-  paint: (name: 'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone') => any;
+  paint: (
+    name: 'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone',
+    indoors?: boolean
+  ) => any;
   lamp: (color?: number) => any;
   /** The light around a lamp; with a width, it also falls on things. Of the lamp made last. */
   glow: (
@@ -14,6 +19,8 @@ export interface WorldKit {
     width?: number,
     blink?: number
   ) => void;
+  /** A light only seen from some directions, and the switch to turn it up and down with. */
+  signal: (parent: any, light: Signal) => { on: number };
 }
 
 /** A buoy that marks the way to a dock: red on one side, dark on the other. */

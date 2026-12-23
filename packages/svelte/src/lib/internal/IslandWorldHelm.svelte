@@ -409,6 +409,8 @@
           That was a hard landing. You are back at a dock.
         {:else if real && reading?.stall}
           Stalling: let the nose down.
+        {:else if reading?.homing}
+          {reading.afloat ? 'Too close to the shore' : 'Mountains ahead'}: turning back to the lake.
         {/if}
       </p>
     </div>
