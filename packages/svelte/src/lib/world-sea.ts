@@ -1,38 +1,31 @@
+import { AIR, AIR_UNIFORMS, LAMPLIGHT, NOISE } from './world-air.js';
 import type { Quality } from './world-quality.js';
 import { createRipples, type Ripples } from './world-ripples.js';
 import { drawRuffle } from './world-ruffle.js';
 import type { Shores } from './world-shore.js';
-import { NOISE, type Sky } from './world-sky.js';
+import type { Sky } from './world-sky.js';
 import { createWaves, WAVES, type Breeze } from './world-waves.js';
 import { WIND } from './world-wind.js';
-
-export const LIGHTS = 8;
 
 /** What each level draws: corners of the sea, the living water around a boat, and the extras. */
 const LEVELS: Record<
   Quality,
-  { around: number; growth: number; cells: number; cell: number; lamps: number; mirror: number; sharp: number }
+  {
+    around: number;
+    growth: number;
+    cells: number;
+    cell: number;
+    shadows: number;
+    mirror: number;
+    sharp: number;
+  }
 > = {
-  low: { around: 80, growth: 1.095, cells: 80, cell: 0.46, lamps: 3, mirror: 0, sharp: 1 },
-  medium: { around: 112, growth: 1.07, cells: 112, cell: 0.38, lamps: 5, mirror: 1, sharp: 2 },
-  high: { around: 160, growth: 1.05, cells: 144, cell: 0.32, lamps: LIGHTS, mirror: 2, sharp: 4 },
+  low: { around: 80, growth: 1.095, cells: 80, cell: 0.46, shadows: 0, mirror: 0, sharp: 1 },
+  medium: { around: 112, growth: 1.07, cells: 112, cell: 0.38, shadows: 1, mirror: 1, sharp: 2 },
+  high: { around: 160, growth: 1.05, cells: 144, cell: 0.32, shadows: 1, mirror: 2, sharp: 4 },
 };
 /** Units of the world that the drawing of small water covers, once for each time it is used. */
 const TILES = [13.7, 4.9] as const;
-
-const AIR = /* glsl */ `
-  vec3 skyAt(vec3 ray) {
-    float up = max(ray.y, 0.0);
-    vec3 colour = mix(horizon, zenith, smoothstep(0.0, 0.55, pow(up, 0.75)));
-    return mix(colour, sun, glare(max(dot(ray, direction), 0.0)) * risen * (1.0 - night * 0.65));
-  }
-  vec3 hazed(vec3 colour, vec3 at) {
-    vec3 off = at - cameraPosition;
-    float away = length(off);
-    vec3 far = mix(horizon, sun, glare(max(dot(off / away, direction), 0.0)) * risen * (1.0 - night * 0.65));
-    return mix(colour, far, smoothstep(clear, sight, away));
-  }
-`;
 
 export interface SeaOptions {
   sky: Sky;
@@ -91,6 +84,8 @@ export function createSea(THREE: any, options: SeaOptions) {
   let ripples!: Ripples;
   let pond: any = null;
   const uniforms = {
+    // The shadows the islands cast, which three.js fills in.
+    ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
     ...sky.uniforms,
     ...wind.uniforms,
     deep: { value: sky.now.deep },
@@ -107,14 +102,6 @@ export function createSea(THREE: any, options: SeaOptions) {
     pond: { value: null as any },
     /** Middle of the living water, its size, and half of what of it is used. */
     pondAt: { value: new THREE.Vector4(0, 0, 1, 1) },
-    clear: { value: 60 },
-    sight: { value: 200 },
-    glow: { value: 0 },
-    lights: { value: Array.from({ length: LIGHTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
-    warm: { value: new THREE.Color(0xffb45c) },
-    /** Where the boat's lamp is, and which way it shines. */
-    beam: { value: new THREE.Vector4() },
-    beamGlow: { value: 0 },
     rain: { value: 0 },
     /** What lies on the water and keeps the light off it: place, and direction of the bow. */
     hulls: { value: [new THREE.Vector4(1e6, 0, 1, 0), new THREE.Vector4(1e6, 0, 1, 0)] },
@@ -134,6 +121,7 @@ export function createSea(THREE: any, options: SeaOptions) {
 
   const material = new THREE.ShaderMaterial({
     uniforms,
+    lights: true,
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       varying vec3 world;
@@ -143,6 +131,8 @@ export function createSea(THREE: any, options: SeaOptions) {
       varying vec4 lean;
       ${shared}
       ${WIND}
+      #include <common>
+      #include <shadowmap_pars_vertex>
       void main() {
         rest = (modelMatrix * vec4(position, 1.0)).xz;
         vec4 shore = shoreAt(rest);
@@ -153,14 +143,16 @@ export function createSea(THREE: any, options: SeaOptions) {
         moved.y += surfAt(rest, shore).x + pondWater(rest + moved.xz).x;
         world = vec3(rest.x, 0.0, rest.y) + moved;
         lean = vec4(slope, pinch, gustAt(world.xz) * min(1.0, windFlow.w / 8.0));
-        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+        vec4 worldPosition = vec4(world, 1.0);
+        vec3 transformedNormal = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
+        #include <shadowmap_vertex>
+        gl_Position = projectionMatrix * viewMatrix * worldPosition;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 zenith, horizon, sun, direction, deep, shallow, foam, warm;
-      uniform float night, risen, clear, sight, glow, beamGlow, rain, time;
-      uniform vec4 lights[${LIGHTS}];
+      ${AIR_UNIFORMS}
+      uniform vec3 deep, shallow, foam;
+      uniform float rain;
       uniform vec4 hulls[2];
-      uniform vec4 beam;
       uniform vec2 drift;
       uniform sampler2D ruffle;
       varying vec3 world;
@@ -170,6 +162,15 @@ export function createSea(THREE: any, options: SeaOptions) {
       ${NOISE}
       uniform vec4 windFlow;
       ${AIR}
+      ${LAMPLIGHT}
+      #include <common>
+      #if SHADOWS > 0
+        #include <packing>
+        #include <bsdfs>
+        #include <lights_pars_begin>
+        #include <shadowmap_pars_fragment>
+        #include <shadowmask_pars_fragment>
+      #endif
       // Foam is solid where there is much of it, and only lace where there is little.
       float laced(float much, float lace) {
         return smoothstep(lace * 0.92 + 0.03, lace * 0.92 + 0.15, much);
@@ -202,15 +203,21 @@ export function createSea(THREE: any, options: SeaOptions) {
         tiny = (windFlow.xy * tiny.x + aside * tiny.y) * ruffled;
         vec3 normal = normalize(vec3(-slope.x * 1.5 - tiny.x, 1.0, -slope.y * 1.5 - tiny.y));
 
+        // What of the sun gets here, past the clouds and the islands.
+        float open = cloudShade(p);
+        #if SHADOWS > 0
+          open *= getShadowMask();
+        #endif
+
         // Painted in a few flat tones rather than one smooth one.
         float depth = smoothstep(0.2, 7.5, shore.x + (broad.a - 0.5) * 2.4);
         vec3 colour = mix(shallow, deep, floor(depth * 4.0 + 0.5) / 4.0 * 0.5 + depth * 0.5);
         float facing = dot(normal, normalize(vec3(direction.x, 0.55, direction.z)));
         float tone = smoothstep(0.24, 0.76, facing + (small.a - 0.5) * 0.08);
-        colour *= mix(0.72, 1.24, floor(tone * 4.0 + 0.5) / 4.0 * 0.55 + tone * 0.45) * (1.0 - gust * 0.16);
+        colour *= mix(0.72, 1.24, floor(tone * 4.0 + 0.5) / 4.0 * 0.55 + tone * 0.45) * (1.0 - gust * 0.16) * mix(0.62, 1.0, open);
         // Light that comes through the top of a wave.
         float through = max(dot(-back, direction), 0.0);
-        colour += shallow * smoothstep(0.08, 0.5, pinch) * (0.12 + through * 0.5) * risen * (1.0 - night * 0.7);
+        colour += shallow * smoothstep(0.08, 0.5, pinch) * (0.12 + through * 0.5) * open * risen * (1.0 - night * 0.7);
 
         // The sky in it, more of it the flatter one looks.
         float graze = pow(1.0 - max(dot(normal, back), 0.0), 4.0);
@@ -233,10 +240,10 @@ export function createSea(THREE: any, options: SeaOptions) {
         float toSun = max(dot(bounce, direction), 0.0);
         float dab = 0.5 * small.b + 0.3 * broad.b + 0.2 * small.a;
         float glint = smoothstep(0.62, 0.7, pow(toSun, 34.0) * 0.72 + dab * 0.34) * pow(toSun, 5.0);
-        colour = mix(colour, mix(sun, vec3(1.0), 0.3), glint * risen * mix(0.9, 0.3, night) * (1.0 - smoothstep(110.0, 260.0, away)));
+        colour = mix(colour, mix(sun, vec3(1.0), 0.3), glint * risen * open * mix(0.9, 0.3, night) * (1.0 - smoothstep(110.0, 260.0, away)));
 
         // Foam: on waves that break, on the shore, and behind whatever moves.
-        float bright = mix(1.0, 0.26, night);
+        float bright = mix(1.0, 0.26, night) * mix(0.72, 1.0, open);
         float lace = mix(small.b, broad.b, 0.35);
         float caps = smoothstep(0.2, 0.5, pinch + (broad.a - 0.5) * 0.22 + gust * 0.05) * fine;
         if (windFlow.z > 8.0) {
@@ -258,10 +265,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         for (int index = 0; index < 2; index += 1) {
           vec4 hull = hulls[index];
           vec2 off = p - hull.xy;
-          vec2 thrown = off + direction.xz / max(direction.y, 0.35) * 0.45;
           vec2 near = vec2(dot(off, hull.zw), dot(off, vec2(-hull.w, hull.z))) / vec2(1.7, 0.85);
-          vec2 shade = vec2(dot(thrown, hull.zw), dot(thrown, vec2(-hull.w, hull.z))) / vec2(1.75, 1.05);
-          colour *= 1.0 - max(fall(0.75, 1.3, length(near)) * 0.4, fall(0.7, 1.15, length(shade)) * 0.32 * risen);
+          colour *= 1.0 - fall(0.75, 1.3, length(near)) * 0.4;
         }
 
         // Rain draws small rings, each in its own square of the water.
@@ -278,46 +283,42 @@ export function createSea(THREE: any, options: SeaOptions) {
           colour = mix(colour, horizon * 0.8, rain * 0.12 * (1.0 - close));
         }
 
-        // Lamps, drawn out toward whoever is looking.
-        if (glow > 0.01) {
-          vec3 shine = vec3(0.0);
+        // Lamps light the water up, and lie in it drawn out toward whoever is looking.
+        if (glow > 0.001) {
           float broke = smoothstep(0.3, 0.7, small.a * 0.6 + broad.b * 0.4);
-          for (int index = 0; index < LAMPS; index += 1) {
+          float streaks = 0.0;
+          for (int index = 0; index < AIR_LAMPS; index += 1) {
             vec4 light = lights[index];
             if (light.w <= 0.0) continue;
             vec2 off = p - light.xz;
             vec2 toward = normalize(cameraPosition.xz - light.xz);
             float along = dot(off, toward);
             float across = dot(off, vec2(-toward.y, toward.x)) + (tiny.x + slope.x * 0.6) * 2.4;
-            float pool = exp(-dot(off, off) / (light.w * light.w * 0.5));
-            float streak = exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17);
-            shine += warm * (pool * 0.34 + streak * 0.6 * broke);
+            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * min(1.0, light.w * 0.5);
           }
-          vec2 ahead = p - beam.xy;
-          float reach = length(ahead);
-          float inBeam = smoothstep(0.84, 0.97, dot(ahead / max(reach, 0.01), beam.zw)) * smoothstep(0.2, 2.0, reach) * exp(-reach * 0.085);
-          shine += warm * inBeam * beamGlow * (0.34 + tone * 0.3 + white * 0.5);
-          colour += shine * glow;
+          colour += warm * streaks * 0.6 * broke * glow;
+          colour += lamplight(world, normal) * (0.3 + tone * 0.2 + white * 0.5);
         }
 
-        gl_FragColor = vec4(hazed(colour, world), 1.0);
+        gl_FragColor = vec4(dither(hazed(colour, world)), 1.0);
         #include <colorspace_fragment>
       }`,
   });
   const water = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  water.receiveShadow = true;
   water.frustumCulled = false;
   // After the land and the boats, so that nothing is worked out for water behind them.
   water.renderOrder = 1;
 
   let quality: Quality | null = null;
-  /** How much to draw. Can change at any time. */
+  /** How much to draw. Can change at any time, after the sky's own. */
   function setQuality(next: Quality) {
     if (next === quality) return;
     quality = next;
     const level = LEVELS[next];
     water.geometry.dispose();
     water.geometry = sheet(THREE, level.around, level.growth);
-    material.defines = { LAMPS: level.lamps, MIRROR: level.mirror };
+    material.defines = { ...sky.defines, SHADOWS: level.shadows, MIRROR: level.mirror };
     ruffle.anisotropy = level.sharp;
     ruffle.needsUpdate = true;
     material.needsUpdate = true;
