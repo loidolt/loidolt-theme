@@ -1810,6 +1810,7 @@ export async function createWorldStage(
     quality = level.quality;
     sharpen(level.sharpness);
     fall.setQuality(quality);
+    mist.setQuality(quality);
     const size = quality === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.setScalar(size);
