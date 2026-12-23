@@ -21,6 +21,8 @@ function build() {
     paint: of,
     lamp: (color?: number) => of(`lamp ${color}`),
     glow: () => {},
+    signal: () => ({ on: 0 }),
+    spill: () => {},
   });
 }
 const meshesOf = (object: THREE.Object3D) => {

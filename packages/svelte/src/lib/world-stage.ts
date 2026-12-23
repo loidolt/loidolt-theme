@@ -39,7 +39,7 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
-import { buildBuoy, buildDock, buildSock, buildStreamer } from './world-vehicles.js';
+import { buildBuoy, buildDock, buildSock, buildStreamer, type WorldKit } from './world-vehicles.js';
 import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
@@ -608,7 +608,7 @@ export async function createWorldStage(
     radius: number;
   }
 
-  const kit: PlaceKit & { mesh: any; paint: any } = {
+  const kit: PlaceKit & Omit<WorldKit, 'mesh' | 'paint'> & { mesh: any; paint: any } = {
     THREE,
     mesh,
     paint,
@@ -619,6 +619,8 @@ export async function createWorldStage(
     fabric,
     vanes,
     mouths,
+    signal: lamps.signal,
+    spill: lamps.spill,
     sweep: lamps.sweep,
     dress: sky.dress,
   };
@@ -979,7 +981,7 @@ export async function createWorldStage(
   });
 
   // The boat is always on its way between the islands, until someone takes the helm.
-  const { boat, trim } = buildSailboat(kit, sailcloth);
+  const { boat, trim, show } = buildSailboat(kit, sailcloth);
   const streamer = buildStreamer(kit, streaming, MASTHEAD.x, MASTHEAD.y);
   boat.add(streamer);
   lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
@@ -1191,6 +1193,7 @@ export async function createWorldStage(
     cessna.pose(flying.surfaces ?? {}, rudders);
     if (vehicle === 'plane') cessna.spin(seconds * (9 + (flying.throttle ?? 0) * 32));
     boatShade.lay(boat.position.y + 0.14);
+    show(sailing);
     if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 

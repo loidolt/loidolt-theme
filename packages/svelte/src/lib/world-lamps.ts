@@ -26,6 +26,34 @@ function rayGeometry(THREE: any, length: number, radius: number, block: number) 
   return cone;
 }
 
+/** A light that tells others which way a craft lies, and what it is doing. */
+export interface Signal {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  /** How wide its halo is. */
+  size: number;
+  /** The middle of where it shows: 0 is ahead, positive to starboard. */
+  facing?: number;
+  /** Radians across which it shows; all round if left out. */
+  arc?: number;
+}
+
+/**
+ * How bright boats and planes carry their lights: from dusk on, a little before the lamps ashore,
+ * and by day in fog and in heavy rain or snow.
+ */
+export const carried = (dark: number, haze: number) =>
+  Math.min(1, Math.max(0, (dark - 0.08) / 0.12, (haze - 0.52) / 0.1));
+
+/** How much of a light someone sees from a direction, with an edge that is a little soft. */
+export function shownTo(from: number, facing = 0, arc = 2 * Math.PI) {
+  if (arc >= 2 * Math.PI) return 1;
+  const off = Math.abs(Math.atan2(Math.sin(from - facing), Math.cos(from - facing)));
+  return Math.min(1, Math.max(0, (arc / 2 - off) / 0.07 + 0.5));
+}
+
 export function createLamps(THREE: any, sky: Sky) {
   /** Every lamp's glass, and how dark it has to be before someone lights it. */
   const glasses: Array<{ glass: any; onset: number }> = [];
@@ -90,6 +118,122 @@ export function createLamps(THREE: any, sky: Sky) {
     const { glass, onset } = glasses[glasses.length - 1];
     const at = new THREE.Vector3();
     glows.push({ made, size, width, onset, glass, blink, at, on: 0, away: 0, aboard: false });
+  }
+
+  // ---------- What boats and planes carry ----------
+  const signals: Array<{
+    set: { on: number };
+    of: Signal;
+    parent: any;
+    glass: any;
+    made: any;
+  }> = [];
+
+  /**
+   * A light that is only seen from where it shows. Set `on` to put it out or to let it come and
+   * go; when boats and planes carry lights at all is the same for each of them.
+   */
+  function signal(parent: any, of: Signal): { on: number } {
+    const { x, y, z, color, size } = of;
+    const glass = new THREE.MeshStandardMaterial({ color: 0x2f4a55, emissive: color });
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(Math.min(0.05, size * 0.06), 8, 6), glass);
+    const made = new THREE.Sprite(halo.clone());
+    made.material.color.set(color);
+    made.scale.setScalar(size);
+    made.renderOrder = 3;
+    for (const each of [lens, made]) {
+      each.position.set(x, y, z);
+      each.raycast = () => {};
+      parent.add(each);
+    }
+    const set = { on: 1 };
+    signals.push({ set, of, parent, glass, made });
+    return set;
+  }
+
+  const seen = new THREE.Vector3();
+  function showSignals(eye: any) {
+    const all = carried(dark, haze);
+    for (const { set, of, parent, glass, made } of signals) {
+      const on = all * set.on;
+      made.visible = on > 0.01;
+      glass.emissiveIntensity = 0;
+      if (!made.visible) continue;
+      const { elements: way } = parent.matrixWorld;
+      made.getWorldPosition(seen);
+      seen.subVectors(eye, seen);
+      const ahead = seen.x * way[0] + seen.y * way[1] + seen.z * way[2];
+      const aside = seen.x * way[8] + seen.y * way[9] + seen.z * way[10];
+      const shown = on * shownTo(Math.atan2(aside, ahead), of.facing, of.arc);
+      made.visible = shown > 0.01;
+      made.material.opacity = shown * Math.min(1, halo.opacity * 1.3);
+      made.scale.setScalar(of.size * (1 + haze * 0.6));
+      glass.emissiveIntensity = shown * 1.9;
+    }
+  }
+
+  /** Patches of colored light on the water, each with the signal it comes from. */
+  const pools: Array<{ pool: any; of: Signal; set: { on: number }; parent: any }> = [];
+  /** Lets the light of a signal fall on the water around it, for whoever can't see it directly. */
+  function spill(parent: any, of: Signal, set: { on: number }) {
+    const { color, facing = 0, arc = 2 * Math.PI } = of;
+    const geometry = new THREE.CircleGeometry(2.8, 20, -facing - arc / 2, arc);
+    geometry.rotateX(-Math.PI / 2);
+    const pool = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(color) }, on: { value: 0 } },
+        defines: { ARC: arc.toFixed(4), FACING: facing.toFixed(4) },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: /* glsl */ `
+          varying vec2 off;
+          void main() {
+            off = position.xz;
+            vec4 seen = modelViewMatrix * vec4(position, 1.0);
+            // A little closer than it is, so that no wave cuts through it.
+            seen.xyz *= 1.0 - min(0.5 / length(seen.xyz), 0.1);
+            gl_Position = projectionMatrix * seen;
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform vec3 color;
+          uniform float on;
+          varying vec2 off;
+          void main() {
+            float far = length(off) / 2.8;
+            vec2 ahead = vec2(cos(FACING), sin(FACING));
+            float angle = acos(clamp(dot(off / max(length(off), 0.001), ahead), -1.0, 1.0));
+            float edge = 1.0 - smoothstep(ARC * 0.2, ARC * 0.5, angle);
+            float near = smoothstep(0.02, 0.2, far) * pow(max(1.0 - far, 0.0), 1.7);
+            gl_FragColor = vec4(color * near * edge * on, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      })
+    );
+    pool.matrixAutoUpdate = false;
+    pool.visible = false;
+    pool.raycast = () => {};
+    pool.renderOrder = 2;
+    parent.add(pool);
+    pools.push({ pool, of, set, parent });
+  }
+  const spot = new THREE.Vector3();
+  const [level, turned] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  function showPools() {
+    for (const { pool, of, set, parent } of pools) {
+      const on = carried(dark, haze) * set.on * Math.min(1, dark) * 0.42;
+      pool.visible = on > 0.02;
+      if (!pool.visible) continue;
+      pool.material.uniforms.on.value = on;
+      // Level on the water, however far the craft leans.
+      const { elements: way } = parent.matrixWorld;
+      const heading = Math.atan2(-way[2], way[0]);
+      const place = spot.set(of.x, of.y, of.z).applyMatrix4(parent.matrixWorld);
+      level.makeRotationY(heading).setPosition(place.x, way[13] + 0.24, place.z);
+      pool.matrix.multiplyMatrices(turned.copy(parent.matrixWorld).invert(), level);
+    }
   }
 
   /** Light on its way through the air: soft at the edges, and more of it the hazier it is. */
@@ -172,7 +316,9 @@ export function createLamps(THREE: any, sky: Sky) {
   const places: Array<Glow | null> = Array.from({ length: LAMPS }, () => null);
   const surveyed: Array<Glow | null> = [];
   const berth = { x: NaN, z: NaN };
-  const isGlass = (material: any) => glasses.some(({ glass }) => glass === material);
+  const isGlass = (material: any) =>
+    glasses.some(({ glass }) => glass === material) ||
+    signals.some(({ glass }) => glass === material);
 
   /** Takes in all that stands around, once it has been built. */
   function enclose(object: any, middle: { x: number; z: number }, size: number) {
@@ -225,6 +371,8 @@ export function createLamps(THREE: any, sky: Sky) {
     beam.value.set(boat.x, boat.z, Math.cos(boat.heading), Math.sin(boat.heading));
     clock += seconds;
     for (const each of turnings) each.rotation.y += seconds * 0.45;
+    showSignals(eye);
+    showPools();
     let houses = 0;
     for (const each of glows) {
       const { made, glass, turning, blink, at } = each;
@@ -274,7 +422,7 @@ export function createLamps(THREE: any, sky: Sky) {
     sky.uniforms.boatReach.value.dispose();
   }
 
-  return { lamp, glow, sweep, headlamp, enclose, obstruct, light, step, dispose };
+  return { lamp, glow, signal, spill, sweep, headlamp, enclose, obstruct, light, step, dispose };
 }
 
 /**

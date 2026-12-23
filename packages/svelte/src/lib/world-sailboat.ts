@@ -1,4 +1,4 @@
-import type { Rig } from './world-pilot.js';
+import type { Craft, Rig } from './world-pilot.js';
 import type { WorldKit } from './world-vehicles.js';
 
 /** Where the mast stands, and what hangs on it. Lengths are in world units; the bow is along x. */
@@ -13,6 +13,8 @@ const CLOTH = [7, 7];
 /** Where the streamer flies, and the lamp that lights the way. */
 export const MASTHEAD = { x: MAST.x, y: MAST.top + 0.06 };
 export const BOW_LAMP = { x: 1.5, y: 1.0 };
+/** How far round from the bow a light at the side shows: to just behind abeam. */
+const SIDELIGHT = (112.5 * Math.PI) / 180;
 
 type Point = [number, number, number];
 
@@ -130,7 +132,10 @@ export function letThrough(material: any) {
  * A small gaff-rigged sailboat with a cabin, a bowsprit and a lamp at the bow. `trim` sets its
  * sails and tiller, and says whether anything about them has moved.
  */
-export function buildSailboat({ THREE, mesh, paint, lamp, glow }: WorldKit, sailcloth: any) {
+export function buildSailboat(
+  { THREE, mesh, paint, lamp, glow, signal, spill }: WorldKit,
+  sailcloth: any
+) {
   const boat = new THREE.Group();
   const still = new THREE.Group();
 
@@ -255,8 +260,42 @@ export function buildSailboat({ THREE, mesh, paint, lamp, glow }: WorldKit, sail
   lens.rotation.z = -Math.PI / 2;
   still.add(lens);
   glow(boat, BOW_LAMP.x + 0.02, BOW_LAMP.y, 0, 1.6);
-  still.add(mesh(new THREE.SphereGeometry(0.06, 8, 6), lamp(0xffe2a0), MAST.x, MAST.top + 0.03));
-  glow(boat, MAST.x, MAST.top + 0.03, 0, 1.5, 2.4);
+  // What is aboard and the water around it are lit from a lantern in the cockpit.
+  still.add(mesh(new THREE.SphereGeometry(0.05, 8, 6), lamp(0xffe2a0), -0.62, 0.98));
+  glow(boat, -0.62, 1, 0, 0.7, 2.4);
+  // The lights a boat has to carry: under way red to port, green to starboard and white astern,
+  // with a white one ahead on the mast under engine; at rest a single white one that shows all round.
+  const white = 0xfff1d6;
+  const side = (way: number, color: number) => {
+    box(0.2, 0.13, 0.02, paint('ink'), 0.42, 0.78, way * 0.5);
+    const arc = SIDELIGHT;
+    const facing = (way * arc) / 2;
+    const of = { x: 0.44, y: 0.85, z: way * 0.55, color, size: 0.95, facing, arc };
+    const set = signal(boat, of);
+    spill(boat, of, set);
+    return set;
+  };
+  const signals = {
+    port: side(-1, 0xff3b2a),
+    starboard: side(1, 0x2fff7c),
+    stern: signal(boat, {
+      ...{ x: -1.46, y: 0.86, z: 0, color: white, size: 0.9 },
+      ...{ facing: Math.PI, arc: 2 * (Math.PI - SIDELIGHT) },
+    }),
+    steaming: signal(boat, {
+      ...{ x: MAST.x + 0.08, y: 2.7, z: 0, color: white, size: 1.1 },
+      ...{ facing: 0, arc: 2 * SIDELIGHT },
+    }),
+    riding: signal(boat, { x: MAST.x, y: MAST.top + 0.03, z: 0, color: white, size: 1.2 }),
+  };
+  /** Shows the lights for what it is doing. */
+  function show({ moored = false, rig }: Craft) {
+    const way = moored ? 0 : 1;
+    for (const each of ['port', 'starboard', 'stern'] as const) signals[each].on = way;
+    // Whoever has the sails up counts as sailing, whatever the engine does.
+    signals.steaming.on = way * Math.max(0, 1 - (rig?.hoist ?? 0) * 2);
+    signals.riding.on = 1 - way;
+  }
   for (const part of weld(THREE, mesh, still)) boat.add(part);
 
   // ---------- What moves ----------
@@ -343,7 +382,7 @@ export function buildSailboat({ THREE, mesh, paint, lamp, glow }: WorldKit, sail
     return true;
   }
   trim({ hoist: 1, boom: 0.35, jib: 0.35, fill: 1, flutter: 0, reef: 0 }, 0);
-  return { boat, trim };
+  return { boat, trim, show };
 }
 
 /** Makes one mesh of all that has the same material, so that a boat isn't drawn in fifty parts. */

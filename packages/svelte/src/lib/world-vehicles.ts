@@ -1,3 +1,5 @@
+import type { Signal } from './world-lamps.js';
+
 /** What `createWorldStage` builds with: its meshes, and materials that follow the theme. */
 export interface WorldKit {
   THREE: any;
@@ -14,6 +16,10 @@ export interface WorldKit {
     width?: number,
     blink?: number
   ) => void;
+  /** A light a craft carries, to be seen from some sides only. */
+  signal: (parent: any, of: Signal) => { on: number };
+  /** Lets the light of a signal fall on the water around it. */
+  spill: (parent: any, of: Signal, set: { on: number }) => void;
 }
 
 /** A buoy that marks the way to a dock: red on one side, dark on the other. */
