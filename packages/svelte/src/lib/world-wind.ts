@@ -15,6 +15,8 @@ export interface Wind {
   readonly z: number;
   /** Steady speed, which follows the report over some seconds. */
   readonly speed: number;
+  /** The angle it is turning to, or already has. */
+  readonly to: number;
   /** What a gust adds right now where the camera is. */
   readonly gust: number;
 }
@@ -51,11 +53,13 @@ function patch(x: number, z: number, wayX: number, wayZ: number, phase: readonly
 export const WIND = /* glsl */ `
   // The way it blows along x and z, its steady speed, and what a full gust adds to that.
   uniform vec4 windFlow;
+  // The way the gusts lie. They don't turn with the wind, or far ones would race over the world.
+  uniform vec2 windGrain;
   // How far the gusts have come, twice, and how far whatever flutters has.
   uniform vec3 windPhase;
   float gustAt(vec2 p) {
-    float along = dot(p, windFlow.xy);
-    float across = p.y * windFlow.x - p.x * windFlow.y;
+    float along = dot(p, windGrain);
+    float across = p.y * windGrain.x - p.x * windGrain.y;
     float front = 0.5 + 0.5 * sin(along * ${WAVES[0]} - windPhase.x + 1.6 * sin(across * 0.06));
     float group = 0.5 + 0.5 * sin(along * ${WAVES[1]} - windPhase.y + across * 0.047);
     return smoothstep(0.18, 0.8, front * (0.35 + 0.65 * group));
@@ -66,11 +70,14 @@ export const WIND = /* glsl */ `
 export function createWind(THREE: any, calm = false) {
   const uniforms = {
     windFlow: { value: new THREE.Vector4(1, 0, 0, 0) },
+    windGrain: { value: new THREE.Vector2(1, 0) },
     windPhase: { value: new THREE.Vector3() },
     /** How far the air has moved, for what drifts along with it. */
     windDrift: { value: new THREE.Vector2() },
   };
-  const now = { x: 1, z: 0, speed: 0, gust: 0 };
+  const now = { x: 1, z: 0, speed: 0, gust: 0, to: 0 };
+  /** The way the gusts lie, and how much of them there is: they fade before they lie anew. */
+  const grain = { angle: 0, x: 1, z: 0, much: 1 };
   const phase = [0, 0];
   let [angle, extra, flutter] = [0, 0, 0];
   const goal = { angle: 0, speed: 0, extra: 0 };
@@ -78,8 +85,13 @@ export function createWind(THREE: any, calm = false) {
   function apply() {
     now.x = Math.cos(angle);
     now.z = Math.sin(angle);
-    uniforms.windFlow.value.set(now.x, now.z, now.speed, calm ? 0 : extra);
+    uniforms.windFlow.value.set(now.x, now.z, now.speed, calm ? 0 : extra * grain.much);
+    uniforms.windGrain.value.set(grain.x, grain.z);
     uniforms.windPhase.value.set(phase[0], phase[1], flutter);
+  }
+
+  function lie(at: number) {
+    Object.assign(grain, { angle: at, x: Math.cos(at), z: Math.sin(at) });
   }
 
   /** Takes a new report. It comes about by itself, or `atOnce`. */
@@ -88,15 +100,18 @@ export function createWind(THREE: any, calm = false) {
     // Even steady wind is never quite steady.
     goal.extra = Math.max((gusts ?? 0) - goal.speed, goal.speed * 0.2);
     goal.angle = (from * Math.PI) / 180 + Math.PI / 2;
+    now.to = goal.angle;
     if (!atOnce) return;
     now.speed = goal.speed;
     extra = goal.extra;
     angle = goal.angle;
+    lie(angle);
     apply();
   }
 
   /** Extra speed at a point, in metres per second. */
-  const gustAt = (x: number, z: number) => (calm ? 0 : extra * patch(x, z, now.x, now.z, phase));
+  const gustAt = (x: number, z: number) =>
+    calm ? 0 : extra * grain.much * patch(x, z, grain.x, grain.z, phase);
 
   /**
    * All of the wind at a point, gusts included. Higher up it blows harder, by up to two fifths,
@@ -105,8 +120,8 @@ export function createWind(THREE: any, calm = false) {
   function airAt(x: number, z: number, height = 0): Air {
     const up = Math.max(0, height);
     const speed = (now.speed + gustAt(x, z)) * (1 + 0.4 * (1 - Math.exp(-up / 8)));
-    const along = x * now.x + z * now.z;
-    const across = z * now.x - x * now.z;
+    const along = x * grain.x + z * grain.z;
+    const across = z * grain.x - x * grain.z;
     const rise =
       Math.sin(along * WAVES[0] * 2 - phase[0] * 2 + across * 0.09) * 0.6 +
       Math.sin(along * WAVES[1] * 3 - phase[1] * 3 - across * 0.13) * 0.4;
@@ -121,6 +136,11 @@ export function createWind(THREE: any, calm = false) {
     extra += (goal.extra - extra) * share;
     const turn = (((goal.angle - angle) % TURN) + TURN * 1.5) % TURN;
     angle += (turn - Math.PI) * share;
+    const off = Math.abs(Math.sin((goal.angle - grain.angle) / 2)) * 2;
+    if (off > 0.1) {
+      grain.much = Math.max(0, grain.much - seconds / 2);
+      if (grain.much === 0) lie(goal.angle);
+    } else grain.much = Math.min(1, grain.much + seconds / 2);
     const travel = (now.speed + extra * 0.5) * PACE * seconds;
     WAVES.forEach((wave, at) => (phase[at] = (phase[at] + travel * wave) % TURN));
     apply();
