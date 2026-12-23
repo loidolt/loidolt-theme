@@ -3,6 +3,8 @@
 export interface Ripples {
   /** Keeps the patch of living water around a point. */
   follow(x: number, z: number): void;
+  /** Stops the ripples where they are, or lets them run on. */
+  setCalm(calm: boolean): void;
   /** Pushes the water up, or down with a negative amount, in world units. */
   push(x: number, z: number, radius: number, amount: number): void;
   /** Leaves foam behind, 0–1. */
@@ -178,6 +180,7 @@ export function createRipples(
 
   return {
     follow,
+    setCalm: (next) => (calm = next),
     push(x, z, radius, amount) {
       if (!calm) dab(heights, x, z, radius, amount, 0.5);
     },
