@@ -19,6 +19,8 @@
       id: 'robin',
       name: 'Robin',
       description: 'Furniture and small electronics',
+      theme: 'airfield',
+      tint: 'teal',
       places: [
         {
           id: 'wood',
@@ -35,7 +37,24 @@
           href: HOME,
           items: [item('lamp', 'Reading lamp')],
         },
-        { id: 'about', kind: 'cabin', label: 'About', href: HOME },
+        { id: 'about', kind: 'tower', label: 'About', href: HOME },
+      ],
+    },
+    {
+      id: 'ann',
+      name: 'Ann',
+      description: 'Trails and races',
+      theme: 'resort',
+      tint: 'purple',
+      places: [
+        {
+          id: 'races',
+          kind: 'lodge',
+          label: 'Races',
+          href: HOME,
+          items: [{ ...item('hill', 'Hill climb'), shape: 'medal' }],
+        },
+        { id: 'about', kind: 'lookout', label: 'About', href: HOME },
       ],
     },
   ];
