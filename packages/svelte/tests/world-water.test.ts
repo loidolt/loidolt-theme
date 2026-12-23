@@ -43,7 +43,7 @@ describe('the waves', () => {
     const waves = createWaves(shores);
     let most = 0;
     for (let index = 0; index < 400; index += 1) {
-      waves.update(0.1, { x: 1, z: 0, speed }, NEAR);
+      waves.update(0.1, { x: 1, z: 0, speed });
       most = Math.max(most, Math.abs(waves.heightAt(index % 7, index % 11)));
     }
     return most;
@@ -59,10 +59,10 @@ describe('the waves', () => {
   it('do not jump when the wind turns, even far from the middle of the world', () => {
     const waves = createWaves(open());
     const near = { x: 400, z: -300 };
-    waves.update(1 / 60, { x: 1, z: 0, speed: 8 }, near);
+    waves.update(1 / 60, { x: 1, z: 0, speed: 8 });
     let before = waves.heightAt(near.x, near.z);
     for (let index = 0; index < 600; index += 1) {
-      waves.update(1 / 60, { x: 0, z: -1, speed: 14 }, near);
+      waves.update(1 / 60, { x: 0, z: -1, speed: 14 });
       const height = waves.heightAt(near.x, near.z);
       expect(Math.abs(height - before)).toBeLessThan(0.06);
       before = height;
@@ -70,11 +70,49 @@ describe('the waves', () => {
     expect(waves.heading).toBeLessThan(-0.9);
   });
 
+  it('never race when the wind turns, however far away one looks', () => {
+    /** The fastest the water rises or falls at a place in 25 seconds. */
+    const fastest = (first: { x: number; z: number }, then: { x: number; z: number }) => {
+      const waves = createWaves(open());
+      waves.update(0, { ...first, speed: 9 });
+      let before = waves.heightAt(700, 500);
+      let most = 0;
+      for (let index = 0; index < 1500; index += 1) {
+        waves.update(1 / 60, { ...then, speed: 9 });
+        const height = waves.heightAt(700, 500);
+        most = Math.max(most, Math.abs(height - before) * 60);
+        before = height;
+      }
+      return most;
+    };
+    const steady = fastest({ x: 1, z: 0 }, { x: 1, z: 0 });
+    expect(fastest({ x: 1, z: 0 }, { x: -0.8, z: 0.6 })).toBeLessThan(steady * 1.4);
+  });
+
+  it('come round to the new wind without the sea going flat', () => {
+    const waves = createWaves(open());
+    const heights = () => {
+      let sum = 0;
+      for (let at = 2; at < 24; at += 4) sum += waves.trains[at] ** 2;
+      return Math.sqrt(sum);
+    };
+    waves.update(0, { x: 1, z: 0, speed: 9 });
+    const usual = heights();
+    let least = usual;
+    for (let index = 0; index < 1800; index += 1) {
+      waves.update(1 / 60, { x: 0, z: 1, speed: 9 });
+      least = Math.min(least, heights());
+    }
+    expect(least).toBeGreaterThan(usual * 0.4);
+    expect(Math.atan2(waves.trains[1], waves.trains[0])).toBeCloseTo(Math.PI / 2 - 0.42);
+    expect(heights()).toBeCloseTo(usual);
+  });
+
   it('stand still when no time passes', () => {
     const waves = createWaves(island());
-    waves.update(0, { x: 1, z: 0, speed: 6 }, NEAR);
+    waves.update(0, { x: 1, z: 0, speed: 6 });
     const height = waves.heightAt(-8, 3);
-    waves.update(0, { x: 1, z: 0, speed: 6 }, NEAR);
+    waves.update(0, { x: 1, z: 0, speed: 6 });
     expect(waves.heightAt(-8, 3)).toBeCloseTo(height, 8);
   });
 });

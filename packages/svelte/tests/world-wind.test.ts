@@ -56,6 +56,20 @@ describe('the wind', () => {
     expect(Math.max(...seen)).toBeLessThanOrEqual(10.001);
   });
 
+  it('turns without sweeping far gusts over the world', () => {
+    const wind = createWind(THREE);
+    wind.set({ speed: 6, gusts: 12, from: 250 }, true);
+    wind.set({ speed: 6, gusts: 12, from: 20 });
+    let before = wind.gustAt(600, 400);
+    for (let step = 0; step < 1500; step += 1) {
+      wind.update(1 / 60, { x: 0, z: 0 });
+      const gust = wind.gustAt(600, 400);
+      expect(Math.abs(gust - before) * 60).toBeLessThan(12);
+      before = gust;
+    }
+    expect(wind.now.x).toBeCloseTo(Math.cos((110 * Math.PI) / 180), 1);
+  });
+
   it('carries a gust along with it', () => {
     const wind = createWind(THREE);
     wind.set({ speed: 10, gusts: 10, from: 270 }, true);
