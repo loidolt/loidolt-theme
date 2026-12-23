@@ -1,4 +1,8 @@
 import type { WorldItem, WorldPlace } from './types.js';
+import { crownOf, type ThemedKind, buildLandmark, LANDMARKS } from './world-crowns.js';
+import { joiner, type Joiner, type Turn } from './world-join.js';
+import { smallAnimal, smallCar, smallRocket } from './world-toys.js';
+import { DEPTH, flat, gable, beamsUnder, THICK } from './world-roofs.js';
 
 /**
  * The buildings of an `IslandWorld`: one for each section of an island, all to the same scale. Those
@@ -6,7 +10,20 @@ import type { WorldItem, WorldPlace } from './types.js';
  */
 
 export type PlacePaint =
-  'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone' | 'foam';
+  | 'paper'
+  | 'ink'
+  | 'accent'
+  | 'wood'
+  | 'bark'
+  | 'leaf'
+  | 'slate'
+  | 'stone'
+  | 'foam'
+  | 'sun'
+  | 'red'
+  | 'sky'
+  | 'lime'
+  | 'trail';
 
 /** What the world lends the buildings: its paints, lamps and textures. */
 export interface PlaceKit {
@@ -14,10 +31,19 @@ export interface PlaceKit {
   mesh(geometry: any, surface: any, x?: number, y?: number, z?: number): any;
   /** `indoors` gives a material that snow never covers. */
   paint(name: PlacePaint, indoors?: boolean): any;
-  /** Glass that shines at night. */
-  lamp(color?: number): any;
+  /** Glass that shines at night, and what color it has by day. */
+  lamp(color?: number, unlit?: number): any;
   /** A soft disc of light around a lamp. */
-  glow(parent: any, x: number, y: number, z: number, size: number, width?: number): void;
+  glow(
+    parent: any,
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    width?: number,
+    /** Its light comes and goes slowly, in a time of its own. */
+    blink?: number
+  ): void;
   picture(src: string, ready: (texture: any) => void): void;
   /** A small island of cut sheets. */
   relief(seed: string, palette: string, levels: number, span: number, detail: number): any;
@@ -58,90 +84,22 @@ type Kind = WorldPlace['kind'];
 /** Height of the floor and of the walls on it. */
 const FLOOR = 0.12;
 const WALL = 1;
-const THICK = 0.09;
-const DEPTH = 2.1;
 /** Behind the middle, so that the front has level ground to fold down on. */
 const BACK = -1.55;
 const FRONT = BACK + DEPTH;
 const FRONT_HEIGHT = WALL - 0.04;
 
-const closedKinds: Kind[] = ['lighthouse', 'post'];
+const isClosed = (kind: Kind): kind is 'lighthouse' | 'post' | keyof typeof LANDMARKS =>
+  kind === 'lighthouse' || kind === 'post' || kind in LANDMARKS;
 const widthOf = (kind: Kind, items: number) => (kind === 'cabin' && items <= 3 ? 2.5 : 3);
 
 /** Level ground a building needs, known before it is built. */
 export function placeRadius(kind: Kind, items: number): number {
-  if (closedKinds.includes(kind)) return 1.35;
+  if (isClosed(kind)) return 1.35;
   return Math.hypot(widthOf(kind, items) / 2 + 0.1, BACK - 0.1);
 }
 
-type Turn = [number, number, number];
-
-/** Collects shapes and joins those of one paint, so that a building is only a few meshes. */
-function joiner(kit: PlaceKit, parent: any) {
-  const { THREE } = kit;
-  const heaps = new Map<any, any[]>();
-  const add = (surface: any, geometry: any, x = 0, y = 0, z = 0, turn: Turn = [0, 0, 0]) => {
-    const loose = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (loose !== geometry) geometry.dispose();
-    loose.applyMatrix4(
-      new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)),
-        new THREE.Vector3(1, 1, 1)
-      )
-    );
-    heaps.set(surface, [...(heaps.get(surface) ?? []), loose]);
-  };
-  return {
-    parent,
-    add,
-    /** A box that stands on `y`. */
-    box: (
-      surface: any,
-      [w, h, d]: [number, number, number],
-      x = 0,
-      y = 0,
-      z = 0,
-      turn: Turn = [0, 0, 0]
-    ) => add(surface, new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), x, y, z, turn),
-    /** A round post that stands on `y`. */
-    rod: (
-      surface: any,
-      [low, high, h, sides]: [number, number, number, number],
-      x = 0,
-      y = 0,
-      z = 0,
-      turn: Turn = [0, 0, 0]
-    ) =>
-      add(
-        surface,
-        new THREE.CylinderGeometry(high, low, h, sides).translate(0, h / 2, 0),
-        x,
-        y,
-        z,
-        turn
-      ),
-    done() {
-      for (const [surface, parts] of heaps) {
-        const joined = new THREE.BufferGeometry();
-        for (const name of ['position', 'normal']) {
-          const length = parts.reduce((sum, part) => sum + part.attributes[name].array.length, 0);
-          const values = new Float32Array(length);
-          let at = 0;
-          for (const part of parts) {
-            values.set(part.attributes[name].array, at);
-            at += part.attributes[name].array.length;
-          }
-          joined.setAttribute(name, new THREE.BufferAttribute(values, 3));
-        }
-        for (const part of parts) part.dispose();
-        parent.add(kit.mesh(joined, surface));
-      }
-      heaps.clear();
-    },
-  };
-}
-type Joiner = ReturnType<typeof joiner>;
+export type Panes = ReturnType<typeof glazier>;
 
 /** Windows: glass for the night, and a warm pane over it for when someone points at the place. */
 function glazier(kit: PlaceKit) {
@@ -189,78 +147,9 @@ function glazier(kit: PlaceKit) {
   };
 }
 
-/** A pitched roof along x with rows of shingles, its gables and the boards under it. */
-function gable(kit: PlaceKit, to: Joiner, width: number, high: number, colour: PlacePaint) {
-  const { THREE } = kit;
-  const half = DEPTH / 2;
-  const slope = Math.atan2(high, half);
-  const long = Math.hypot(high, half) + 0.16;
-  const rows = 4;
-  const row = long / rows;
-  for (const side of [1, -1]) {
-    // From the ridge down; each row lies on the one below it.
-    const lay = (
-      surface: any,
-      w: number,
-      from: number,
-      length: number,
-      thick: number,
-      up: number
-    ) => {
-      const shape = new THREE.BoxGeometry(w, thick, length);
-      shape.translate(0, up + thick / 2, side * (from + length / 2));
-      to.add(surface, shape, 0, high, half, [side * slope, 0, 0]);
-    };
-    lay(kit.paint('wood', true), width + 0.16, 0, long - 0.03, 0.04, 0);
-    for (let index = 0; index < rows; index += 1) {
-      lay(kit.paint(colour), width + 0.2, index * row, row + 0.03, 0.05, 0.075 - index * 0.012);
-    }
-  }
-  // Rafters, for when it stands open.
-  for (let index = 0; index < 4; index += 1) {
-    const x = (index - 1.5) * (width / 4);
-    for (const side of [1, -1]) {
-      const rafter = new THREE.BoxGeometry(0.06, 0.05, long - 0.22);
-      rafter.translate(0, -0.02, side * (long / 2 - 0.06));
-      to.add(kit.paint('bark', true), rafter, x, high, half, [side * slope, 0, 0]);
-    }
-  }
-  to.box(kit.paint('bark'), [width + 0.24, 0.07, 0.13], 0, high + 0.1, half);
-  const shape = new THREE.Shape([
-    new THREE.Vector2(-half, 0),
-    new THREE.Vector2(half, 0),
-    new THREE.Vector2(0, high),
-  ]);
-  for (const side of [-1, 1]) {
-    const wall = new THREE.ExtrudeGeometry(shape, { depth: THICK, bevelEnabled: false });
-    wall.translate(0, 0, -THICK / 2);
-    to.add(kit.paint('wood'), wall, side * (width / 2 - THICK / 2), 0, half, [0, Math.PI / 2, 0]);
-  }
-}
-
-/** Beams under a flat roof, thin enough to lie on the walls. */
-function beamsUnder(kit: PlaceKit, to: Joiner, width: number) {
-  for (let index = 0; index < 5; index += 1) {
-    const x = (index - 2) * (width / 5.4);
-    to.box(kit.paint('bark', true), [0.07, 0.05, DEPTH - 0.3], x, -0.05, DEPTH / 2);
-  }
-}
-
-/** A flat roof with an edge around it, for what stands on top. */
-function flat(kit: PlaceKit, to: Joiner, width: number, colour: PlacePaint) {
-  const half = DEPTH / 2;
-  beamsUnder(kit, to, width);
-  to.box(kit.paint('wood', true), [width + 0.1, 0.05, DEPTH + 0.1], 0, 0, half);
-  to.box(kit.paint(colour), [width + 0.2, 0.1, DEPTH + 0.2], 0, 0.05, half);
-  for (const side of [-1, 1]) {
-    to.box(kit.paint('bark'), [0.09, 0.09, DEPTH + 0.2], side * (width / 2 + 0.055), 0.15, half);
-    to.box(kit.paint('bark'), [width + 0.02, 0.09, 0.09], 0, 0.15, half + side * (half + 0.055));
-  }
-}
-
 /** Walls, look and landmark of each kind with an inside. */
 const LOOKS: Record<
-  Exclude<Kind, 'lighthouse' | 'post'>,
+  Exclude<Kind, 'lighthouse' | 'post' | keyof typeof LANDMARKS>,
   { wall: PlacePaint; trim: PlacePaint; height: number }
 > = {
   cabin: { wall: 'wood', trim: 'bark', height: 2.3 },
@@ -270,6 +159,14 @@ const LOOKS: Record<
   station: { wall: 'leaf', trim: 'paper', height: 3.2 },
   clubhouse: { wall: 'foam', trim: 'slate', height: 2.7 },
   observatory: { wall: 'stone', trim: 'paper', height: 2.7 },
+  lodge: { wall: 'wood', trim: 'bark', height: 3.1 },
+  hangar: { wall: 'paper', trim: 'slate', height: 2.7 },
+  garage: { wall: 'sun', trim: 'paper', height: 2.7 },
+  bandstand: { wall: 'foam', trim: 'accent', height: 3 },
+  cutshop: { wall: 'wood', trim: 'ink', height: 2.5 },
+  firehouse: { wall: 'red', trim: 'paper', height: 3.7 },
+  dome: { wall: 'foam', trim: 'slate', height: 3.1 },
+  stable: { wall: 'sun', trim: 'bark', height: 3.2 },
 };
 
 /** The roof of a kind and what makes it known from the sea. The roof turns with the lid. */
@@ -483,6 +380,8 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     banner.castShadow = false;
     yard.parent.add(banner);
     kit.vanes.push(banner);
+  } else if (kind !== 'observatory') {
+    crownOf[kind as ThemedKind](kit, { width, lid, yard, glass });
   } else {
     flat(kit, lid, width, 'stone');
     lid.rod(paint('paper'), [0.96, 0.96, 0.22, 16], 0, 0.14, half);
@@ -631,7 +530,7 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
       to.rod(indoors(colours[index]), [0.045, 0.055, 0.12, 8], x, y, z + off);
     }
   };
-  if (kind === 'cabin' || kind === 'observatory') {
+  if (kind === 'cabin' || kind === 'observatory' || kind === 'lodge' || kind === 'dome') {
     books(left);
     to.rod(indoors('accent'), [0.05, 0.065, 0.1, 8], right.x, right.y, right.z);
     to.add(
@@ -652,7 +551,7 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
         to.rod(indoors('ink'), [0.075, 0.075, 0.015, 10], each.x, each.y + 0.075, at + 0.1, turned);
       }
     }
-  } else if (kind === 'clubhouse') {
+  } else if (kind === 'clubhouse' || kind === 'bandstand') {
     for (const off of [-0.17, 0.12]) cup(kit, to, left.x, left.y, left.z + off, 0.5);
     books(right);
   } else if (kind === 'station') {
@@ -671,7 +570,7 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
 }
 
 /** Lighthouse, with the keeper's shed at its foot. */
-function buildLighthouse(kit: PlaceKit, group: any, panes: ReturnType<typeof glazier>) {
+function buildLighthouse(kit: PlaceKit, group: any, panes: Panes) {
   const { THREE, paint } = kit;
   const to = joiner(kit, group);
   to.rod(paint('stone'), [0.86, 0.74, 0.62, 9], 0, -0.4);
@@ -734,7 +633,7 @@ function buildLighthouse(kit: PlaceKit, group: any, panes: ReturnType<typeof gla
 }
 
 /** A post office of one room, with its mailbox out in front. */
-function buildPost(kit: PlaceKit, group: any, panes: ReturnType<typeof glazier>) {
+function buildPost(kit: PlaceKit, group: any, panes: Panes) {
   const { THREE, paint } = kit;
   const to = joiner(kit, group);
   const z = -0.42;
@@ -793,9 +692,11 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
   const count = Math.min(MOST_ITEMS, place.items?.length ?? 0);
   const radius = placeRadius(kind, count);
   const warm = panes.warm;
-  if (kind === 'lighthouse' || kind === 'post') {
-    (kind === 'post' ? buildPost : buildLighthouse)(kit, group, panes);
-    const height = kind === 'post' ? 2.1 : 3.9;
+  if (isClosed(kind)) {
+    let height = kind === 'post' ? 2.1 : 3.9;
+    if (kind === 'post') buildPost(kit, group, panes);
+    else if (kind === 'lighthouse') buildLighthouse(kit, group, panes);
+    else height = buildLandmark(kit, kind, group, panes);
     return { group, open: () => {}, warm, stands: [], room: null, height, radius };
   }
 
@@ -843,7 +744,13 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
     leaf.box(trim, [0.05, FRONT_HEIGHT, 0.03], each * 0.3, 0, 0);
     panes.window(leaf, 0.44, 0.38, each * (across / 4 + 0.13), 0.4, -0.01);
   }
-  leaf.box(paint(look.wall === 'accent' ? 'ink' : 'accent'), [0.5, 0.78, 0.035], 0, 0, 0);
+  leaf.box(
+    paint(look.wall === 'accent' || look.wall === 'red' ? 'ink' : 'accent'),
+    [0.5, 0.78, 0.035],
+    0,
+    0,
+    0
+  );
   leaf.box(trim, [0.58, 0.05, 0.04], 0, 0.78, 0);
   leaf.add(paint('paper'), new THREE.SphereGeometry(0.03, 6, 5), 0.17, 0.38, 0.03);
   leaf.done();
@@ -980,6 +887,25 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
     to.add(indoors('accent'), disc, 0, 0.2, -0.035, [-0.14, 0, 0]);
     const inner = new THREE.CylinderGeometry(0.065, 0.065, 0.04, 5).rotateX(Math.PI / 2);
     to.add(indoors('paper'), inner, 0, 0.2, -0.034, [-0.14, 0, 0]);
+  } else if (item.shape === 'car') {
+    to.rod(indoors('paper'), [0.25, 0.24, 0.03, 20]);
+    smallCar(kit, to.at(0, 0.03, 0, 0.6, 0.42), indoors('accent'), true);
+  } else if (item.shape === 'record') {
+    // In its sleeve, half out.
+    const lean: Turn = [-0.16, 0, 0];
+    to.box(indoors('bark'), [0.46, 0.05, 0.2]);
+    to.box(indoors('accent'), [0.36, 0.36, 0.03], -0.05, 0.04, 0, lean);
+    to.box(indoors('sun'), [0.2, 0.2, 0.01], -0.05, 0.12, 0.012, lean);
+    const disc = new THREE.CylinderGeometry(0.165, 0.165, 0.012, 24).rotateX(Math.PI / 2);
+    to.add(indoors('ink'), disc, 0.09, 0.22, -0.05, lean);
+    const label = new THREE.CylinderGeometry(0.055, 0.055, 0.016, 14).rotateX(Math.PI / 2);
+    to.add(indoors('sun'), label, 0.09, 0.22, -0.05, lean);
+  } else if (item.shape === 'rocket') {
+    to.rod(indoors('stone'), [0.2, 0.17, 0.05, 10]);
+    smallRocket(kit, to.at(0, 0.05, 0, 0.3, 0.19), true);
+  } else if (item.shape === 'animal') {
+    to.rod(indoors('leaf'), [0.24, 0.22, 0.04, 10]);
+    smallAnimal(kit, to.at(0, 0.04, 0, 0.5, 0.42), item.seed ?? item.id, true);
   } else {
     const span = ITEM_SIZE * 1.3;
     to.rod(indoors('wood'), [0.25, 0.23, 0.05, 9]);
