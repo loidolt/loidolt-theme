@@ -1,0 +1,678 @@
+/*
+ * Pieces for public pages: a band that opens a page, cards led by a picture, a stage for 3D
+ * models, a timeline and a closing footer. Everything else in this package is quiet on purpose;
+ * these are where a site is allowed to show itself.
+ */
+
+/*
+ * Water and what is legible on it. `light-dark()` rather than a second selector, because the dark
+ * theme can arrive as an attribute or from the system, and both set `color-scheme`.
+ */
+.ldt-terrain,
+.ldt-hero,
+.ldt-model-viewer,
+.ldt-site-footer,
+.ldt-media-card__frame {
+  --ldt-water: light-dark(
+    var(--loidolt-info),
+    color-mix(in srgb, var(--loidolt-info) 32%, var(--loidolt-shadow-color))
+  );
+  --ldt-on-water: light-dark(var(--loidolt-on-info), var(--loidolt-text));
+}
+
+/* ---------- Terrain ---------- */
+.ldt-terrain {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ldt-water);
+}
+.ldt-terrain > svg {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.ldt-terrain--warm {
+  --ldt-land-1: light-dark(
+    color-mix(in srgb, var(--ldt-water) 72%, var(--loidolt-surface)),
+    color-mix(in srgb, var(--ldt-water) 82%, var(--loidolt-text))
+  );
+  --ldt-land-2: light-dark(var(--loidolt-surface-alt), var(--loidolt-chart-sequential-2));
+  --ldt-land-3: light-dark(
+    var(--loidolt-chart-sequential-1),
+    color-mix(in srgb, var(--loidolt-chart-sequential-2) 50%, var(--loidolt-chart-sequential-3))
+  );
+  --ldt-land-4: light-dark(var(--loidolt-chart-sequential-2), var(--loidolt-chart-sequential-3));
+  --ldt-land-5: light-dark(var(--loidolt-chart-sequential-3), var(--loidolt-chart-sequential-4));
+  --ldt-land-6: light-dark(var(--loidolt-accent), var(--loidolt-chart-sequential-5));
+  --ldt-land-7: light-dark(var(--loidolt-surface), var(--loidolt-text));
+}
+.ldt-terrain--moss {
+  --ldt-land-1: color-mix(in srgb, var(--ldt-water) 76%, var(--loidolt-chart-3));
+  --ldt-land-2: light-dark(
+    color-mix(in srgb, var(--loidolt-surface-alt) 82%, var(--loidolt-chart-3)),
+    color-mix(in srgb, var(--loidolt-chart-3) 34%, var(--loidolt-background))
+  );
+  --ldt-land-3: light-dark(
+    color-mix(in srgb, var(--loidolt-surface-alt) 58%, var(--loidolt-chart-3)),
+    color-mix(in srgb, var(--loidolt-chart-3) 48%, var(--loidolt-background))
+  );
+  --ldt-land-4: light-dark(
+    color-mix(in srgb, var(--loidolt-surface-alt) 30%, var(--loidolt-chart-3)),
+    color-mix(in srgb, var(--loidolt-chart-3) 66%, var(--loidolt-background))
+  );
+  --ldt-land-5: var(--loidolt-chart-3);
+  --ldt-land-6: light-dark(
+    color-mix(in srgb, var(--loidolt-chart-3) 72%, var(--loidolt-shadow-color)),
+    color-mix(in srgb, var(--loidolt-chart-3) 60%, var(--loidolt-text))
+  );
+  --ldt-land-7: light-dark(var(--loidolt-chart-sequential-2), var(--loidolt-text));
+}
+.ldt-terrain--slate {
+  --ldt-land-1: color-mix(in srgb, var(--ldt-water) 84%, var(--loidolt-chart-2));
+  --ldt-land-2: color-mix(in srgb, var(--ldt-water) 55%, var(--loidolt-chart-2));
+  --ldt-land-3: light-dark(
+    color-mix(in srgb, var(--loidolt-chart-2) 72%, var(--loidolt-surface)),
+    color-mix(in srgb, var(--loidolt-chart-2) 60%, var(--loidolt-background))
+  );
+  --ldt-land-4: light-dark(
+    color-mix(in srgb, var(--loidolt-chart-2) 45%, var(--loidolt-surface)),
+    color-mix(in srgb, var(--loidolt-chart-2) 78%, var(--loidolt-background))
+  );
+  --ldt-land-5: light-dark(
+    color-mix(in srgb, var(--loidolt-chart-2) 20%, var(--loidolt-surface)),
+    var(--loidolt-chart-2)
+  );
+  --ldt-land-6: light-dark(
+    var(--loidolt-surface),
+    color-mix(in srgb, var(--loidolt-chart-2) 50%, var(--loidolt-text))
+  );
+  --ldt-land-7: var(--loidolt-accent);
+}
+.ldt-terrain__land {
+  fill: var(--ldt-land);
+  /* The cut edge of the sheet, catching the light. */
+  stroke: color-mix(in srgb, var(--ldt-land) 72%, var(--loidolt-surface-paper));
+  stroke-width: 2.5;
+}
+.ldt-terrain__shadow {
+  fill: var(--loidolt-shadow-color);
+  opacity: 0.26;
+  transform: translate(10px, 15px);
+}
+.ldt-terrain__layer:nth-child(1) {
+  --ldt-land: var(--ldt-land-1);
+}
+.ldt-terrain__layer:nth-child(2) {
+  --ldt-land: var(--ldt-land-2);
+}
+.ldt-terrain__layer:nth-child(3) {
+  --ldt-land: var(--ldt-land-3);
+}
+.ldt-terrain__layer:nth-child(4) {
+  --ldt-land: var(--ldt-land-4);
+}
+.ldt-terrain__layer:nth-child(5) {
+  --ldt-land: var(--ldt-land-5);
+}
+.ldt-terrain__layer:nth-child(6) {
+  --ldt-land: var(--ldt-land-6);
+}
+.ldt-terrain__layer:nth-child(7) {
+  --ldt-land: var(--ldt-land-7);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-terrain--animated .ldt-terrain__layer {
+    /* Lengths in viewBox units: the stack leans a little, and its top leans furthest. */
+    translate: calc(var(--ldt-terrain-x, 0) * var(--ldt-layer) * -5px)
+      calc(var(--ldt-terrain-y, 0) * var(--ldt-layer) * -4px);
+    transition: translate 500ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: ldt-terrain-rise 800ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: calc(var(--ldt-layer) * 70ms);
+  }
+  @supports (animation-timeline: view()) {
+    .ldt-terrain--animated {
+      view-timeline: --ldt-terrain block;
+    }
+    .ldt-terrain--animated .ldt-terrain__layer {
+      animation:
+        ldt-terrain-rise 800ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+        ldt-terrain-scroll linear both;
+      animation-timeline: auto, --ldt-terrain;
+      animation-range: normal, exit;
+      animation-delay: calc(var(--ldt-layer) * 70ms), 0s;
+    }
+  }
+}
+/* Never from transparent: a tab the browser is not drawing would hold the first frame, empty. */
+@keyframes ldt-terrain-rise {
+  from {
+    translate: 0 60px;
+  }
+}
+@keyframes ldt-terrain-scroll {
+  to {
+    transform: translateY(calc(var(--ldt-layer) * -14px));
+  }
+}
+
+/* ---------- Hero ---------- */
+.ldt-hero {
+  container: ldt-hero / inline-size;
+  position: relative;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  color: var(--ldt-on-water);
+  background: var(--ldt-water);
+}
+.ldt-hero__media {
+  position: absolute;
+  inset: 0;
+}
+.ldt-hero__media > :where(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ldt-hero--cover .ldt-hero__media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--ldt-water) 94%, transparent),
+    color-mix(in srgb, var(--ldt-water) 70%, transparent) 50%,
+    color-mix(in srgb, var(--ldt-water) 15%, transparent)
+  );
+}
+.ldt-hero__inner {
+  /* Controls inside the band draw themselves from its ink, not the page's. */
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-text-muted: color-mix(in srgb, var(--ldt-on-water) 84%, var(--ldt-water));
+  --loidolt-text-accent: var(--ldt-on-water);
+  --loidolt-surface: transparent;
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 14%, transparent);
+  --loidolt-border: color-mix(in srgb, var(--ldt-on-water) 40%, transparent);
+  --loidolt-border-strong: color-mix(in srgb, var(--ldt-on-water) 70%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: relative;
+  width: min(100% - 2 * var(--ldt-gutter, var(--loidolt-space-4)), var(--loidolt-size-content));
+  margin-inline: auto;
+  padding-block: var(--loidolt-space-12);
+  /* The band is see-through to the pointer, so the terrain behind it still feels it. */
+}
+.ldt-hero__text {
+  max-width: 34rem;
+}
+.ldt-hero--sm .ldt-hero__text {
+  max-width: 44rem;
+}
+.ldt-hero__lead {
+  margin-bottom: var(--loidolt-space-4);
+}
+.ldt-hero__lead:empty {
+  display: none;
+}
+.ldt-hero__title {
+  margin: 0;
+  font-size: var(--ldt-hero-title, clamp(2.75rem, 1.5rem + 5vw, 5.75rem));
+  line-height: 0.98;
+  letter-spacing: -0.02em; /* @literal optical correction at display size, not label voice */
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.ldt-hero--sm .ldt-hero__title {
+  font-size: var(--ldt-hero-title, clamp(2.25rem, 1.5rem + 3vw, 4rem));
+}
+.ldt-hero__description {
+  margin: var(--loidolt-space-5) 0 0;
+  color: var(--loidolt-text-muted);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
+  line-height: var(--loidolt-font-line-height-normal);
+  text-wrap: pretty;
+}
+.ldt-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--loidolt-space-3);
+  margin-top: var(--loidolt-space-8);
+}
+.ldt-hero--sm {
+  min-height: 16rem;
+}
+.ldt-hero--md {
+  min-height: min(38rem, 72dvh);
+}
+.ldt-hero--full {
+  min-height: calc(100dvh - var(--loidolt-size-topbar) - var(--ldt-hero-peek, 0px));
+}
+
+.ldt-hero--stacked {
+  align-items: start;
+  grid-template-rows: auto minmax(var(--ldt-hero-media-height, 15rem), 1fr);
+}
+.ldt-hero--stacked .ldt-hero__media {
+  position: relative;
+  inset: auto;
+  height: 100%;
+  order: 1;
+}
+.ldt-hero--stacked .ldt-hero__inner {
+  padding-block: var(--loidolt-space-12) var(--loidolt-space-6);
+}
+.ldt-hero--stacked .ldt-hero__title {
+  font-size: var(--ldt-hero-title, clamp(2.5rem, 1.5rem + 3vw, 4.25rem));
+}
+
+/* ---------- MediaCard ---------- */
+.ldt-media-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loidolt-space-4);
+  color: var(--loidolt-text);
+  text-decoration: none;
+}
+.ldt-media-card__frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--ldt-water);
+}
+.ldt-media-card__media {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transition: scale 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ldt-media-card__media > :where(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ldt-media-card__frame--contain .ldt-media-card__media > :where(img, video) {
+  padding: 4%; /* @literal air around a cut-out, in proportion to it */
+  object-fit: contain;
+}
+.ldt-media-card__badge {
+  position: absolute;
+  inset-block-start: var(--loidolt-space-3);
+  inset-inline-start: var(--loidolt-space-3);
+}
+.ldt-media-card__text {
+  display: grid;
+  gap: var(--loidolt-space-1);
+}
+.ldt-media-card__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loidolt-space-3);
+  margin: 0;
+  font-size: clamp(1.25rem, 1.15rem + 0.4vw, 1.5rem);
+}
+.ldt-media-card__arrow,
+.ldt-site-footer__title svg {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  transition: translate 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ldt-media-card__arrow {
+  color: var(--loidolt-text-accent);
+}
+.ldt-media-card__meta {
+  color: var(--loidolt-text-muted);
+  font-family: var(--loidolt-font-utility);
+  font-size: var(--loidolt-font-size-base);
+}
+.ldt-media-card__description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: var(--loidolt-space-1);
+  color: var(--loidolt-text-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ldt-lines, 2);
+  line-clamp: var(--ldt-lines, 2);
+}
+@media (min-width: 760.02px) {
+  .ldt-media-card--wide {
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    align-items: end;
+    gap: var(--loidolt-space-8);
+  }
+  .ldt-media-card--wide .ldt-media-card__text {
+    padding-bottom: var(--loidolt-space-2);
+  }
+  .ldt-media-card--wide .ldt-media-card__title {
+    font-size: clamp(1.75rem, 1rem + 2vw, 2.75rem);
+  }
+  .ldt-media-card--wide .ldt-media-card__description {
+    --ldt-lines: 5;
+
+    margin-top: var(--loidolt-space-3);
+    font-size: var(--loidolt-font-size-md);
+  }
+}
+@media (hover: hover) {
+  .ldt-media-card:hover {
+    text-decoration: none;
+  }
+  .ldt-media-card:hover .ldt-media-card__media {
+    scale: 1.05;
+  }
+  .ldt-media-card:hover .ldt-media-card__arrow,
+  .ldt-site-footer__title a:hover svg {
+    translate: 0.25em 0;
+  }
+}
+
+/* ---------- ModelViewer ---------- */
+.ldt-model-viewer {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--ldt-water);
+}
+.ldt-model-viewer__backdrop,
+.ldt-model-viewer__canvas,
+.ldt-model-viewer__poster {
+  position: absolute;
+  inset: 0;
+}
+.ldt-model-viewer__canvas {
+  cursor: grab;
+}
+.ldt-model-viewer__canvas:active {
+  cursor: grabbing;
+}
+.ldt-model-viewer__canvas:focus-visible {
+  outline-color: var(--ldt-on-water);
+  outline-offset: calc(-2 * var(--loidolt-stroke-focus));
+}
+.ldt-model-viewer__canvas > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 400ms var(--loidolt-motion-easing);
+}
+.ldt-model-viewer[data-status='ready'] .ldt-model-viewer__canvas > canvas {
+  opacity: 1;
+}
+.ldt-model-viewer__poster {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: opacity 400ms var(--loidolt-motion-easing);
+}
+.ldt-model-viewer[data-status='ready'] .ldt-model-viewer__poster {
+  opacity: 0;
+}
+.ldt-model-viewer__message {
+  position: absolute;
+  inset-block-end: var(--loidolt-space-4);
+  inset-inline: var(--loidolt-space-4);
+  margin: 0;
+  color: var(--ldt-on-water);
+  text-align: center;
+}
+.ldt-model-viewer__tools {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: absolute;
+  inset-block-end: var(--loidolt-space-3);
+  inset-inline-end: var(--loidolt-space-3);
+  display: flex;
+  gap: var(--loidolt-space-1);
+}
+.ldt-model-viewer__tools svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+/* ---------- Timeline ---------- */
+.ldt-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-timeline__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  gap: var(--loidolt-space-10);
+  padding-bottom: var(--loidolt-space-8);
+}
+/* The line and its stop sit in the gap between the date and the event. */
+.ldt-timeline__item::before,
+.ldt-timeline__item::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(min(8rem, 100%) + var(--loidolt-space-5));
+}
+.ldt-timeline__item::before {
+  inset-block: 0.8rem -0.8rem;
+  width: var(--loidolt-border-width);
+  background: var(--loidolt-border);
+}
+.ldt-timeline__item:last-child {
+  padding-bottom: 0;
+}
+.ldt-timeline__item:last-child::before {
+  content: none;
+}
+.ldt-timeline__item::after {
+  inset-block-start: 0.45rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  translate: -50% 0;
+  border: var(--loidolt-stroke-indicator) solid var(--loidolt-accent);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--loidolt-background);
+}
+.ldt-timeline__item--current::after {
+  background: var(--loidolt-accent);
+}
+.ldt-timeline__when {
+  margin: 0;
+  padding-top: 0.2rem; /* @literal lines the small date up with the title's baseline */
+  color: var(--loidolt-text-muted);
+  font-family: var(--loidolt-font-utility);
+  font-size: var(--loidolt-font-size-base);
+}
+.ldt-timeline__title {
+  margin: 0;
+  font-size: var(--loidolt-font-size-lg);
+}
+.ldt-timeline__meta,
+.ldt-timeline__description {
+  max-width: 42rem;
+  margin: var(--loidolt-space-1) 0 0;
+}
+.ldt-timeline__meta {
+  color: var(--loidolt-text-muted);
+}
+
+/* ---------- SiteFooter ---------- */
+.ldt-site-footer {
+  color: var(--ldt-on-water);
+  background: var(--ldt-water);
+}
+.ldt-site-footer__inner {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-text-accent: var(--ldt-on-water);
+  --loidolt-text-muted: color-mix(in srgb, var(--ldt-on-water) 82%, var(--ldt-water));
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  width: min(100% - 2 * var(--ldt-gutter, var(--loidolt-space-4)), var(--loidolt-size-content));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--loidolt-space-10) var(--loidolt-space-12);
+  margin-inline: auto;
+  padding-block: var(--loidolt-space-12) var(--loidolt-space-6);
+}
+.ldt-site-footer a {
+  color: inherit;
+}
+.ldt-site-footer__title {
+  margin: 0;
+  font-size: clamp(2rem, 1.25rem + 3vw, 3.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.015em; /* @literal optical correction at display size, not label voice */
+}
+.ldt-site-footer__title a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--loidolt-space-3);
+  text-decoration: none;
+}
+.ldt-site-footer__title svg {
+  width: 0.8em;
+  height: 0.8em;
+}
+.ldt-site-footer__description {
+  max-width: 34rem;
+  margin: var(--loidolt-space-3) 0 0;
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-md);
+}
+.ldt-site-footer__nav {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  align-content: start;
+  gap: var(--loidolt-space-2) var(--loidolt-space-8);
+}
+.ldt-site-footer__nav a {
+  padding-block: var(--loidolt-space-1);
+  text-decoration: none;
+}
+.ldt-site-footer__legal {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loidolt-space-2) var(--loidolt-space-6);
+  padding-top: var(--loidolt-space-4);
+  border-top: var(--loidolt-border-width) solid
+    color-mix(in srgb, var(--ldt-on-water) 28%, transparent);
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-base);
+}
+@media (hover: hover) {
+  .ldt-site-footer__nav a:hover {
+    text-decoration: underline;
+  }
+}
+
+/*
+ * Settles into place as it scrolls into view. Only where the browser can drive it from the scroll
+ * position; everywhere else the content is simply there.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .ldt-reveal {
+      animation: ldt-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+@keyframes ldt-reveal {
+  from {
+    opacity: 0.2;
+    translate: 0 2.5rem;
+  }
+}
+
+/* Between a phone and a desktop there is no room to share, so text and picture take half each. */
+@media (min-width: 760.02px) {
+  @container ldt-hero (max-width: 1180px) {
+    .ldt-hero:not(.ldt-hero--cover, .ldt-hero--stacked) > .ldt-hero__media {
+      inset-inline-start: 50%;
+    }
+    .ldt-hero:not(.ldt-hero--cover, .ldt-hero--stacked):has(> .ldt-hero__media) .ldt-hero__text {
+      max-width: 47%;
+    }
+  }
+}
+
+/* A tablet held upright: tall enough to stack, and too narrow for two halves of a large hero. */
+@media (min-width: 760.02px) and (max-width: 960px) and (orientation: portrait) {
+  .ldt-hero:not(.ldt-hero--cover, .ldt-hero--stacked, .ldt-hero--sm):has(> .ldt-hero__media) {
+    align-items: start;
+    grid-template-rows: auto minmax(var(--ldt-hero-media-height, 24rem), 1fr);
+  }
+  .ldt-hero:not(.ldt-hero--cover, .ldt-hero--stacked, .ldt-hero--sm) > .ldt-hero__media {
+    position: relative;
+    inset: auto;
+    height: 100%;
+    order: 1;
+  }
+  .ldt-hero:not(.ldt-hero--cover, .ldt-hero--stacked, .ldt-hero--sm):has(> .ldt-hero__media)
+    .ldt-hero__text {
+    max-width: 34rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .ldt-hero {
+    align-items: start;
+  }
+  .ldt-hero:has(> .ldt-hero__media):not(.ldt-hero--cover) {
+    grid-template-rows: auto minmax(var(--ldt-hero-media-height, 15rem), 1fr);
+  }
+  .ldt-hero:not(.ldt-hero--cover) .ldt-hero__media {
+    position: relative;
+    inset: auto;
+    height: 100%;
+    order: 1;
+  }
+  .ldt-hero--sm:has(> .ldt-hero__media):not(.ldt-hero--cover) {
+    grid-template-rows: auto minmax(var(--ldt-hero-media-height, 9rem), 1fr);
+  }
+  .ldt-hero__inner {
+    padding-block: var(--loidolt-space-10) var(--loidolt-space-6);
+  }
+  .ldt-hero--sm:not(:has(> .ldt-hero__media)) {
+    min-height: 0;
+  }
+  .ldt-site-footer__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--loidolt-space-8);
+  }
+  .ldt-timeline__item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline-start: var(--loidolt-space-6);
+  }
+  .ldt-timeline__item::before,
+  .ldt-timeline__item::after {
+    inset-inline-start: 0.35rem;
+  }
+}
+
+/* On paper the pictures stay and the color fields go. */
+@media print {
+  .ldt-hero,
+  .ldt-site-footer {
+    min-height: 0;
+    background: none;
+  }
+  .ldt-terrain,
+  .ldt-site-footer__nav {
+    display: none;
+  }
+}

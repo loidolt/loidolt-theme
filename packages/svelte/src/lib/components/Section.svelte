@@ -9,6 +9,8 @@
     eyebrow?: string;
     actions?: Snippet;
     headingLevel?: HeadingLevel;
+    /** `lg` is for public pages: a large title, more air and no rule underneath. */
+    size?: 'md' | 'lg';
     class?: string;
     children: Snippet;
     ref?: HTMLElement | null;
@@ -19,6 +21,7 @@
     eyebrow,
     actions,
     headingLevel = 2,
+    size = 'md',
     class: className,
     children,
     ref = $bindable(null),
@@ -26,7 +29,11 @@
   }: Props = $props();
 </script>
 
-<section bind:this={ref} class={cx('ldt-section', className)} {...rest}>
+<section
+  bind:this={ref}
+  class={cx('ldt-section', size === 'lg' && 'ldt-section--lg', className)}
+  {...rest}
+>
   {#if title || eyebrow || actions}<header class="ldt-section__heading">
       <div>
         {#if eyebrow}<p class="ldt-eyebrow">{eyebrow}</p>{/if}{#if title}<svelte:element

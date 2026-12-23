@@ -75,6 +75,10 @@
   color: var(--loidolt-text);
   text-decoration: none;
 }
+/* A drawn mark has no baseline to share with the name. */
+.ldt-brand > :where(svg, img) {
+  align-self: center;
+}
 .ldt-brand:hover {
   text-decoration: none;
 }
@@ -470,6 +474,17 @@
 .ldt-section__title {
   margin: 0;
   font-size: var(--loidolt-font-size-lg);
+}
+.ldt-section--lg {
+  padding-block: var(--loidolt-space-10);
+  border-bottom: 0;
+}
+.ldt-section--lg > .ldt-section__heading {
+  margin-bottom: var(--loidolt-space-8);
+}
+.ldt-section--lg > .ldt-section__heading .ldt-section__title {
+  font-size: clamp(1.75rem, 1.25rem + 2vw, 2.75rem);
+  letter-spacing: -0.01em; /* @literal optical correction at display size, not label voice */
 }
 
 /* The layout's breakpoint, mirroring `tokens.breakpoints.compact`. Components that only need to

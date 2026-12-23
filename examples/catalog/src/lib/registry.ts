@@ -319,6 +319,7 @@ export const entries: Entry[] = [
     name: 'Section',
     group: 'Surfaces',
     summary: 'A titled page region with an actions slot.',
+    notes: ['`size="lg"` is for public pages: a large title, more air and no rule underneath.'],
   },
   {
     slug: 'page-header',
@@ -382,6 +383,16 @@ export const entries: Entry[] = [
     notes: [
       'A real `dl`, so assistive technology reads each value with its term.',
       'Give an item an `href` to link its value, or pass the `value` snippet to draw badges or several links.',
+    ],
+  },
+  {
+    slug: 'timeline',
+    name: 'Timeline',
+    group: 'Data',
+    summary: 'Events in order, each with when it happened: a career, a project, a season.',
+    notes: [
+      'An ordered list. `when` is plain text, so "2019 to now" is as good as a date.',
+      'The `children` snippet adds to an entry, such as a `Badge` or a picture.',
     ],
   },
   {
@@ -815,6 +826,13 @@ export const entries: Entry[] = [
   },
 
   {
+    slug: 'site-footer',
+    name: 'SiteFooter',
+    group: 'Layout',
+    summary: 'Closes a public page with one large line, the site’s pages and the small print.',
+    notes: ['Goes in the `footer` slot of `AppShell`, which supplies the landmark.'],
+  },
+  {
     slug: 'app-shell',
     name: 'AppShell',
     group: 'Layout',
@@ -969,6 +987,55 @@ export const entries: Entry[] = [
       'Swipe to move on when the image is not zoomed. The next and previous images are loaded ahead of time.',
       'Each move is announced once ("Canyon relief, cork, 2 of 6") through a live region; the visible counter is hidden from assistive tech so it is not read twice.',
       'Videos, audio and embeds play in place with their own controls.',
+    ],
+  },
+  {
+    slug: 'terrain',
+    name: 'Terrain',
+    group: 'Media',
+    summary: 'A relief map drawn from a word: a picture for anything that does not have one yet.',
+    notes: [
+      'The same `seed` always draws the same island, on the server and in the browser. Use something stable, such as a slug.',
+      'It fills the nearest positioned parent, and `align` picks which side survives the cropping.',
+      '`animated` raises the layers on load and leans them with the pointer and the scroll position. All of it is off for people who ask for less motion.',
+      'It is decoration, hidden from assistive technology: name the subject in the text beside it.',
+    ],
+  },
+  {
+    slug: 'hero',
+    name: 'Hero',
+    group: 'Media',
+    summary: 'The band that opens a public page: a large title over a picture or a `Terrain`.',
+    notes: [
+      'For tools, use `PageHeader`. A hero is for pages people visit, once per page.',
+      'On a phone the picture moves below the text, so the two never fight for the same space. `layout="stacked"` does that at every width, for a narrow column.',
+      'Give a `Terrain` in it a `focus` to the right and a smaller `spread`, so the island stays clear of the text.',
+      '`mediaStyle="cover"` darkens the picture behind the text. Use it for photos.',
+      'Controls inside it take their colours from the band, so a plain `Button` stays legible.',
+    ],
+  },
+  {
+    slug: 'media-card',
+    name: 'MediaCard',
+    group: 'Media',
+    summary: 'A link led by its picture, for galleries of projects, people or places.',
+    notes: [
+      'The whole card is one link. `Card` frames content; this one gets out of the way of the picture.',
+      '`transitionName` ties the picture to the same name on the page it opens, for a view transition.',
+      'Give the picture an empty `alt` when the title already says what it shows.',
+    ],
+  },
+  {
+    slug: 'model-viewer',
+    name: 'ModelViewer',
+    group: 'Media',
+    summary: 'A stage for a glTF or GLB model that people can turn around.',
+    notes: [
+      'three.js is an optional peer: register it once with `setThreeLoader`, as the package README shows. Nothing is fetched until the stage is close to the screen.',
+      'Drag, or use the arrow keys, + and −, and Home. The wheel is left alone, so the page still scrolls.',
+      'It turns slowly until someone takes hold of it, and stays still for people who ask for less motion.',
+      'White parts without a material of their own, as CAD programs export them, take the accent colour.',
+      'Pass a `poster` to show something while the model loads.',
     ],
   },
   {

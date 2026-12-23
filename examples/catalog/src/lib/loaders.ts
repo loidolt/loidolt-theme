@@ -5,6 +5,7 @@
  */
 import { setHighlighterLoader, setMermaidLoader } from '@loidolt/theme-docs';
 import { setDeckLoader, setMapLibreWorkerUrl } from '@loidolt/theme-maps';
+import { setThreeLoader } from '@loidolt/theme-svelte';
 import maplibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
 setMapLibreWorkerUrl(maplibreWorker);
@@ -15,3 +16,14 @@ setDeckLoader(() => import('@deck.gl/mapbox'));
 // Shiki and Mermaid are optional for @loidolt/theme-docs: registered here, loaded on first use.
 setHighlighterLoader(() => import('shiki'));
 setMermaidLoader(() => import('mermaid').then((module) => module.default));
+
+// three.js is optional for @loidolt/theme-svelte; only the ModelViewer page loads it.
+setThreeLoader(async () => {
+  const [THREE, { GLTFLoader }, { OrbitControls }, { RoomEnvironment }] = await Promise.all([
+    import('three'),
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
+    import('three/examples/jsm/controls/OrbitControls.js'),
+    import('three/examples/jsm/environments/RoomEnvironment.js'),
+  ]);
+  return { THREE, GLTFLoader, OrbitControls, RoomEnvironment };
+});

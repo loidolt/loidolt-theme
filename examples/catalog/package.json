@@ -26,12 +26,14 @@
     "echarts": "^6.0.0",
     "maplibre-gl": "^6.0.0",
     "mermaid": "^11.17.2",
-    "shiki": "^4.4.3"
+    "shiki": "^4.4.3",
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.2.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.0",
+    "@types/three": "^0.180.0",
     "svelte": "^5.57.3",
     "svelte-check": "^4.3.2",
     "typescript": "^6.0.3",

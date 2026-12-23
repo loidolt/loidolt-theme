@@ -33,6 +33,7 @@ export { default as FileInput } from './components/FileInput.svelte';
 export { default as Filmstrip } from './components/Filmstrip.svelte';
 export { default as FilterPanel } from './components/FilterPanel.svelte';
 export { default as FloatingBar } from './components/FloatingBar.svelte';
+export { default as Hero } from './components/Hero.svelte';
 export { default as IconButton } from './components/IconButton.svelte';
 export { default as ImageViewer } from './components/ImageViewer.svelte';
 export { default as Input } from './components/Input.svelte';
@@ -41,9 +42,11 @@ export { default as Lightbox } from './components/Lightbox.svelte';
 export { default as ListRow } from './components/ListRow.svelte';
 export { default as LiveRegion } from './components/LiveRegion.svelte';
 export { default as Marker } from './components/Marker.svelte';
+export { default as MediaCard } from './components/MediaCard.svelte';
 export { default as MediaCarousel } from './components/MediaCarousel.svelte';
 export { default as MediaEmbed } from './components/MediaEmbed.svelte';
 export { default as MediaGrid } from './components/MediaGrid.svelte';
+export { default as ModelViewer } from './components/ModelViewer.svelte';
 export { default as MultiSelect } from './components/MultiSelect.svelte';
 export { default as NavMenu } from './components/NavMenu.svelte';
 export { default as NumberField } from './components/NumberField.svelte';
@@ -64,6 +67,7 @@ export { default as Separator } from './components/Separator.svelte';
 export { default as ShortcutHelp } from './components/ShortcutHelp.svelte';
 export { default as Sidebar } from './components/Sidebar.svelte';
 export { default as SignaturePad } from './components/SignaturePad.svelte';
+export { default as SiteFooter } from './components/SiteFooter.svelte';
 export { default as Skeleton } from './components/Skeleton.svelte';
 export { default as SkipLink } from './components/SkipLink.svelte';
 export { default as Slider } from './components/Slider.svelte';
@@ -77,10 +81,12 @@ export { default as TabBar } from './components/TabBar.svelte';
 export { default as Table } from './components/Table.svelte';
 export { default as TableHeader } from './components/TableHeader.svelte';
 export { default as Tabs } from './components/Tabs.svelte';
+export { default as Terrain } from './components/Terrain.svelte';
 export { default as Textarea } from './components/Textarea.svelte';
 export { default as AnnotatedText } from './components/AnnotatedText.svelte';
 export { default as ThemeToggle } from './components/ThemeToggle.svelte';
 export { default as Thumbnail } from './components/Thumbnail.svelte';
+export { default as Timeline } from './components/Timeline.svelte';
 export { default as Toast } from './components/Toast.svelte';
 export { default as ToastViewport } from './components/ToastViewport.svelte';
 export { default as ToggleGroup } from './components/ToggleGroup.svelte';
@@ -167,6 +173,10 @@ export type {
 } from './media-zoom.svelte.js';
 export { canPlayHlsNatively, loadHls, setHlsLoader } from './hls.js';
 export type { HlsConstructor, HlsErrorData, HlsInstance, HlsLoader } from './hls.js';
+export { loadThree, setThreeLoader } from './three.js';
+export type { ThreeLoader, ThreeModules } from './three.js';
+export { createTerrain } from './terrain.js';
+export type { Terrain as TerrainShape, TerrainOptions } from './terrain.js';
 export { createHlsSource } from './hls.svelte.js';
 export type { HlsSource, HlsSourceOptions, HlsStatus } from './hls.svelte.js';
 export type { MediaPlayerLabels } from './internal/media/labels.js';
@@ -255,6 +265,7 @@ export type {
   ControlSize,
   DialogSize,
   DescriptionItem,
+  TimelineItem,
   HeadingLevel,
   ImageRegion,
   MenuCheckboxItem,
