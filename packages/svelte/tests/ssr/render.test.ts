@@ -120,6 +120,14 @@ const cases: Array<[CaseName, Record<string, unknown>]> = [
   ['Hero', { title: 'Crater Lake', description: 'Birch', media: text('Picture') }],
   ['MediaCard', { href: '/crater', title: 'Crater Lake', media: text('Picture') }],
   [
+    'GameMenu',
+    {
+      id: 'game-menu',
+      title: 'Menu',
+      groups: [{ label: 'Islands', items: [{ label: 'Ann', href: '/ann', current: true }] }],
+    },
+  ],
+  [
     'IslandWorld',
     {
       islands: [

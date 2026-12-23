@@ -7,6 +7,7 @@
   import { createWorldStage, type WorldStage } from '../world-stage.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
+  import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import Spinner from './Spinner.svelte';
@@ -42,6 +43,8 @@
     readingKey?: string;
     /** Leaves the islands out while a page is open, so that the page is there sooner. */
     readingOnly?: boolean;
+    /** `id` of a `GameMenu`. Shows the button that opens it. */
+    menuId?: string;
     class?: string;
     ref?: HTMLElement | null;
   }
@@ -60,6 +63,7 @@
     reading,
     readingKey = '',
     readingOnly = false,
+    menuId,
     class: className,
     ref = $bindable(null),
     ...rest
@@ -130,13 +134,8 @@
       placeStops.find((each) => each.path === `${found.island?.id}/${found.place?.id}`),
     ].slice(0, path?.split('/').length ?? 0) as Array<{ path: string | null; name: string }>
   );
-  /** Where an open page belongs: the island, and the building on it. */
-  const around = $derived(
-    [
-      islandStops.find((each) => each.path === found.island?.id) ?? { path: null, name: allLabel },
-      placeStops.find((each) => each.path === `${found.island?.id}/${found.place?.id}`),
-    ].filter(Boolean) as Array<{ path: string | null; name: string }>
-  );
+  /** The island that an open page belongs to. */
+  const around = $derived({ path: island?.id ?? null, name: island?.name ?? allLabel });
   /** Labels in the picture: what lies ahead first, then what is beside it. */
   const ahead = $derived(!path ? islandStops : found.place ? itemStops : placeStops);
   const beside = $derived(
@@ -163,6 +162,14 @@
 
   const open = $derived(Boolean(reading));
   const asleep = $derived(open && readingOnly);
+  /** The model next to an open page, which people can turn there. */
+  const inspected = $derived(open ? found.item?.model : undefined);
+  setWorldPage({
+    get model() {
+      return inspected;
+    },
+  });
+  $effect(() => stage?.inspect(Boolean(inspected)));
   let sheet = $state<HTMLElement | null>(null);
   /** The part of the picture above a page on a narrow screen. */
   let strip = $state<HTMLElement | null>(null);
@@ -390,15 +397,19 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented || !(driving || path || open)) return;
     const { target } = event;
+    // Something is open on top of it, which this key closes.
+    const covered = [
+      ...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]'),
+    ].some((each) => !each.hasAttribute('popover') || each.matches(':popover-open'));
     if (open) {
       // Not what someone is writing, or a picture that is open on top of the page.
       const writing =
         target instanceof HTMLElement &&
         target.matches('input, textarea, select, [contenteditable]');
-      const above = document.querySelector('dialog[open], [role="dialog"], [role="menu"]');
-      if (!writing && !above) close();
+      if (!writing && !covered) close();
       return;
     }
+    if (covered) return;
     // Not while something else on the page has the keyboard, such as an open menu.
     if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
     if (driving) drive(null);
@@ -483,6 +494,12 @@
     };
   };
 
+  /** Moves the tab of an open page into view, sideways only. */
+  const reveal = (node: HTMLElement) => {
+    const row = node.closest('ul')!;
+    row.scrollLeft = node.offsetLeft - (row.clientWidth - node.offsetWidth) / 2;
+  };
+
   /** Whether the last thing someone used was the keyboard, so that the focus has to be seen. */
   let keys = $state(false);
   const watch = (node: HTMLElement) => {
@@ -501,6 +518,14 @@
 
 {#snippet icon(d: string)}
   <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>
+{/snippet}
+
+{#snippet menu()}
+  {#if menuId}
+    <button type="button" class="ldt-game-menu-button" popovertarget={menuId}>
+      {@render icon('M4 7h16M4 12h16M4 17h16')}<span>Menu</span>
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet label(each: Stop, quiet = false)}
@@ -554,6 +579,7 @@
   aria-labelledby={`${uid}-title`}
   data-status={status}
   data-reading={open ? '' : undefined}
+  data-asleep={asleep ? '' : undefined}
   {@attach watch}
   {...rest}
 >
@@ -601,6 +627,9 @@
     }}
     {@attach measure}
   >
+    {#if menuId}
+      <div class="ldt-world__menu" data-covers="menu">{@render menu()}</div>
+    {/if}
     <div
       class="ldt-world__card"
       data-covers={driving ? undefined : 'card'}
@@ -850,24 +879,35 @@
   </div>
   {#if reading}
     <div class="ldt-world__strip" bind:this={strip}></div>
+    {#if inspected && status === 'ready'}
+      <div class="ldt-world__inspect" role="group" aria-label={`Look at ${found.item?.label}`}>
+        <p>Drag to turn it</p>
+        <IconButton label="Turn it left" onclick={() => stage?.turn(-TURN)}>
+          {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+        </IconButton>
+        <IconButton label="Turn it right" onclick={() => stage?.turn(TURN)}>
+          {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+        </IconButton>
+        <IconButton label="Come closer" onclick={() => stage?.zoom(1.35)}>
+          {@render icon('M5 12h14M12 5v14')}
+        </IconButton>
+        <IconButton label="Step back" onclick={() => stage?.zoom(1 / 1.35)}>
+          {@render icon('M5 12h14')}
+        </IconButton>
+      </div>
+    {/if}
     <div class="ldt-world__page" data-accent={island?.tint} bind:this={sheet}>
       <div class="ldt-world__bar">
-        <nav class="ldt-world__trail" aria-label="Where this is on the islands">
-          <ol>
-            {#each around as each (each.path)}
-              <li>
-                <a
-                  data-sveltekit-noscroll
-                  data-sveltekit-keepfocus
-                  href={hrefFor(each.path)}
-                  onclick={() => (drifted = undefined)}>{each.name}</a
-                >
-              </li>
-            {/each}
-          </ol>
-        </nav>
+        {@render menu()}
         <a
-          class="ldt-button ldt-button--ghost ldt-button--sm ldt-icon-button"
+          class="ldt-world__home"
+          data-sveltekit-noscroll
+          data-sveltekit-keepfocus
+          href={hrefFor(around.path)}
+          onclick={() => (drifted = undefined)}>{around.name}</a
+        >
+        <a
+          class="ldt-world__close"
           aria-label="Close the page"
           title="Close"
           data-sveltekit-noscroll
@@ -876,6 +916,22 @@
           onclick={close}>{@render icon('M6 6l12 12M18 6L6 18')}</a
         >
       </div>
+      {#if island && island.places.length > 1}
+        <nav class="ldt-world__tabs" aria-label={`On ${island.name}`}>
+          <ul>
+            {#each island.places as place (place.id)}
+              <li>
+                <a
+                  href={place.href}
+                  aria-current={place === found.place ? 'true' : undefined}
+                  data-sveltekit-reload={reload}
+                  {@attach place === found.place && reveal}>{place.label}</a
+                >
+              </li>
+            {/each}
+          </ul>
+        </nav>
+      {/if}
       <!-- Another page is another thing to read, from the top. -->
       {#key readingKey}
         <div class="ldt-world__reading">{@render reading()}</div>

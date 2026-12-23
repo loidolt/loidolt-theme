@@ -45,6 +45,7 @@ import { createCommands } from '../src/lib/commands.svelte.js';
 import Drawer from '../src/lib/components/Drawer.svelte';
 import DropdownMenu from '../src/lib/components/DropdownMenu.svelte';
 import EmptyState from '../src/lib/components/EmptyState.svelte';
+import GameMenu from '../src/lib/components/GameMenu.svelte';
 import Hero from '../src/lib/components/Hero.svelte';
 import MediaCard from '../src/lib/components/MediaCard.svelte';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
@@ -368,6 +369,15 @@ const cases: Array<[string, Parameters<typeof render>[0], Record<string, unknown
       meta: 'Wood',
       media: text('<img src="a.jpg" alt="" />'),
       headingLevel: 2,
+    },
+  ],
+  [
+    'GameMenu',
+    GameMenu,
+    {
+      id: 'game-menu',
+      title: 'Menu',
+      groups: [{ label: 'Islands', items: [{ label: 'Ann', href: '/ann', current: true }] }],
     },
   ],
   [

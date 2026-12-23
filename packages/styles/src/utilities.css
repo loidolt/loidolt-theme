@@ -23,7 +23,7 @@
   gap: var(--ldt-gap, var(--loidolt-space-4));
 }
 .ldt-container {
-  width: min(100% - 2rem, var(--loidolt-size-content));
+  width: min(100% - 2 * var(--ldt-gutter, 1rem), var(--loidolt-size-content));
   margin-inline: auto;
 }
 /*

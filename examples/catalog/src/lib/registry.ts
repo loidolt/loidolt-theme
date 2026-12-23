@@ -1002,6 +1002,19 @@ export const entries: Entry[] = [
     ],
   },
   {
+    slug: 'game-menu',
+    name: 'GameMenu',
+    group: 'Media',
+    summary:
+      'The one menu of a full-screen, game-like page: where to go, settings and the account.',
+    notes: [
+      'For ordinary pages use `Topbar` and `DropdownMenu`. This one takes the place of a header on a page without one, such as an `IslandWorld`.',
+      'An `IslandWorld` shows its own button for it: give it the same `id` as `menuId`, and set `trigger={false}` here.',
+      'It is a native popover, so it opens and closes before any script has loaded, and without scripts. Escape, a press beside it and its button close it.',
+      'Put controls such as a `ThemeToggle` or a form to sign out in it as children. They take their colours from the menu.',
+    ],
+  },
+  {
     slug: 'hero',
     name: 'Hero',
     group: 'Media',
@@ -1048,6 +1061,8 @@ export const entries: Entry[] = [
       'Keep `visiting` in the address: `hrefFor` gives every visit one, such as `?visit=robin/wood/shelf`. Then links, the back button and bookmarks work.',
       'Drag, scroll or pinch to look around, and press anything to go there. Coming close to something enters it and going away leaves it, so nobody is ever locked in. Escape goes one step out.',
       'Everything in the picture also has its name on it as an ordinary link, so it works from the keyboard and with a screen reader. The picture itself is hidden from those. For people who ask for less motion everything keeps still, and a button does that for anyone.',
+      'A page can open inside it: pass it as `reading`, and keep `visiting` on the place it belongs to. It gets a window beside that place with tabs for the others, its `h1` takes the focus, and closing it leads back. In there a `Hero` is a plain heading, and a `ModelViewer` steps aside for the same model in the picture, which people can turn.',
+      'Give an item with a `model` its `size` in metres. Large things stand on the floor and small ones on the workbench.',
       'Every island is the same shape as the `Terrain` with its seed. Models load only for the place someone visits.',
       'Sail and Fly put people at the helm of a boat or a floatplane: with keys, or with a lever and a stick under their thumbs. Pressing an island sends it there by itself, so nobody has to steer. The plane also has its real controls, with instruments. `vehicles={false}` leaves them out.',
       '`location` and `weather` bring the time of day and the weather of a real place. Two buttons preview others.',

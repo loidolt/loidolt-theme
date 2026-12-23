@@ -33,6 +33,7 @@ export { default as FileInput } from './components/FileInput.svelte';
 export { default as Filmstrip } from './components/Filmstrip.svelte';
 export { default as FilterPanel } from './components/FilterPanel.svelte';
 export { default as FloatingBar } from './components/FloatingBar.svelte';
+export { default as GameMenu } from './components/GameMenu.svelte';
 export { default as Hero } from './components/Hero.svelte';
 export { default as IconButton } from './components/IconButton.svelte';
 export { default as ImageViewer } from './components/ImageViewer.svelte';
@@ -267,6 +268,7 @@ export type {
   DialogSize,
   DescriptionItem,
   TimelineItem,
+  GameMenuGroup,
   WorldIsland,
   WorldTheme,
   WorldTint,

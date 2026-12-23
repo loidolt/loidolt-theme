@@ -15,6 +15,7 @@ const { stage, sea } = vi.hoisted(() => ({
     setMargins: vi.fn(),
     setCalm: vi.fn(),
     setPace: vi.fn(),
+    inspect: vi.fn(),
     recolor: vi.fn(),
     drive: vi.fn(),
     steer: vi.fn(),

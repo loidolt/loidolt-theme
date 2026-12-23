@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import type { HeadingLevel } from '../types.js';
+  import { getWorldPage } from '../internal/world-page.js';
   import { cx } from '../utils.js';
 
   interface Props extends HTMLAttributes<HTMLElement> {
@@ -40,20 +41,26 @@
     ref = $bindable(null),
     ...rest
   }: Props = $props();
+
+  /** Beside the islands, a drawing of one is in the way. A photo still says something. */
+  const inWindow = Boolean(getWorldPage());
+  const plain = $derived(inWindow && mediaStyle !== 'cover');
 </script>
 
 <section
   bind:this={ref}
   class={cx(
     'ldt-hero',
-    `ldt-hero--${size}`,
+    plain ? 'ldt-hero--window' : `ldt-hero--${size}`,
     mediaStyle === 'cover' && 'ldt-hero--cover',
-    layout === 'stacked' && 'ldt-hero--stacked',
+    layout === 'stacked' && !plain && 'ldt-hero--stacked',
     className
   )}
   {...rest}
 >
-  {#if media}<div class="ldt-hero__media">{@render media()}</div>{/if}
+  {#if media && !plain}<div class="ldt-hero__media">
+      {@render media()}
+    </div>{/if}
   <div class="ldt-hero__inner">
     <div class="ldt-hero__text">
       {#if lead}<div class="ldt-hero__lead">{@render lead()}</div>{/if}
