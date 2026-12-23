@@ -95,10 +95,10 @@ const over = (color: string, share: number, css: string) =>
 
 /** Someone's color in the world. Bright, because the light of the day takes some of it. */
 export const TINTS: Record<WorldTint, string> = {
-  teal: 'var(--loidolt-tint-teal, #17918c)',
-  purple: 'var(--loidolt-tint-purple, #7d52c7)',
-  blue: 'var(--loidolt-tint-blue, #2f74dd)',
-  pink: 'var(--loidolt-tint-pink, #e25a9c)',
+  teal: '#17918c',
+  purple: '#7d52c7',
+  blue: '#2f74dd',
+  pink: '#e25a9c',
 };
 
 export const THEMES: Record<WorldTheme, Theme> = {

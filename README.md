@@ -300,6 +300,17 @@ rather than blending with it. A preset whose dark stylesheet you did not import 
 base dark colours while keeping its own shape. To tweak a built-in preset, `extends` it (below)
 rather than overriding its custom properties by hand.
 
+### Accents
+
+Where several people share a site, each can have their own color. Import the accents once and put
+`data-accent` on `<html>` or on any element. `teal`, `purple`, `blue` and `pink` replace the color of
+buttons, links and focus rings, and are tested at WCAG AA on every built-in preset in both schemes:
+
+```css
+@import '@loidolt/theme-styles/accents';
+@import '@loidolt/theme-styles/accents-dark-auto'; /* only with dark-auto */
+```
+
 ### Defining your own
 
 The built-in presets are written with the same public API:

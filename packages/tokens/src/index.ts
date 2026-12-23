@@ -56,6 +56,9 @@ export type {
 
 export * from './contrast.js';
 
+export { accents, generateAccentsCss } from './accents.js';
+export type { AccentName, AccentRoles } from './accents.js';
+
 export { definePreset, generatePresetCss, presetStylesheets } from './presets/define.js';
 export type {
   ColorOverrides,

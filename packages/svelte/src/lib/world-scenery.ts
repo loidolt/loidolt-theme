@@ -191,10 +191,10 @@ export const airfield: Theme = {
     { id: 'hike', width: 0.36, stops: [site('desk'), site('camp')] },
   ],
   furnish(scene) {
-    const { kit, to, small, group, site, path, pave } = scene;
+    const { kit, to, small, group, site, path, pave, places } = scene;
     const { THREE, paint } = kit;
     const apron = site('apron');
-    for (let index = 0; index < 4; index += 1)
+    for (let index = 0; index < Math.min(4, places.length); index += 1)
       pave(paint('trail'), path(`walk-${index}`), { width: 0.42, lift: 0.03 });
     pave(paint('trail'), path('hike'), { width: 0.34, lift: 0.03 });
     const taxiway = path('taxiway');
@@ -1123,7 +1123,7 @@ export const campfire: Theme = {
     const flame = kit.lamp(0xff8f35, 0xf0782a);
     ring.rod(flame, [0.24, 0.01, 0.62, 6], 0, 0.08);
     ring.rod(paint('sun'), [0.13, 0.01, 0.42, 5], 0.06, 0.1, 0.05);
-    kit.glow(group, fire.x, fire.y + 0.45, fire.z, 4.2, 4.6);
+    kit.glow(group, fire.x, fire.y + 0.5, fire.z, 1.7, 4.6);
     const mouth = new THREE.Object3D();
     mouth.position.set(fire.x, fire.y + 0.7, fire.z);
     group.add(mouth);
