@@ -190,23 +190,18 @@ export const WAVES = /* glsl */ `
   float openAt(vec4 shore) {
     return smoothstep(0.5, ${f(REACH - 1)}, shore.x) * (1.0 - shore.w * 0.6);
   }
-  // Moves a point of the resting water, and gives its slope and how much it is squeezed together.
-  void swell(vec2 p, float open, out vec3 moved, out vec2 slope, out float pinch) {
-    moved = vec3(0.0);
-    slope = vec2(0.0);
-    pinch = 0.0;
+  // Moves a point of the resting water. A wave that is short beside the gap to the next point is
+  // left out: caught at too few places it turns into another one, which swims about with the eye.
+  vec3 swell(vec2 p, float open, float gap) {
+    vec3 moved = vec3(0.0);
     for (int index = 0; index < ${COUNT}; index += 1) {
       vec4 train = trains[index];
       float turn = dot(train.xy, p) - train.w;
-      vec2 tip = vec2(sin(turn), cos(turn)) * train.z;
       float wave = length(train.xy);
+      vec2 tip = vec2(sin(turn), cos(turn)) * train.z * (1.0 - smoothstep(1.0, 1.9, gap * wave));
       moved += vec3(train.x / wave * tip.y * ${f(PEAK)}, tip.x, train.y / wave * tip.y * ${f(PEAK)});
-      slope += train.xy * tip.y;
-      pinch += wave * tip.x;
     }
-    moved *= open;
-    pinch *= open * ${f(PEAK)};
-    slope *= open / max(0.35, 1.0 - pinch);
+    return moved * open;
   }
   // Waves that run up the shore: height, slope away from land, crest from 0 to 1, and where they are.
   vec4 surfAt(vec2 p, vec4 shore) {
@@ -216,5 +211,29 @@ export const WAVES = /* glsl */ `
     there *= 0.6 + 0.4 * sin(p.x * 0.33 + p.y * 0.12) * sin(p.y * 0.29 - p.x * 0.1);
     float tall = there * ${f(SURF.height)} * sqrt(strength);
     return vec4((rise * rise * rise - 0.31) * tall, 1.5 * rise * rise * cos(turn) * ${f(SURF.wave)} * tall, rise * there, turn);
+  }
+`;
+
+/**
+ * How the same waves lean, for each pixel: slope along x and z, and how much the water is squeezed
+ * together. Define `TRAINS` as how many of them to work out, the longest first. Needs `WAVES`.
+ */
+export const SLOPES = /* glsl */ `
+  vec3 swellLean(vec2 p, float open) {
+    vec3 lean = vec3(0.0);
+    // How far apart two pixels are on the water.
+    vec2 right = dFdx(p);
+    vec2 down = dFdy(p);
+    for (int index = 0; index < TRAINS; index += 1) {
+      vec4 train = trains[index];
+      float turn = dot(train.xy, p) - train.w;
+      // Far away several waves share a pixel, and even each other out.
+      float coarse = abs(dot(train.xy, right)) + abs(dot(train.xy, down));
+      float much = train.z * (1.0 - smoothstep(0.7, 2.4, coarse));
+      lean += vec3(train.xy * cos(turn), length(train.xy) * sin(turn)) * much;
+    }
+    lean.z *= open * ${f(PEAK)};
+    lean.xy *= open / max(0.35, 1.0 - lean.z);
+    return lean;
   }
 `;
