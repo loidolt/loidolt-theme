@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { rise, shapeLand } from '../src/lib/world-land.js';
 import { shoreMap, swellAt } from '../src/lib/world-sea.js';
-import { ARRIVAL, HOURS, sunAt } from '../src/lib/world-sky.js';
+import { lightOf } from '../src/lib/world-air.js';
+import { heavensAt } from '../src/lib/world-heavens.js';
+import { arrival, DAY, nextTime, NOWHERE, TIMES } from '../src/lib/world-sky.js';
+import { FAIR } from '../src/lib/world-weather.js';
 
 describe('the sea', () => {
   const shoreAt = shoreMap((x, z) => Math.hypot(x - 5, z) < 4, { x: 0, z: 0 }, 60, 120);
@@ -46,19 +49,84 @@ describe('the land', () => {
   });
 });
 
-describe('the sky', () => {
-  it('always has the sun or the moon above the horizon', () => {
-    for (let hour = 0; hour < 24; hour += 0.25) expect(sunAt(hour).y).toBeGreaterThan(0);
+const DENVER = { latitude: 39.74, longitude: -104.99 };
+const MIDNIGHT = Date.UTC(2026, 11, 23, 7);
+const at = (time: number, weather = {}, place = DENVER) =>
+  lightOf({ ...heavensAt(time, place.latitude, place.longitude), ...FAIR, ...weather });
+
+describe('the light', () => {
+  const day = Array.from({ length: 288 }, (_, step) => MIDNIGHT + step * 300_000);
+
+  it('never comes from below', () => {
+    for (const time of day) {
+      const { from } = at(time);
+      expect(from.y).toBeGreaterThan(0);
+      expect(Math.hypot(from.x, from.y, from.z)).toBeCloseTo(1);
+    }
   });
 
-  it('moves the light over from sun to moon while neither is to be seen', () => {
-    expect(sunAt(19.89).risen).toBeLessThan(0.05);
-    expect(sunAt(19.91).risen).toBeLessThan(0.05);
-    expect(sunAt(ARRIVAL.light).risen).toBe(1);
+  it('is all but gone when it changes over between sun, moon and stars', () => {
+    let before = at(day[0]);
+    for (const time of day.slice(1)) {
+      const now = at(time);
+      const turned = Math.hypot(now.from.x - before.from.x, now.from.z - before.from.z);
+      if (turned > 0.2) expect(Math.min(now.strength, before.strength)).toBeLessThan(0.25);
+      before = now;
+    }
   });
 
-  it('offers the times of day in order', () => {
-    const hours = HOURS.map(({ hour }) => hour);
-    expect(hours).toEqual([...hours].sort((a, b) => a - b));
+  it('changes little by little', () => {
+    let before = at(day[0]);
+    for (const time of day.slice(1)) {
+      const now = at(time);
+      now.horizon.forEach((part, index) =>
+        expect(Math.abs(part - before.horizon[index])).toBeLessThan(0.12)
+      );
+      expect(Math.abs(now.lamps - before.lamps)).toBeLessThan(0.15);
+      before = now;
+    }
+  });
+
+  it('has bright days, and lamps at night', () => {
+    const noon = at(Date.UTC(2026, 11, 23, 19));
+    const night = at(Date.UTC(2026, 11, 24, 5));
+    expect(noon.lamps).toBe(0);
+    expect(night.lamps).toBe(1);
+    expect(noon.strength).toBeGreaterThan(night.strength * 1.5);
+    // A new moon leaves it to the stars.
+    expect(at(Date.UTC(2026, 11, 9, 5)).strength).toBeLessThan(night.strength / 2);
+  });
+
+  it('loses its shadows and its reach to clouds and fog', () => {
+    const noon = Date.UTC(2026, 11, 23, 19);
+    const [fair, grey, fog] = [at(noon), at(noon, { cloud: 1 }), at(noon, { fog: 0.9 })];
+    expect(grey.strength).toBeLessThan(fair.strength / 5);
+    expect(grey.contrast).toBeLessThan(0.4);
+    expect(grey.fill).toBeGreaterThan(fair.fill * 0.8);
+    expect(fog.sight).toBeLessThan(fair.sight / 2);
+    expect(at(noon, { cloud: 1, thunder: 1 }).lamps).toBeGreaterThan(0.3);
+  });
+});
+
+describe('the times of day', () => {
+  it('go round in order, forward in time', () => {
+    for (const place of [DENVER, NOWHERE]) {
+      let time = MIDNIGHT;
+      const names = Array.from({ length: 10 }, () => {
+        const next = nextTime(time, place);
+        expect(next.time).toBeGreaterThan(time);
+        expect(next.time - time).toBeLessThan(DAY);
+        time = next.time;
+        return next.name;
+      });
+      const order = TIMES.map(({ name }) => name);
+      const first = order.indexOf(names[0]);
+      expect(names).toEqual(names.map((_, index) => order[(first + index) % order.length]));
+    }
+  });
+
+  it('greets people by day in a light theme and by night in a dark one', () => {
+    expect(at(arrival('light'), {}, NOWHERE).lamps).toBe(0);
+    expect(at(arrival('dark'), {}, NOWHERE).lamps).toBe(1);
   });
 });

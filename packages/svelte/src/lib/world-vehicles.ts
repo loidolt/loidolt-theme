@@ -4,8 +4,16 @@ export interface WorldKit {
   mesh: (geometry: any, surface: any, x?: number, y?: number, z?: number) => any;
   paint: (name: 'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone') => any;
   lamp: (color?: number) => any;
-  /** The light around a lamp; with a width, it also falls on the water. */
-  glow: (parent: any, x: number, y: number, z: number, size: number, width?: number) => void;
+  /** The light around a lamp; with a width, it also falls on things. Of the lamp made last. */
+  glow: (
+    parent: any,
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    width?: number,
+    blink?: number
+  ) => void;
 }
 
 /** An old fishing boat with a wheelhouse and a lamp on top, bow along x. */
@@ -127,7 +135,7 @@ export function buildBuoy({ THREE, mesh, paint, lamp, glow }: WorldKit, red: boo
     mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.16, 6), paint('paper'), 0, 0.72),
     mesh(new THREE.SphereGeometry(0.1, 8, 6), lamp(red ? 0xff8a5c : 0xffe2a0), 0, 1.26)
   );
-  glow(buoy, 0, 1.26, 0, 1.5);
+  glow(buoy, 0, 1.26, 0, 1.5, 0, red ? 1 : 3.4);
   return buoy;
 }
 

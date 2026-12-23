@@ -15,7 +15,9 @@ import {
 } from './world-pilot.js';
 import { createSea, shoreMap, swellAt } from './world-sea.js';
 import { guessQuality } from './world-quality.js';
-import { ARRIVAL, createSky, hourAt, HOURS } from './world-sky.js';
+import { heavensAt } from './world-heavens.js';
+import { createLamps, createShade } from './world-lamps.js';
+import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { buildBoat, buildBuoy, buildDock, buildPlane } from './world-vehicles.js';
 import {
   createCover,
@@ -78,8 +80,8 @@ const spanFor = (places: number) => Math.min(32, 17 + places * 0.65);
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
-/** Hours that go by for each unit of the world someone travels. Nothing passes while they rest. */
-const HOURS_PER_UNIT = 0.006;
+/** What passes for each unit of the world someone travels nowhere. Nothing does while they rest. */
+const TIME_PER_UNIT = 0.006 * 3_600_000;
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
 
@@ -330,7 +332,7 @@ export async function createWorldStage(
   const { THREE, GLTFLoader, RoomEnvironment } = await loadThree();
   const { islands, labels, calm } = options;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
   const quality = guessQuality();
   renderer.setPixelRatio(
     Math.min(window.devicePixelRatio, { low: 1.25, medium: 1.5, high: 2 }[quality])
@@ -344,11 +346,18 @@ export async function createWorldStage(
   canvas.style.touchAction = 'pan-y';
 
   const scene = new THREE.Scene();
-  const generator = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  scene.environment = generator.fromScene(room, 0.04).texture;
-  room.dispose?.();
-  generator.dispose();
+  /** Something for metal to mirror. Only models have any, so nothing else pays for it. */
+  let room: any = null;
+  function mirror() {
+    if (room) return room;
+    const generator = new THREE.PMREMGenerator(renderer);
+    const walls = new RoomEnvironment();
+    room = generator.fromScene(walls, 0.04).texture;
+    walls.dispose?.();
+    generator.dispose();
+    return room;
+  }
+  const mirrors: any[] = [];
 
   const air = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -357,14 +366,13 @@ export async function createWorldStage(
   sun.shadow.normalBias = 0.12;
   sun.shadow.radius = 2;
   scene.add(air, sun, sun.target);
-  const sky = createSky(THREE);
+  const sky = createSky(THREE, quality);
   scene.add(sky.dome);
   scene.fog = new THREE.Fog(0xffffff, 60, 200);
   const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 1500);
 
   // ---------- Colours ----------
   const painted: Array<{ material: any; css: string; palette?: string }> = [];
-  const lamps: any[] = [];
   const cache = new Map<string, any>();
   const foam = new THREE.Color();
 
@@ -388,11 +396,11 @@ export async function createWorldStage(
 
   let scheme: 'light' | 'dark' | null = null;
   const location = options.location ?? null;
-  const clockHour = () =>
-    location ? hourAt(Date.now(), location.latitude, location.longitude) : 12;
-  let hour = clockHour();
-  /** The hour the light is on its way to. */
-  let wanted = hour;
+  const place = location ?? NOWHERE;
+  /** The time it is in the world, in milliseconds like any other. */
+  let moment = location ? Date.now() : arrival('light');
+  /** The time the light is on its way to. */
+  let wanted = moment;
   /** Someone looks at another time of day than it is. */
   let held = false;
   /** The weather there is now, on its way to the one that was asked for. */
@@ -414,7 +422,7 @@ export async function createWorldStage(
     const next = colorSchemeOf(container);
     if (next !== scheme) {
       scheme = next;
-      if (!location) hour = wanted = ARRIVAL[next];
+      if (!location) moment = wanted = arrival(next);
     }
     light();
   }
@@ -423,10 +431,11 @@ export async function createWorldStage(
   const glimmer = new THREE.Color();
   let lit = NaN;
   let rough = 1;
-  /** Puts the light of the hour on everything. */
+  const lightFrom = new THREE.Vector3();
+  /** Puts the light of the moment on everything. */
   function light() {
-    lit = hour;
-    sky.set(hour, weather);
+    lit = moment;
+    sky.set({ ...heavensAt(moment, place.latitude, place.longitude), ...weather });
     covered.value = weather.snowCover;
     sea.uniforms.rough.value = rough = roughness(weather.wind);
     sea.uniforms.rain.value = calm ? 0 : weather.rain;
@@ -436,20 +445,20 @@ export async function createWorldStage(
     air.intensity = there.fill * 1.5;
     sun.color.copy(there.sun);
     sun.intensity = there.strength * 1.25;
-    scene.environmentIntensity = 0.1 * (1 - there.lamps * 0.7);
+    for (const each of mirrors) each.envMapIntensity = 0.3 * (1 - there.lamps * 0.75);
+    sun.shadow.intensity = there.contrast;
     scene.fog.color.copy(there.horizon);
-    for (const each of lamps) each.emissiveIntensity = there.lamps * 1.7;
-    halo.opacity = there.lamps * 0.8;
-    shaft.opacity = there.lamps * 0.3;
-    lantern.intensity = there.lamps * 16;
-    headlamp.intensity = there.lamps * 260;
-    sea.uniforms.glow.value = there.lamps;
+    lamps.light(there.lamps, there.haze);
     sea.uniforms.foam.value.copy(foam);
     const bright = 1 - Math.max(0, there.lamps - 0.4) * 1.05;
     glimmer.copy(there.horizon).lerp(foam, 0.6 - there.lamps * 0.3);
     spray.color.copy(foam).multiplyScalar(bright);
     buoy.material.color.copy(foam);
-    shadows = true;
+    // Weather comes and goes without moving a shadow.
+    if (lightFrom.distanceToSquared(there.direction) > 1e-7) {
+      lightFrom.copy(there.direction);
+      shadows = true;
+    }
     dirty = true;
   }
 
@@ -466,50 +475,8 @@ export async function createWorldStage(
   const rod = (radius: number, h: number, name: Paint, x = 0, y = 0, z = 0) =>
     mesh(new THREE.CylinderGeometry(radius, radius, h, 12), paint(name), x, y + h / 2, z);
 
-  function lamp(color = 0xffc46b) {
-    const glass = new THREE.MeshStandardMaterial({ color: 0x2f4a55, emissive: color });
-    lamps.push(glass);
-    return glass;
-  }
-  // A soft disc around every lamp, which is what light looks like in fog.
-  const haloCanvas = document.createElement('canvas');
-  haloCanvas.width = haloCanvas.height = 64;
-  const brush = haloCanvas.getContext('2d');
-  if (brush) {
-    const fade = brush.createRadialGradient(32, 32, 0, 32, 32, 32);
-    fade.addColorStop(0, 'rgba(255, 214, 150, 1)');
-    fade.addColorStop(0.18, 'rgba(255, 190, 110, 0.5)');
-    fade.addColorStop(1, 'rgba(255, 170, 80, 0)');
-    brush.fillStyle = fade;
-    brush.fillRect(0, 0, 64, 64);
-  }
-  const halo = new THREE.SpriteMaterial({
-    map: new THREE.CanvasTexture(haloCanvas),
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    transparent: true,
-    fog: false,
-  });
-  /** Lamps the water mirrors, and how wide their light falls. */
-  const shining: Array<{ from: any; width: number }> = [];
-  function glow(parent: any, x: number, y: number, z: number, size: number, width = 0) {
-    const made = new THREE.Sprite(halo);
-    made.position.set(x, y, z);
-    made.scale.setScalar(size);
-    made.raycast = () => {};
-    parent.add(made);
-    if (width) shining.push({ from: made, width });
-  }
-  const shaft = new THREE.MeshBasicMaterial({
-    color: 0xffd9a0,
-    vertexColors: true,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    fog: false,
-  });
-  const beams: any[] = [];
+  const lamps = createLamps(THREE, sky);
+  const { lamp, glow } = lamps;
   const flags: any[] = [];
 
   function roof(width: number, height: number, depth: number, name: Paint, y: number) {
@@ -595,7 +562,7 @@ export async function createWorldStage(
       );
       add(mesh(new THREE.BoxGeometry(0.36, 0.32, 0.05), lamp(), 0.3, 0.5, 0.56));
       add(mesh(new THREE.BoxGeometry(0.05, 0.32, 0.36), lamp(), 0.76, 0.5, 0));
-      glow(group, 0.3, 0.5, 0.75, 1.5);
+      glow(group, 0.3, 0.5, 0.75, 1.5, 1.8);
     } else if (place.kind === 'flag') {
       add(rod(0.05, 2.7, 'paper'));
       const cloth = new THREE.PlaneGeometry(1.15, 0.7, 10, 1);
@@ -664,26 +631,7 @@ export async function createWorldStage(
       );
       add(mesh(new THREE.ConeGeometry(0.36, 0.36, 10), paint('accent'), 0, 2.55));
       glow(group, 0, 2.18, 0, 5.5, 5);
-      const turning = new THREE.Group();
-      turning.position.y = 2.18;
-      for (const side of [-1, 1]) {
-        const cone = new THREE.ConeGeometry(1.5, 26, 20, 12, true);
-        // Brightest at the lamp, and gone before it ends.
-        const along = cone.attributes.position;
-        const tones: number[] = [];
-        for (let index = 0; index < along.count; index += 1) {
-          const tone = Math.max(0, along.getY(index) / 26 + 0.5) ** 2;
-          tones.push(tone, tone, tone);
-        }
-        cone.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
-        cone.rotateZ((side * Math.PI) / 2);
-        cone.translate(side * 13, 0, 0);
-        const ray = new THREE.Mesh(cone, shaft);
-        ray.raycast = () => {};
-        turning.add(ray);
-      }
-      beams.push(turning);
-      add(turning);
+      add(lamps.sweep(2.18));
     } else {
       // Something someone made, on a stand like in a museum.
       add(mesh(new THREE.CylinderGeometry(1, 1.06, 0.2, 9), paint('wood'), 0, 0.1));
@@ -717,6 +665,7 @@ export async function createWorldStage(
             if (side < 0) face.rotation.y = Math.PI;
             stand.add(face);
           }
+          sky.dress(print);
         });
       } else {
         stand.add(stack(place.seed ?? place.id, place.palette ?? 'warm', 6, 2.3, 26));
@@ -1031,6 +980,10 @@ export async function createWorldStage(
     size
   );
   const sea = createSea(THREE, sky, shoreAt, waters, size);
+  // The sea reads the light where everything else does.
+  for (const name of ['lights', 'beam', 'beamGlow', 'glow', 'clear', 'sight'] as const) {
+    (sea.uniforms as any)[name] = sky.uniforms[name];
+  }
   scene.add(sea.water);
   const swell = (x: number, z: number) => swellAt(x, z, calm ? 0 : clock, shoreAt(x, z), rough);
   const fall = createFall(THREE, quality);
@@ -1058,17 +1011,9 @@ export async function createWorldStage(
 
   // The boat is always on its way between the islands, until someone takes the helm.
   const boat = buildBoat(kit);
-  const lantern = new THREE.PointLight(0xffd09a, 0, 14, 1.6);
-  lantern.position.set(0.2, 2.7, 0);
-  boat.add(lantern);
-  // The lamp on the wheelhouse, for what is ahead in the dark.
-  const headlamp = new THREE.SpotLight(0xffd9a4, 0, 60, 0.42, 0.7, 1.4);
-  headlamp.position.set(0.4, 1.9, 0);
-  headlamp.target.position.set(12, 0.4, 0);
-  boat.add(headlamp, headlamp.target);
+  lamps.headlamp(boat);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
-  const darkness = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.2 });
   for (const [vehicle, group] of Object.entries(crafts)) {
     group.traverse((part: any) => (part.castShadow = false));
     const reach = new THREE.Mesh(
@@ -1080,36 +1025,11 @@ export async function createWorldStage(
     group.userData = { vehicle };
     scene.add(group);
   }
-  // Their shadows are drawn, not cast: the real ones are only worked out when an island changes.
-  const cross = new THREE.Shape();
-  for (const [index, [x, z]] of [
-    [1.4, 0.3],
-    [0.6, 0.45],
-    [0.5, 2.5],
-    [-0.2, 2.5],
-    [-0.3, 0.4],
-    [-1.5, 0.2],
-    [-1.6, 0.8],
-    [-2, 0.8],
-  ].entries()) {
-    if (index === 0) cross.moveTo(x, z);
-    else cross.lineTo(x, z);
-  }
-  for (const [x, z] of [
-    [-2, -0.8],
-    [-1.6, -0.8],
-    [-1.5, -0.2],
-    [-0.3, -0.4],
-    [-0.2, -2.5],
-    [0.5, -2.5],
-    [0.6, -0.45],
-    [1.4, -0.3],
-  ]) {
-    cross.lineTo(x, z);
-  }
-  const planeShadow = new THREE.Mesh(new THREE.ShapeGeometry(cross), darkness);
-  planeShadow.geometry.rotateX(-Math.PI / 2);
-  scene.add(planeShadow);
+  // Their shadows are laid on the water, not cast: the real ones are only worked out when the sun
+  // has moved or an island has changed.
+  const boatShade = createShade(THREE, sky, boat);
+  const planeShade = createShade(THREE, sky, plane);
+  scene.add(boatShade.mesh, planeShade.mesh);
 
   // What the boat leaves behind it: two arms that open, and the churn between them.
   const TRAIL = 44;
@@ -1187,14 +1107,28 @@ export async function createWorldStage(
   const shaded = { x: NaN, z: NaN, reach: 0 };
   /** Keeps the shadows sharp by casting them only around what is being looked at. */
   function shadow() {
+    const close = driving() || visiting !== null;
     const reach = driving() ? 46 : visiting ? 22 : world + 6;
-    const x = driving() || visiting ? Math.round(now.x / 4) * 4 : middle.x;
-    const z = driving() || visiting ? Math.round(now.z / 4) * 4 : middle.z;
-    if (!shadows && x === shaded.x && z === shaded.z && reach === shaded.reach) return;
+    const x = close ? now.x : middle.x;
+    const z = close ? now.z : middle.z;
+    const moved = Math.hypot(x - shaded.x, z - shaded.z) > reach * 0.12;
+    if (!shadows && !moved && reach === shaded.reach) return;
     shadows = false;
+    // By whole texels as the light sees them, or the edges would crawl along.
+    const texel = (reach * 2) / sun.shadow.mapSize.x;
+    const { direction } = sky.now;
+    const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+    const up = direction.clone().cross(right);
+    const at = new THREE.Vector3(x, 0, z);
+    const whole = (axis: any) => {
+      const along = at.dot(axis);
+      at.addScaledVector(axis, Math.round(along / texel) * texel - along);
+    };
+    whole(right);
+    whole(up);
     Object.assign(shaded, { x, z, reach });
-    sun.target.position.set(x, 0, z);
-    sun.position.copy(sky.now.direction).multiplyScalar(180).add(sun.target.position);
+    sun.target.position.copy(at);
+    sun.position.copy(direction).multiplyScalar(180).add(at);
     sun.target.updateMatrixWorld();
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
     sun.shadow.camera.updateProjectionMatrix();
@@ -1263,26 +1197,25 @@ export async function createWorldStage(
     plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
     plane.rotation.z *= 1 - aloft;
     propeller.rotation.x += seconds * flying.speed * 4;
-    const below = groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z);
-    planeShadow.position.set(flying.x, below + 0.12, flying.z);
-    planeShadow.rotation.y = -flying.heading;
-    planeShadow.visible = aloft > 0.2;
+    boatShade.lay(boat.position.y + 0.14);
+    planeShade.lay(groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z));
 
     if (location && !held) {
-      // The long way round only when it is really earlier, not when the clock was a little ahead.
-      const ahead = (((clockHour() - hour) % 24) + 24) % 24;
-      wanted = ahead > 23.5 ? hour : hour + ahead;
+      const present = Date.now();
+      // Time only runs forward: from another time of day, on to when it is this late again.
+      const days = Math.max(0, Math.ceil((moment - present - 60_000) / DAY));
+      wanted = Math.max(moment, present + days * DAY);
+      if (days > 0 && wanted - moment < 1000) moment = wanted = present;
     } else if (!location && vehicle && driving()) {
-      const passed = Math.abs(pilots[vehicle].craft.speed) * seconds * HOURS_PER_UNIT;
-      hour += passed;
+      const passed = Math.abs(pilots[vehicle].craft.speed) * seconds * TIME_PER_UNIT;
+      moment += passed;
       wanted += passed;
     }
-    if (wanted > hour) {
-      hour = calm
+    if (wanted > moment) {
+      moment = calm
         ? wanted
-        : Math.min(wanted, hour + Math.max(0.2, (wanted - hour) * 1.6) * seconds);
+        : Math.min(wanted, moment + Math.max(720_000, (wanted - moment) * 1.6) * seconds);
     }
-    if (hour >= 48) [hour, wanted] = [hour - 24, wanted - 24];
     if (turning && forecast) {
       turning = false;
       for (const key of Object.keys(weather) as Array<keyof Weather>) {
@@ -1292,7 +1225,7 @@ export async function createWorldStage(
         turning ||= !there;
       }
       light();
-    } else if (Math.abs(hour - lit) > 0.012) light();
+    } else if (Math.abs(moment - lit) > 40_000) light();
 
     const destination = vehicle && driving() ? pilots[vehicle].destination : null;
     buoy.visible = destination !== null;
@@ -1512,12 +1445,15 @@ export async function createWorldStage(
             }
             surface.side = THREE.DoubleSide;
             // Bare CAD shapes take the accent, as in ModelViewer.
+            surface.envMap = mirror();
+            mirrors.push(surface);
             const bare =
               !surface.name && !surface.map && surface.color?.getHexString() === 'ffffff';
             return bare ? paint('accent') : surface;
           });
           if (part.material.length === 1) part.material = part.material[0];
         });
+        sky.dressAll(model);
         const turned = new THREE.Group();
         turned.rotation.y = 0.6;
         turned.add(model);
@@ -1708,13 +1644,13 @@ export async function createWorldStage(
   /** Everything that moves by itself, or goes along with the camera. */
   function surround(seconds: number) {
     const { x, z } = camera.position;
-    sky.dome.position.set(x, 0, z);
+    sky.dome.position.copy(camera.position);
     sky.uniforms.time.value = calm ? 0 : clock;
     sea.water.position.set(x, 0, z);
     // As much fog as there is at this hour, but never between the view and what it is of.
     const clear = now.distance * (0.95 - weather.fog * 0.45);
-    scene.fog.near = sea.uniforms.clear.value = clear;
-    scene.fog.far = sea.uniforms.sight.value = clear + sky.now.sight + now.distance * weather.fog;
+    scene.fog.near = sky.uniforms.clear.value = clear;
+    scene.fog.far = sky.uniforms.sight.value = clear + sky.now.sight + now.distance * weather.fog;
     const wind = windAlong(weather.windFrom);
     for (const each of flags) {
       each.rotation.y = -Math.atan2(wind.z, wind.x) - each.parent.rotation.y;
@@ -1736,7 +1672,6 @@ export async function createWorldStage(
       const flash = bolt > 0 && bolt < 0.9 ? Math.sin((bolt / 0.9) * Math.PI) ** 2 : 0;
       sky.uniforms.flash.value = flash * 0.7;
       air.intensity = sky.now.fill * 1.5 * (1 + flash * 0.5);
-      for (const each of beams) each.rotation.y += seconds * 0.45;
       for (const each of markers) {
         each.position.y = swell(each.position.x, each.position.z) * 0.9;
         each.rotation.set(
@@ -1761,21 +1696,7 @@ export async function createWorldStage(
         right.rotation.x = 0.15 + beat;
       }
     }
-    const { lights, beam, beamGlow } = sea.uniforms;
-    const nearest = shining
-      .map(({ from, width }) => {
-        const at = from.getWorldPosition(new THREE.Vector3());
-        return { at, width, away: at.distanceTo(camera.position) };
-      })
-      .sort((a, b) => a.away - b.away);
-    lights.value.forEach((light: any, index: number) => {
-      const each = nearest[index];
-      if (each) light.set(each.at.x, each.at.y, each.at.z, each.width);
-      else light.set(0, 0, 0, 0);
-    });
-    const { craft } = pilots.boat;
-    beam.value.set(craft.x, craft.z, Math.cos(craft.heading), Math.sin(craft.heading));
-    beamGlow.value = 1;
+    lamps.step(camera.position, calm ? 0 : seconds, pilots.boat.craft);
   }
 
   let last = 0;
@@ -1827,6 +1748,7 @@ export async function createWorldStage(
     renderer.setAnimationLoop(entry.isIntersecting ? frame : null);
   });
   sight.observe(container);
+  sky.dressAll(scene);
   recolor();
   resize();
   aim(true);
@@ -1909,11 +1831,10 @@ export async function createWorldStage(
     },
     pass() {
       held = true;
-      const at = wanted % 24;
-      const next = HOURS.find((each) => each.hour > at + 0.3);
-      wanted += (next ?? HOURS[0]).hour + (next ? 0 : 24) - at;
+      const next = nextTime(wanted, place);
+      wanted = next.time;
       dirty = true;
-      return (next ?? HOURS[0]).name;
+      return next.name;
     },
     live() {
       held = false;
@@ -1931,9 +1852,9 @@ export async function createWorldStage(
       canvas.removeEventListener('pointercancel', oncancel);
       canvas.removeEventListener('pointerleave', onleave);
       dispose(scene);
-      halo.map.dispose();
+      lamps.dispose();
       sea.uniforms.shores.value.dispose();
-      scene.environment?.dispose();
+      room?.dispose();
       renderer.dispose();
       canvas.remove();
     },
