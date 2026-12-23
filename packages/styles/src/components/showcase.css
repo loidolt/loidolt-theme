@@ -812,6 +812,7 @@
 .ldt-world__panel dd {
   min-width: 4.5em;
   margin: 0;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .ldt-world__panel dd > span {
@@ -820,6 +821,21 @@
 }
 .ldt-world__panel .ldt-switch {
   color: inherit;
+}
+/* The boat from above, with the wind as an arrow at its edge. */
+.ldt-world__panel dd > .ldt-world__wind {
+  display: inline-block;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-block: -0.75rem;
+  margin-inline-start: var(--loidolt-space-1);
+  vertical-align: middle;
+  fill: var(--ldt-on-water);
+}
+.ldt-world__wind > :first-child {
+  fill: none;
+  stroke: var(--ldt-on-water);
+  stroke-width: 1.5;
 }
 .ldt-world__ball {
   width: 4rem;

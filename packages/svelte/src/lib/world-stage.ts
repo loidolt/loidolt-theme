@@ -1737,6 +1737,7 @@ export async function createWorldStage(
   function onpointerdown(event: PointerEvent) {
     // The middle button opens tabs and scrolls, but never here.
     if (event.button === 1) return;
+    cancelAnimationFrame(hovering);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     // Two fingers are never a press.
     drag = {
@@ -1745,14 +1746,19 @@ export async function createWorldStage(
     };
     canvas.setPointerCapture(event.pointerId);
   }
+  let hovering = 0;
   function onpointermove(event: PointerEvent) {
     const from = pointers.get(event.pointerId);
     if (!from || !drag) {
       if (event.pointerType !== 'mouse') return;
-      const hit = under(event);
-      const active = hit && !hit.ground && (hit.vehicle || hit.path !== here());
-      canvas.style.cursor = active || driving() ? 'pointer' : 'grab';
-      options.onhover(active ? hit.path : null);
+      // A mouse can move many times within a frame, and looking through everything takes a while.
+      cancelAnimationFrame(hovering);
+      hovering = requestAnimationFrame(() => {
+        const hit = under(event);
+        const active = hit && !hit.ground && (hit.vehicle || hit.path !== here());
+        canvas.style.cursor = active || driving() ? 'pointer' : 'grab';
+        options.onhover(active ? hit.path : null);
+      });
       return;
     }
     const [dx, dy] = [event.clientX - from.x, event.clientY - from.y];
@@ -1812,7 +1818,10 @@ export async function createWorldStage(
     pointers.delete(event.pointerId);
     if (pointers.size === 0) drag = null;
   };
-  const onleave = () => options.onhover(null);
+  const onleave = () => {
+    cancelAnimationFrame(hovering);
+    options.onhover(null);
+  };
   /** So little height, as when everything is enlarged, that the page itself has to scroll. */
   const scrolls = window.matchMedia?.('(max-height: 18rem)');
   function onwheel(event: WheelEvent) {
@@ -1839,6 +1848,24 @@ export async function createWorldStage(
   }
 
   // ---------- Frames ----------
+  /** Asking for it each frame would lay out the page each frame, so it is told of changes. */
+  const labelSizes = new WeakMap<Element, [number, number]>();
+  const measured = new ResizeObserver((changes) => {
+    for (const { target } of changes) {
+      const { offsetWidth, offsetHeight } = target as HTMLElement;
+      labelSizes.set(target, [offsetWidth, offsetHeight]);
+    }
+    dirty = true;
+  });
+  function sizeOf(element: HTMLElement) {
+    let size = labelSizes.get(element);
+    if (!size) {
+      size = [element.offsetWidth, element.offsetHeight];
+      labelSizes.set(element, size);
+      measured.observe(element, { box: 'border-box' });
+    }
+    return size;
+  }
   function letter() {
     // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
@@ -1851,7 +1878,8 @@ export async function createWorldStage(
       const size = height / (2 * half * spot.distanceTo(camera.position));
       spot.project(camera);
       const [left, top] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
-      placed.push([left - size * 1.5, top - size, left + size * 1.5, top + size]);
+      const above = vehicle === 'boat' ? size * 2.6 : size;
+      placed.push([left - size * 1.5, top - above, left + size * 1.5, top + size]);
     }
     const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].flatMap(
       (element) => {
@@ -1885,7 +1913,7 @@ export async function createWorldStage(
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.rank - b.rank);
     for (const { element, focused, kept, x, y, hazy, behind } of entries) {
-      const [w, h] = [element.offsetWidth, element.offsetHeight];
+      const [w, h] = sizeOf(element);
       const edge = 8;
       let [left, top] = [x - w / 2, y - h];
       const bottom = height - margins.bottom;
@@ -2263,6 +2291,8 @@ export async function createWorldStage(
     destroy() {
       destroyed = true;
       sizes.disconnect();
+      measured.disconnect();
+      cancelAnimationFrame(hovering);
       sight.disconnect();
       renderer.setAnimationLoop(null);
       for (const [name, listener] of listeners) canvas.removeEventListener(name, listener);
