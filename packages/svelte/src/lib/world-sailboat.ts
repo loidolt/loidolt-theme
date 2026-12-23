@@ -269,17 +269,17 @@ export function buildSailboat(
   // with a white one ahead on the mast under engine; at rest a single white one that shows all round.
   const white = 0xfff1d6;
   const side = (way: number, color: number) => {
-    box(0.2, 0.13, 0.02, paint('ink'), 0.42, 0.78, way * 0.5);
+    box(0.26, 0.2, 0.03, paint('ink'), 0.42, 0.92, way * 0.56);
     const arc = SIDELIGHT + ACROSS;
     const facing = (way * (SIDELIGHT - ACROSS)) / 2;
-    const of = { x: 0.44, y: 0.85, z: way * 0.55, color, size: 0.95, facing, arc };
+    const of = { x: 0.44, y: 0.93, z: way * 0.62, color, size: 1.5, lens: 0.075, facing, arc };
     const set = signal(boat, of);
     spill(boat, of, set);
     return set;
   };
   const signals = {
-    port: side(-1, 0xff3b2a),
-    starboard: side(1, 0x2fff7c),
+    port: side(-1, 0xff1408),
+    starboard: side(1, 0x08ff50),
     stern: signal(boat, {
       ...{ x: -1.46, y: 0.86, z: 0, color: white, size: 0.9 },
       ...{ facing: Math.PI, arc: 2 * (Math.PI - SIDELIGHT) },

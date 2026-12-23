@@ -38,6 +38,8 @@ export interface Signal {
   z: number;
   color: number;
   size: number;
+  /** How big its glass is. */
+  lens?: number;
   /** The middle of where it is seen from: 0 is ahead along x, and more is to the right. */
   facing?: number;
   /** How far around it is seen; all the way if left out. */
@@ -130,7 +132,7 @@ export function createLamps(THREE: any, sky: Sky) {
     const glass = lamp(color, always ? -1 : SIGNALS);
     // Out, it is still colored glass.
     glass.color.set(color).multiplyScalar(0.2);
-    const made = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), glass);
+    const made = new THREE.Mesh(new THREE.SphereGeometry(light.lens ?? 0.035, 6, 4), glass);
     made.position.set(x, y, z);
     parent.add(made);
     if (!halos.has(color)) {
@@ -162,9 +164,12 @@ export function createLamps(THREE: any, sky: Sky) {
   }
   /** How much of a lamp is to be seen from where the eye is. */
   function facing({ made, signal: light }: Glow, eye: any) {
-    if (!light?.arc) return 1;
-    const seen = made.parent.worldToLocal(spot.copy(eye)).sub(made.position);
+    if (!light) return 1;
+    const seen = made.parent.worldToLocal(spot.copy(eye)).sub(made.position.copy(light));
     const off = Math.atan2(seen.z, seen.x) - (light.facing ?? 0);
+    // In front of whatever it is fixed to, which would swallow half of it.
+    made.position.addScaledVector(seen.normalize(), 0.3);
+    if (!light.arc) return 1;
     const aside = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
     return Math.min(1, Math.max(0, (light.arc / 2 - aside) / 0.1 + 1));
   }

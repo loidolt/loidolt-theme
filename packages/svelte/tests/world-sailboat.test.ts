@@ -73,8 +73,8 @@ describe('its lights', () => {
         return on > 0 && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < arc / 2;
       })
       .map(({ color }) => {
-        if (color === 0xff3b2a) return 'red';
-        return color === 0x2fff7c ? 'green' : 'white';
+        if (color === 0xff1408) return 'red';
+        return color === 0x08ff50 ? 'green' : 'white';
       });
   };
 

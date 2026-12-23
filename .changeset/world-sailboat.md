@@ -7,3 +7,5 @@ sails that swing, fill, flap and are reefed, and it heels. Its engine takes it i
 and all the way for whoever prefers it.
 The sailboat goes by sail or motor from the keyboard (M), a switch and the lever for thumbs, and
 shows its speed and the wind.
+It carries the lights a boat has to at night and in fog: red and green at the sides, white astern, and
+one on the mast under engine or at rest.
