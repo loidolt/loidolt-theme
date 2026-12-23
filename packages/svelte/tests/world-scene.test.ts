@@ -99,6 +99,18 @@ describe('the light', () => {
     expect(fog.sight).toBeLessThan(fair.sight / 2);
     expect(at(noon, { cloud: 1, thunder: 1 }).lamps).toBeGreaterThan(0.3);
   });
+
+  it('hides the sky in fog, and what is more than a little way off', () => {
+    const noon = heavensAt(Date.UTC(2026, 11, 23, 19), DENVER.latitude, DENVER.longitude);
+    const clear = lightOf({ ...noon, ...FAIR });
+    const foggy = lightOf({ ...noon, ...FAIR, fog: 0.9 });
+    expect(clear.murk).toBe(0);
+    expect(foggy.murk).toBe(1);
+    expect(foggy.sight).toBeLessThan(clear.sight * 0.2);
+    const apart = ({ zenith, horizon }: typeof clear) =>
+      Math.hypot(...zenith.map((part, index) => part - horizon[index]));
+    expect(apart(foggy)).toBeLessThan(apart(clear) * 0.2);
+  });
 });
 
 describe('the times of day', () => {

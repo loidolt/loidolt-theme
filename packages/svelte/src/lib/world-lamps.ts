@@ -111,7 +111,7 @@ export function createLamps(THREE: any, sky: Sky) {
         void main() {
           vec3 back = cameraPosition - world;
           float away = length(back);
-          float soft = abs(dot(normalize(out3), back / away));
+          float soft = smoothstep(0.0, 1.0, abs(dot(normalize(out3), back / away)));
           float fade = pow(1.0 - far, 2.6) * smoothstep(0.0, 0.03, far) * soft * soft;
           #if AIR_DETAIL > 0
             fade *= 0.65 + 0.7 * noise(world.xz * 0.35 + vec2(time * 0.25, world.y * 0.6));
@@ -122,7 +122,7 @@ export function createLamps(THREE: any, sky: Sky) {
         }`,
     });
   const wide = rays(0.42);
-  const ahead = rays(0.3);
+  const ahead = rays(0.17);
 
   /** The two arms of a lighthouse, which turn. */
   function sweep(height: number) {
@@ -143,7 +143,7 @@ export function createLamps(THREE: any, sky: Sky) {
 
   /** The lamp on the wheelhouse, for what is ahead in the dark. */
   function headlamp(boat: any) {
-    const ray = new THREE.Mesh(rayGeometry(THREE, 17, 4.6), ahead);
+    const ray = new THREE.Mesh(rayGeometry(THREE, 17, 3.8), ahead);
     ray.position.set(0.66, 1.47, 0);
     ray.rotation.z = -0.05;
     ray.raycast = () => {};
