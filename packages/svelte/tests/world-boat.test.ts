@@ -282,6 +282,24 @@ describe('the boat under sail', () => {
     expect(boat.craft.rig!.flutter).toBe(0);
   });
 
+  it('gets going for someone who only holds the sheets in, wherever the wind is', () => {
+    for (let from = -180; from < 180; from += 15) {
+      const angle = home.angle + (from * Math.PI) / 180;
+      const wind = { x: -Math.cos(angle) * 6, z: -Math.sin(angle) * 6 };
+      const boat = createBoatPilot([home, ann], sea);
+      boat.moor('home');
+      let flapping = 0;
+      for (let step = 0; step < 8 / TICK; step += 1) {
+        boat.step(TICK, { turn: 0, push: 1 }, wind);
+        boat.ride!(TICK, false, wind);
+        const { hoist, fill } = boat.craft.rig!;
+        if (hoist === 1 && fill < 0.6) flapping += TICK;
+      }
+      expect(flapping, `the wind at ${from} degrees`).toBeLessThan(1);
+      expect(boat.craft.speed, `the wind at ${from} degrees`).toBeGreaterThan(4);
+    }
+  });
+
   it('gets away from a dock that faces the wind, and takes the sails down at one', () => {
     const boat = createBoatPilot([home, ann], sea);
     boat.moor('home');
