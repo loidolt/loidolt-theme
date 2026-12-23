@@ -128,6 +128,8 @@ export interface PlaneReading {
   afloat: boolean;
   /** It has just crashed, and is back at a dock. */
   mishap: boolean;
+  /** It is at the edge of the lake, and brings itself round whatever is asked for. */
+  homing: boolean;
 }
 
 /** What someone who sails the boat wants to know. */

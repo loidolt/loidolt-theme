@@ -177,29 +177,86 @@ describe('the plane at the shore', () => {
         const { x, y, z } = pilot.craft;
         const where = `${name}, side ${side}, after ${time.toFixed(1)} s`;
         expect(y + 0.7, where).toBeGreaterThan(heightAt(x, z));
-        expect(leftOf(lake, x, z), where).toBeGreaterThan(-120);
+        expect(leftOf(lake, x, z), where).toBeGreaterThan(-30);
         expect(pilot.reading!().mishap, where).toBe(false);
       }
     }
   });
 
-  it.each([8, 12, 30, 60])('turns back before the mountains in real mode from %d up', (y) => {
+  const powers = [0.55, 0.7, 0.85, 1];
+  it.each(powers.flatMap((throttle) => [8, 14, 30, 60].map((y) => [throttle, y])))(
+    'turns back before the mountains in real mode, at a power of %d from %d up',
+    (throttle, y) => {
+      for (const water of [lake, layLake({ x: 0, z: 0 }, 300)]) {
+        for (let side = 0; side < 16; side += 1) {
+          const angle = side * 0.393 + throttle;
+          const pilot = createPlanePilot([], water);
+          pilot.place({
+            x: Math.cos(angle) * 190,
+            z: Math.sin(angle) * 190,
+            y,
+            heading: angle,
+            speed: (side % 2 ? 13 : 9) * PACE,
+          });
+          for (let time = 0; time < 30; time += TICK) {
+            pilot.step(TICK, { ...still, real: true, throttle });
+            const { x, y: height, z, roll } = pilot.craft;
+            const where = `side ${side}, lake ${water.radius}, after ${time.toFixed(1)} s`;
+            expect(leftOf(water, x, z), where).toBeGreaterThan(-30);
+            expect(height, where).toBeGreaterThan(water.shore.heightAt(x, z) + 0.2);
+            expect(Math.abs(roll!), where).toBeLessThan(1.05);
+          }
+        }
+      }
+    }
+  );
+
+  it.each([0.5, 0.65, 0.8, 1])(
+    'comes round in one go in easy mode, at a power of %d',
+    (throttle) => {
+      for (let side = 0; side < 16; side += 1) {
+        const angle = side * 0.393;
+        const pilot = createPlanePilot([], lake);
+        const [x, z] = [Math.cos(angle) * 190, Math.sin(angle) * 190];
+        pilot.place({ x, z, y: 12, heading: angle + 0.2, speed: 8.4 * PACE });
+        let [began, ended] = [0, 0];
+        for (let time = 0; time < 30 && !ended; time += TICK) {
+          pilot.step(TICK, { ...still, throttle });
+          const { heading } = pilot.craft;
+          const home = Math.cos(inwardOf(lake, pilot.craft.x, pilot.craft.z) - heading);
+          if (!began && Math.abs(heading - angle - 0.2) > 0.4) {
+            began = time;
+            expect(pilot.reading!().homing).toBe(true);
+          }
+          if (began && home > 0.8) ended = time;
+        }
+        expect(began, `side ${side}`).toBeGreaterThan(0);
+        expect(ended - began, `side ${side}`).toBeGreaterThan(0);
+        expect(ended - began, `side ${side}`).toBeLessThan(6);
+      }
+    }
+  );
+
+  it.each([false, true])('taxies freely near the shore, but not onto it (real: %s)', (real) => {
     for (let side = 0; side < 16; side += 1) {
       const angle = side * 0.393;
-      const pilot = createPlanePilot(islands, lake);
-      pilot.place({
-        x: Math.cos(angle) * 190,
-        z: Math.sin(angle) * 190 + 14,
-        y,
-        heading: angle,
-        speed: 13 * PACE,
-      });
-      for (let time = 0; time < 45; time += TICK) {
-        pilot.step(TICK, { ...still, real: true, throttle: 0.75 });
-        const where = `side ${side}, after ${time.toFixed(1)} s`;
-        expect(leftOf(lake, pilot.craft.x, pilot.craft.z), where).toBeGreaterThan(-150);
-        expect(pilot.reading!().mishap, where).toBe(false);
+      const pilot = createPlanePilot([], lake);
+      const out = lake.radius - 12;
+      const [x, z] = [Math.cos(angle) * out, Math.sin(angle) * out];
+      pilot.place({ x, z, heading: angle });
+      const from = pilot.craft.heading;
+      let least = Infinity;
+      for (let time = 0; time < 40; time += TICK) {
+        pilot.step(TICK, { ...still, real, throttle: 0.25 });
+        const left = leftOf(lake, pilot.craft.x, pilot.craft.z);
+        least = Math.min(least, left);
+        if (left > 6 && least === left) {
+          expect(Math.abs(pilot.craft.heading - from), `side ${side}`).toBeLessThan(0.35);
+        }
+        expect(pilot.reading!().mishap, `side ${side}`).toBe(false);
       }
+      expect(least, `side ${side}`).toBeGreaterThan(0);
+      expect(least, `side ${side}`).toBeLessThan(6);
     }
   });
 
