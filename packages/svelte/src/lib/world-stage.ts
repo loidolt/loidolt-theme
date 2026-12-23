@@ -6,7 +6,7 @@ import type { WorldIsland, WorldPlace } from './types.js';
 export interface WorldStageOptions {
   islands: WorldIsland[];
   /** Holds one element per `data-label`: an island's id, or `island/place`. */
-  labels: HTMLElement;
+  labels: () => HTMLElement | null;
   /** Cuts between views instead of flying, and stills the water. */
   calm: boolean;
   /** Someone picked an island, or a place on the island they are visiting. */
@@ -787,6 +787,8 @@ export async function createWorldStage(
     camera.aspect = width / height;
     camera.setViewOffset(width, height, -inset / 2, 0, width, height);
     aim();
+    // Resizing empties the canvas, and the next frame can be a while off in a hidden tab.
+    frame(last);
   }
 
   // ---------- Models, only for the island someone visits ----------
@@ -831,6 +833,9 @@ export async function createWorldStage(
         const turned = new THREE.Group();
         turned.rotation.y = 0.6;
         turned.add(model);
+        // Compiled before it is shown, so that the flight there doesn't stutter.
+        await renderer.compileAsync(turned, camera, scene);
+        if (destroyed) return dispose(model);
         for (const still of [...slot.stand.children]) slot.stand.remove(still);
         slot.stand.add(turned);
         slot.furnished = true;
@@ -917,23 +922,25 @@ export async function createWorldStage(
   const spot = new THREE.Vector3();
   function letter() {
     const placed: Array<[number, number, number, number]> = [];
-    const entries = [...labels.querySelectorAll<HTMLElement>('[data-label]')].map((element) => {
-      const [island, place] = element.dataset.label!.split('/');
-      const home = homes.find((each) => each.island.id === island);
-      const slot = home?.slots.find((each) => each.place.id === place);
-      if (slot) spot.copy(slot.centre).setY(slot.centre.y - 1 + slot.height);
-      else if (home) spot.copy(home.group.position).setY(home.top + 3);
-      const away = spot.distanceTo(camera.position);
-      spot.project(camera);
-      const first =
-        element.dataset.label === `${visiting}/${selected}` || element.dataset.label === hovered;
-      return {
-        element,
-        away: first ? 0 : away,
-        x: ((spot.x + 1) / 2) * width,
-        y: ((1 - spot.y) / 2) * height,
-      };
-    });
+    const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].map(
+      (element) => {
+        const [island, place] = element.dataset.label!.split('/');
+        const home = homes.find((each) => each.island.id === island);
+        const slot = home?.slots.find((each) => each.place.id === place);
+        if (slot) spot.copy(slot.centre).setY(slot.centre.y - 1 + slot.height);
+        else if (home) spot.copy(home.group.position).setY(home.top + 3);
+        const away = spot.distanceTo(camera.position);
+        spot.project(camera);
+        const first =
+          element.dataset.label === `${visiting}/${selected}` || element.dataset.label === hovered;
+        return {
+          element,
+          away: first ? 0 : away,
+          x: ((spot.x + 1) / 2) * width,
+          y: ((1 - spot.y) / 2) * height,
+        };
+      }
+    );
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.away - b.away);
     for (const { element, x, y } of entries) {
@@ -1008,6 +1015,8 @@ export async function createWorldStage(
   Object.assign(now, goal);
   if (!calm) now.distance *= 1.35;
   renderer.shadowMap.needsUpdate = true;
+  dirty = true;
+  frame(last);
 
   return {
     visit(island, place = null) {
@@ -1018,6 +1027,7 @@ export async function createWorldStage(
       if (!same) aim(true);
       const home = homes.find((each) => each.island.id === island);
       if (home) void furnish(home);
+      letter();
     },
     highlight(island, place = null) {
       hovered = island && (place ? `${island}/${place}` : island);
@@ -1029,6 +1039,7 @@ export async function createWorldStage(
       resize();
       aim(true);
       Object.assign(now, goal);
+      frame(last);
     },
     turn(radians) {
       goal.theta += radians;

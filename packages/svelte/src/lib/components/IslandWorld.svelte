@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { observeColorScheme } from '../token-colors.svelte.js';
   import type { WorldIsland } from '../types.js';
@@ -53,14 +53,22 @@
 
   const island = $derived(islands.find(({ id }) => id === visiting) ?? null);
 
-  function mount(node: HTMLDivElement) {
+  /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
+  const content = $derived(JSON.stringify(islands));
+  const mount = (node: HTMLDivElement) => {
+    void content;
+    return untrack(() => build(node));
+  };
+
+  function build(node: HTMLDivElement) {
     let closed = false;
     let created: WorldStage | undefined;
     let unobserve: (() => void) | undefined;
     let sizes: ResizeObserver | undefined;
+    status = 'loading';
     createWorldStage(node, {
       islands,
-      labels: labels!,
+      labels: () => labels,
       calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
       onpick(id, place) {
         if (place) {
