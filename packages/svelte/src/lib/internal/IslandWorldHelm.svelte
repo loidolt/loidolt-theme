@@ -26,7 +26,7 @@
   /** What the boat's and the wind's speeds are in knots. A knot is 0.514 metres a second. */
   const KNOTS = { boat: 0.81, wind: 1.944 };
   /** Where the power lever makes the plane take off, and where it lets it land. */
-  const [FLIES, LANDS] = [0.45, 0.28];
+  const [FLIES, LANDS] = [0.7, 0.28];
   const FLAPS = ['Up', 'Half', 'Full'];
   /** Whether the plane is flown by its own controls. Remembered, where the browser allows it. */
   let wanted = $state(recall(REAL));
@@ -281,9 +281,9 @@
           W and S are the throttle, A and D extra rudder, F and Shift+F the flaps. The arrow keys
           are the yoke: up is nose down.
         {:else if vehicle === 'plane'}
-          W and S set the power, and it stays there. More climbs, less comes down and lands. The
-          arrow keys turn, climb and sink. On takeoff the propeller pulls to the left: hold a little
-          right.
+          W and S set the power, and it stays there: a little taxis, a lot takes off, none lands.
+          The arrow keys steer, climb and sink. On takeoff the propeller pulls to the left: hold a
+          little right.
         {:else}
           A and D steer. W fills the sails, S lets them loose to slow down. M switches to the motor.
         {/if}
@@ -291,7 +291,7 @@
       >
       {#if vehicle === 'plane' && !real}
         <span class="ldt-world__touch"
-          >Slide the power up to take off, and down to land. It stays where you leave it.</span
+          >Slide the power up: a little taxis, a lot takes off. Slide it down to land.</span
         >
       {:else if vehicle === 'boat' && !motor}
         <span class="ldt-world__touch"
