@@ -1842,18 +1842,20 @@ export async function createWorldStage(
     letter();
   }
 
+  sky.dressAll(scene);
+  recolor();
+  // Beside the page rather than in its way: the first frame would wait for every shader.
+  await renderer.compileAsync(scene, camera);
+  resize();
+  aim(true);
+  Object.assign(now, goal);
+  if (!calm) now.distance *= 1.35;
   const sizes = new ResizeObserver(resize);
   sizes.observe(container);
   const sight = new IntersectionObserver(([entry]) => {
     renderer.setAnimationLoop(entry.isIntersecting ? frame : null);
   });
   sight.observe(container);
-  sky.dressAll(scene);
-  recolor();
-  resize();
-  aim(true);
-  Object.assign(now, goal);
-  if (!calm) now.distance *= 1.35;
   dirty = true;
   frame(last);
 

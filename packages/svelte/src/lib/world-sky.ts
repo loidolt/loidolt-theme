@@ -166,10 +166,12 @@ export function createSky(THREE: any, quality: Quality = 'high') {
         ${AIR}
         // Far mountains with straight edges, like cut paper.
         float ridge(float around, float seed, float steps) {
-          float at = around * steps;
+          // A whole number of them, so that the last one meets the first.
+          float all = floor(steps * 6.2832);
+          float at = around / 6.2832 * all;
           float from = floor(at);
-          float a = hash(vec2(mod(from, steps * 6.2832), seed));
-          float b = hash(vec2(mod(from + 1.0, steps * 6.2832), seed));
+          float a = hash(vec2(mod(from, all), seed));
+          float b = hash(vec2(mod(from + 1.0, all), seed));
           return mix(a, b, fract(at));
         }
         float puffs(vec2 at) {
