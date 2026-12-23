@@ -30,6 +30,7 @@ import {
 import { createFloat, type Hull } from './world-float.js';
 import { createSea } from './world-sea.js';
 import { shoreMap } from './world-shore.js';
+import { mergeParts } from './world-merge.js';
 import { createPace, guessQuality } from './world-quality.js';
 import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
@@ -1589,7 +1590,8 @@ export async function createWorldStage(
       if (stand.loaded) continue;
       stand.loaded = true;
       try {
-        const { scene: model } = await new GLTFLoader().loadAsync(stand.item.model!);
+        const { scene: loaded } = await new GLTFLoader().loadAsync(stand.item.model!);
+        const model = mergeParts(THREE, loaded);
         if (destroyed) return dispose(model);
         const size = new THREE.Box3().setFromObject(model);
         const extent = size.getSize(new THREE.Vector3());
