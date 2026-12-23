@@ -13,10 +13,16 @@ import {
 } from './world-pilot.js';
 
 /**
- * Metres to a unit of the world. The islands are a tiny world, so distances are short in it, but
- * speeds, angles and times in the air are those of the real airplane.
+ * Metres to a unit of the world. Distances are short in this tiny world, while the plane is drawn
+ * about twice as large, at some two metres to the unit.
  */
 export const METRES = 5;
+/**
+ * Seconds of flight to a second on screen. Next to its own size the plane would otherwise crawl and
+ * fall as if it weighed nothing, just as film of a model does until it is played faster. The
+ * instruments and the turns stay those of the real airplane.
+ */
+export const PACE = 1.6;
 /** How far past the sea the plane may fly before it comes round, in units. */
 const AIRSPACE = 320;
 
@@ -115,7 +121,7 @@ export function createPlanePilot(
     craft.y = Math.max(0, at.y / METRES);
     craft.z = at.z / METRES;
     craft.heading += angleTo(flight.heading, craft.heading);
-    craft.speed = Math.hypot(velocity.x, velocity.z) / METRES;
+    craft.speed = (Math.hypot(velocity.x, velocity.z) * PACE) / METRES;
     craft.pitch = flight.pitch;
     craft.roll = flight.roll;
     craft.lean = clamp(flight.roll / 0.8, -1, 1);
@@ -123,7 +129,7 @@ export function createPlanePilot(
     climbing = velocity.y;
   }
   function write() {
-    const speed = craft.speed * METRES;
+    const speed = (craft.speed * METRES) / PACE;
     flight.put({
       at: { x: craft.x * METRES, y: craft.y * METRES, z: craft.z * METRES },
       heading: craft.heading,
@@ -264,9 +270,9 @@ export function createPlanePilot(
     } else if (push) {
       // A climb costs speed, and there is only so much of it.
       rise = push > 0 ? 7.5 * clamp((flight.airspeed - 31) / 6, 0.15, 1) : -7.5;
-      hold = clamp(height + (sinking * 0.9) / METRES, LEVEL, EASY_HIGHEST);
+      hold = clamp(height + (sinking * 0.7) / METRES, LEVEL, EASY_HIGHEST);
       if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
-    } else rise = clamp((hold - height) * METRES * 0.32, -5, 6);
+    } else rise = clamp((hold - height) * METRES * 0.5, -5, 6);
     sinking = weigh(sinking, rise, near < 1 ? 0.15 : 0.35, seconds);
     rise = Math.min(Math.max(sinking, least), 14);
     controls.boost = 1.5;
@@ -386,10 +392,15 @@ export function createPlanePilot(
     }
   }
 
+  /** Flies on, in steps that are short enough to answer well when frames are few. */
   function fly(seconds: number, helm: Helm) {
+    lever = clamp(helm.throttle ?? lever + (helm.power ?? 0) * 0.6 * seconds, 0, 1);
+    const steps = Math.ceil((seconds * PACE) / 0.03);
+    for (let index = 0; index < steps; index += 1) advance((seconds * PACE) / steps, helm);
+  }
+  function advance(seconds: number, helm: Helm) {
     if (stale) write();
     const real = helm.real ?? false;
-    lever = clamp(helm.throttle ?? lever + (helm.power ?? 0) * 0.6 * seconds, 0, 1);
     const round = homeward();
     if (real) hands(seconds, helm);
     else assist(seconds, round ? { ...helm, turn: round } : helm);
@@ -463,7 +474,7 @@ export function createPlanePilot(
     const before = craft.y;
     craft.y += clamp((height - craft.y) * 1.5, -3.2, 5) * seconds;
     if (!final && land > 0) craft.y = Math.max(craft.y, Math.min(ahead(0) + 0.6, before + 0.4));
-    climbing = ((craft.y - before) / seconds) * METRES;
+    climbing = ((craft.y - before) / seconds) * (METRES / PACE);
 
     const settle = 1 - Math.exp(-4 * seconds);
     const lean = clamp(Math.atan(rate * craft.speed * 0.2), -0.85, 0.85) * Math.min(1, craft.y);
@@ -527,7 +538,7 @@ export function createPlanePilot(
       return closest;
     },
     reading() {
-      const airspeed = stale ? craft.speed * METRES : flight.airspeed;
+      const airspeed = stale ? (craft.speed * METRES) / PACE : flight.airspeed;
       const degrees = (craft.heading * 180) / Math.PI + 90;
       return {
         airspeed: airspeed * 2.237,

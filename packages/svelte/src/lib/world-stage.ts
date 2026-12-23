@@ -90,6 +90,8 @@ const spanFor = (places: number) => Math.min(32, 17 + places * 0.65);
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
+/** From behind the plane: wide and close, so that the water rushes by instead of standing still. */
+const FLYING_VIEW = 52;
 /** Extra water between neighbouring islands. */
 const CHANNEL = 90;
 /** How far the way out from a dock is free of rocks: what the plane needs to take off and climb out. */
@@ -1315,12 +1317,14 @@ export async function createWorldStage(
     const air = vehicle === 'plane';
     // Halfway between where the boat points and where it is going, so that a slide shows.
     const course = heading + Math.atan2(drift, Math.max(4, Math.abs(speed))) * 0.5;
-    const ahead = calm ? 0 : air ? 4 : 2.5;
+    const ahead = calm ? 0 : 2.5;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = air ? y + 2.6 - Math.min(1.4, y * 0.1) : y * 0.9 + 3.6;
+    goal.y = air ? y + 1.8 - Math.min(1, y * 0.07) : y * 0.9 + 3.6;
     goal.z = z + Math.sin(heading) * ahead;
     // A little further back at speed, which is most of what makes it feel fast.
-    goal.distance = ((air ? 23 : 15.5) + (calm ? 0 : Math.abs(speed) * 0.35)) / closeness;
+    goal.distance =
+      ((air ? 13.5 : 15.5) + (calm ? 0 : Math.abs(speed) * (air ? 0.16 : 0.35))) / closeness;
+    goal.field = air ? FLYING_VIEW : FIELD_OF_VIEW;
     glance.since += seconds;
     if (glance.since > 1.6 && Math.abs(speed) > 1) {
       glance.theta *= 1 - smooth(1.5, seconds);
@@ -1358,8 +1362,10 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
-  const goal = { x: 0, y: 0, z: 0, ...START, distance: 60 };
+  const goal = { x: 0, y: 0, z: 0, ...START, distance: 60, field: FIELD_OF_VIEW };
   const now = { ...goal };
+  /** How closely the camera keeps to the plane, 0 to 1, and how far it leans with it. */
+  let [tied, banked] = [0, 0];
   let inset = 0;
   /** How far the picture has moved aside for it. */
   let shift = NaN;
@@ -1446,6 +1452,7 @@ export async function createWorldStage(
     }
     const home = homes.find(({ island }) => island.id === visiting);
     const slot = home?.slots.find(({ place }) => place.id === selected);
+    goal.field = FIELD_OF_VIEW;
     if (turned) {
       goal.phi = slot ? 1.2 : home ? 1.06 : START.phi;
       goal.theta = slot && home ? outside(slot, home) : home ? START.theta : widestTheta();
@@ -1732,7 +1739,7 @@ export async function createWorldStage(
       // Up there it blows evenly, without the gusts.
       sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
       sky.uniforms.blown.value.y += wind.now.z * wind.now.speed * seconds * 0.0025;
-      const tall = renderer.domElement.height / (2 * Math.tan((FIELD_OF_VIEW * Math.PI) / 360));
+      const tall = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
       fall.step(weather, wind.airAt(camera.position.x, camera.position.z), glimmer, seconds, tall);
       // Slow, soft and rare: flashing light is a danger to some people.
       if (weather.thunder > 0.5) {
@@ -1810,8 +1817,27 @@ export async function createWorldStage(
     sea.update(seconds, { wind: wind.now, rain }, { x: nearX, z: nearZ });
     voyage(seconds);
     const step = smooth(driving() ? 3 : 2.6, seconds);
+    // Flying, the camera is tied to the plane and only swings round after it. One that trails
+    // behind on a rubber band makes the plane seem to weigh nothing.
+    const flown = driving() && vehicle === 'plane' ? pilots.plane.craft : null;
+    const jump = Math.hypot(goal.x - now.x, goal.z - now.z) > 12;
+    tied = flown && !(jump && tied === 1) ? Math.min(1, tied + seconds / 1.5) : 0;
+    const tight = smooth(3 + 11 * tied, seconds);
+    const swing = smooth(3 + 1.5 * tied, seconds);
     for (const key of Object.keys(goal) as Array<keyof typeof goal>) {
-      now[key] = calm ? goal[key] : now[key] + (goal[key] - now[key]) * step;
+      const share =
+        !flown || key === 'distance' || key === 'field'
+          ? step
+          : key === 'theta' || key === 'phi'
+            ? swing
+            : tight;
+      now[key] = calm ? goal[key] : now[key] + (goal[key] - now[key]) * share;
+    }
+    // The horizon leans a little with the wings.
+    banked += ((calm ? 0 : (flown?.roll ?? 0) * 0.14) - banked) * swing;
+    if (camera.fov !== now.field) {
+      camera.fov = Math.abs(now.field - goal.field) < 0.01 ? (now.field = goal.field) : now.field;
+      camera.updateProjectionMatrix();
     }
     camera.position
       .setFromSphericalCoords(now.distance, now.phi, now.theta)
@@ -1821,6 +1847,7 @@ export async function createWorldStage(
       groundAt(harbours, camera.position.x, camera.position.z) + 1.2
     );
     camera.lookAt(now.x, now.y, now.z);
+    if (Math.abs(banked) > 1e-4) camera.rotateZ(-banked);
     camera.updateMatrixWorld();
     if (shift !== inset) {
       const still = calm || Number.isNaN(shift) || Math.abs(inset - shift) < 1;
