@@ -80,6 +80,9 @@ export function createBoatPilot(
   let swing = 0;
   /** The dock it has just left, which it doesn't tie up at again before it is clear of it. */
   let leaving: string | null = null;
+  /** Seconds it has got nowhere by itself, and those left of backing off after that. */
+  let stuck = 0;
+  let backing = 0;
   /** Seconds it has been lying quietly beside a dock. */
   let alongside = 0;
   /** On its way from where it touched to lying at the dock with its bow to the sea. */
@@ -129,8 +132,18 @@ export function createBoatPilot(
   }
 
   /** Turns the helm to where it wants to go. */
-  function navigate(target: Destination): Helm {
-    const next = waypoint(target);
+  function navigate(target: Destination, seconds: number): Helm {
+    stuck = Math.abs(craft.speed) < 0.4 ? stuck + seconds : 0;
+    if (stuck > 1.4) [stuck, backing] = [0, 1.8];
+    backing -= seconds;
+    if (backing > 0) return { turn: 0, push: -1 };
+    let next = waypoint(target);
+    const dock = leaving !== target.harbour && find(leaving ?? undefined);
+    if (dock) {
+      // Straight out first, clear of the jetty.
+      const { x, z } = dock.berths.boat;
+      next = { x: x + Math.cos(dock.angle) * 9, z: z + Math.sin(dock.angle) * 9 };
+    }
     const left = Math.hypot(next.x - craft.x, next.z - craft.z);
     const off = angleTo(Math.atan2(next.z - craft.z, next.x - craft.x), craft.heading);
     const turn = clamp(off * 2.6 - swing * 0.7, -1, 1);
@@ -264,7 +277,7 @@ export function createBoatPilot(
     for (let part = 0; part < parts; part += 1) {
       let { turn, push } = helm;
       if (destination) {
-        ({ turn, push } = navigate(destination));
+        ({ turn, push } = navigate(destination, seconds / parts));
         const left = Math.hypot(destination.x - craft.x, destination.z - craft.z);
         const harbour = find(destination.harbour);
         if (final && harbour && toBerth(harbour) < 1.3) return arrive(harbour);
@@ -369,6 +382,7 @@ export function createBoatPilot(
     goTo(next) {
       destination = next;
       final = false;
+      stuck = backing = 0;
       if (next) {
         moored = false;
         warp = null;

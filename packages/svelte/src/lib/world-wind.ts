@@ -19,6 +19,13 @@ export interface Wind {
   readonly gust: number;
 }
 
+/** Moving air at one place, in metres per second along the world's axes. */
+export interface Air {
+  x: number;
+  y: number;
+  z: number;
+}
+
 const BREEZE: WindReport = { speed: 4, gusts: 7, from: 250 };
 /** Units of the world that a gust travels in a second, for each metre per second. */
 const PACE = 0.9;
@@ -91,9 +98,25 @@ export function createWind(THREE: any, calm = false) {
   /** Extra speed at a point, in metres per second. */
   const gustAt = (x: number, z: number) => (calm ? 0 : extra * patch(x, z, now.x, now.z, phase));
 
+  /**
+   * All of the wind at a point, gusts included. Higher up it blows harder, by up to two fifths,
+   * and it also goes up and down there, more so when it is gusty.
+   */
+  function airAt(x: number, z: number, height = 0): Air {
+    const up = Math.max(0, height);
+    const speed = (now.speed + gustAt(x, z)) * (1 + 0.4 * (1 - Math.exp(-up / 8)));
+    const along = x * now.x + z * now.z;
+    const across = z * now.x - x * now.z;
+    const rise =
+      Math.sin(along * WAVES[0] * 2 - phase[0] * 2 + across * 0.09) * 0.6 +
+      Math.sin(along * WAVES[1] * 3 - phase[1] * 3 - across * 0.13) * 0.4;
+    const restless = calm ? 0 : (extra * 0.3 + now.speed * 0.04) * Math.min(1, up / 3);
+    return { x: now.x * speed, y: rise * restless, z: now.z * speed };
+  }
+
   function update(seconds: number, eye: { x: number; z: number }) {
     if (calm) return;
-    const share = 1 - Math.exp(-seconds / 7);
+    const share = 1 - Math.exp(-seconds / 4);
     now.speed += (goal.speed - now.speed) * share;
     extra += (goal.extra - extra) * share;
     const turn = (((goal.angle - angle) % TURN) + TURN * 1.5) % TURN;
@@ -110,7 +133,7 @@ export function createWind(THREE: any, calm = false) {
   }
 
   set(BREEZE, true);
-  return { now: now as Wind, uniforms, set, update, gustAt };
+  return { now: now as Wind, uniforms, set, update, gustAt, airAt };
 }
 
 export type WorldWind = ReturnType<typeof createWind>;
