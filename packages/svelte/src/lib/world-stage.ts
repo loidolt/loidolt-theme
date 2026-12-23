@@ -2,6 +2,7 @@ import { createTerrain } from './terrain.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
+import { BOAT } from './world-boat.js';
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
@@ -90,16 +91,6 @@ const TIME_PER_UNIT = 0.006 * 3_600_000;
 
 /** How things lie in the water, and how they answer to it. */
 type Keel = Hull & { deep: number; sunk: number };
-const BOAT: Keel = {
-  length: 1.15,
-  beam: 0.6,
-  deep: 0.2,
-  sunk: 0.14,
-  heave: 5.2,
-  pitch: 4.4,
-  roll: 3.1,
-  steady: 0.3,
-};
 const FLOATS: Keel = {
   length: 1.05,
   beam: 0.7,
@@ -856,6 +847,7 @@ export async function createWorldStage(
       radius: Math.max(...coast.map(([x, z]) => Math.hypot(x, z))),
       angle: dockAngle,
       berths: { boat: berth(1.35, 1.6), plane: berth(-3.4, 2) },
+      jetty: [berth(0, -0.9), berth(0, 2.6)],
       levelAt: (x, z) => Math.max(0, heightAt(x - homeX, z - homeZ)),
       step: 1,
     });
@@ -1061,10 +1053,7 @@ export async function createWorldStage(
   lamps.headlamp(boat);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
-  const keels = {
-    boat: { hull: BOAT, floats: createFloat(BOAT) },
-    plane: { hull: FLOATS, floats: createFloat(FLOATS) },
-  };
+  const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
   for (const [vehicle, group] of Object.entries(crafts)) {
     group.traverse((part: any) => (part.castShadow = false));
     const reach = new THREE.Mesh(
@@ -1131,7 +1120,21 @@ export async function createWorldStage(
   // ---------- At the helm ----------
   const spot = new THREE.Vector3();
   const pilots: Record<WorldVehicle, Pilot> = {
-    boat: createPilot('boat', harbours, waters, rocks),
+    boat: createPilot(
+      'boat',
+      harbours,
+      waters,
+      [
+        ...rocks,
+        ...markers.map(({ made }) => ({
+          x: made.position.x,
+          z: made.position.z,
+          radius: 1.05,
+          soft: true,
+        })),
+      ],
+      sea.swellAt
+    ),
     plane: createPilot('plane', harbours, waters),
   };
   const first = islands[0]?.id;
@@ -1183,10 +1186,11 @@ export async function createWorldStage(
   function voyage(seconds: number) {
     if (vehicle && driving()) {
       const pilot = pilots[vehicle];
-      const docked = pilot.step(seconds, {
-        turn: helm.turn || pull.turn,
-        push: helm.push || pull.push,
-      });
+      const docked = pilot.step(
+        seconds,
+        { turn: helm.turn || pull.turn, push: helm.push || pull.push },
+        calm ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
+      );
       const next = docked ? null : pilot.near();
       if (next !== close) options.onnear((close = next));
       if (docked) options.ondock(docked);
@@ -1203,11 +1207,10 @@ export async function createWorldStage(
     }
     const { craft: sailing } = pilots.boat;
     const { craft: flying } = pilots.plane;
-    float(boat, sailing, keels.boat, seconds);
-    boat.rotation.x += calm ? 0 : sailing.lean * Math.min(1, Math.abs(sailing.speed) / 5) * 0.13;
-    // The bow comes up as it gathers way.
-    boat.rotation.z += calm ? 0 : Math.max(0, sailing.speed) * 0.009;
-    disturb(sea, keels.boat.hull, sailing, keels.boat.floats, seconds);
+    pilots.boat.ride?.(seconds, calm);
+    boat.position.set(sailing.x, (sailing.heave ?? 0) - BOAT.sunk, sailing.z);
+    boat.rotation.set(sailing.roll ?? 0, -sailing.heading, sailing.pitch ?? 0, 'YXZ');
+    disturb(sea, BOAT, sailing, { slam: sailing.slam ?? 0 }, seconds);
     sea.uniforms.hulls.value[0].set(
       sailing.x,
       sailing.z,
@@ -1278,12 +1281,10 @@ export async function createWorldStage(
   function float(
     group: any,
     craft: Craft,
-    { hull, floats }: (typeof keels)[WorldVehicle],
+    { hull, floats }: (typeof keels)['plane'],
     seconds: number
   ) {
-    // Its own wake runs away from it, so it only feels the waves and what others do.
-    const still = calm ? 0 : seconds;
-    floats.step(still, craft, craft === pilots.boat.craft ? sea.swellAt : sea.heightAt);
+    floats.step(calm ? 0 : seconds, craft, sea.heightAt);
     group.position.set(craft.x, floats.y - hull.sunk, craft.z);
     group.rotation.set(-floats.roll, -craft.heading, floats.pitch, 'YXZ');
   }
@@ -1292,8 +1293,10 @@ export async function createWorldStage(
   const glance = { theta: 0, phi: 0, since: 9 };
 
   /** Keeps the camera behind whatever is being steered. */
-  function follow({ x, y, z, heading, speed }: Craft, seconds: number) {
+  function follow({ x, y, z, heading, speed, drift = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
+    // Halfway between where the boat points and where it is going, so that a slide shows.
+    const course = heading + Math.atan2(drift, Math.max(4, Math.abs(speed))) * 0.5;
     const ahead = calm ? 0 : air ? 4 : 2.5;
     goal.x = x + Math.cos(heading) * ahead;
     goal.y = y * 0.9 + (air ? 2.6 : 3.6);
@@ -1307,7 +1310,7 @@ export async function createWorldStage(
     }
     goal.phi = Math.min(1.5, Math.max(0.35, (calm ? 1.05 : air ? 1.33 : 1.4) + glance.phi));
     // A view that swings round with every turn is just what `calm` is there to spare people.
-    goal.theta = (calm ? START.theta : -heading - Math.PI / 2) + glance.theta;
+    goal.theta = (calm ? START.theta : -course - Math.PI / 2) + glance.theta;
     if (!calm) {
       goal.theta -= Math.round((goal.theta - now.theta) / (2 * Math.PI)) * 2 * Math.PI;
     }
@@ -1814,11 +1817,13 @@ export async function createWorldStage(
     visit(island, place = null) {
       if (island !== visiting) closeness = 1;
       const same = island === visiting && place === selected;
+      // Ready to leave, even if it was still being turned round.
+      if (!island && visiting && vehicle) pilots[vehicle].moor(visiting);
       visiting = island;
       selected = place;
       if (island && vehicle) {
         // However someone got here, what they came with is at the dock.
-        pilots[vehicle].moor(island);
+        pilots[vehicle].moor(island, !calm);
         close = null;
         options.onnear(null);
       }

@@ -13,7 +13,7 @@ export interface Hull {
 }
 export interface Float {
   y: number;
-  /** Bow up, and leaning to starboard, in radians. */
+  /** Bow up, and starboard side up, in radians. */
   pitch: number;
   roll: number;
   /** How hard the bow has just come down on the water, in world units a second. */
@@ -21,7 +21,9 @@ export interface Float {
   step(
     seconds: number,
     at: { x: number; z: number; heading: number },
-    heightAt: (x: number, z: number) => number
+    heightAt: (x: number, z: number) => number,
+    /** How it would lie on flat water, from its own weight and what drives it. */
+    trim?: { pitch: number; roll: number }
   ): void;
 }
 
@@ -36,7 +38,7 @@ export function createFloat(hull: Hull): Float {
     pitch: 0,
     roll: 0,
     slam: 0,
-    step(seconds, { x, z, heading }, heightAt) {
+    step(seconds, { x, z, heading }, heightAt, trim = { pitch: 0, roll: 0 }) {
       const [aheadX, aheadZ] = [Math.cos(heading) * hull.length, Math.sin(heading) * hull.length];
       const [asideX, asideZ] = [-Math.sin(heading) * hull.beam, Math.cos(heading) * hull.beam];
       const bow = heightAt(x + aheadX, z + aheadZ);
@@ -63,8 +65,8 @@ export function createFloat(hull: Hull): Float {
         pace + ((wanted - value) * brisk * brisk - pace * 2 * hull.steady * brisk) * tick;
       for (let step = 0; step < steps; step += 1) {
         rising = spring(float.y, rising, height, hull.heave);
-        pitching = spring(float.pitch, pitching, pitch, hull.pitch);
-        rolling = spring(float.roll, rolling, roll, hull.roll);
+        pitching = spring(float.pitch, pitching, pitch + trim.pitch, hull.pitch);
+        rolling = spring(float.roll, rolling, roll + trim.roll, hull.roll);
         float.y += rising * tick;
         float.pitch += pitching * tick;
         float.roll += rolling * tick;
