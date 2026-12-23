@@ -71,6 +71,7 @@ export function createPlanePilot(
   let bank = 0;
   /** The way it was last pointed on the water. */
   let course = 0;
+  let turning = false;
   let climbing = 0;
 
   const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
@@ -139,6 +140,7 @@ export function createPlanePilot(
     bank = craft.roll ?? 0;
     nose = craft.pitch ?? 0;
     course = craft.heading;
+    turning = Math.abs(bank) > 0.12;
     stale = false;
   }
 
@@ -162,6 +164,12 @@ export function createPlanePilot(
     felt.y += (wind.y * (real ? 0.6 : 0.25) - felt.y) * settle;
     felt.z += (wind.z * share - felt.z) * settle;
     return felt;
+  }
+
+  /** A turn sets a new course, until the wings are level after it. */
+  function comeAbout(asked: boolean) {
+    turning = asked || (turning && Math.abs(flight.roll) > 0.12);
+    if (turning) course = craft.heading;
   }
 
   /** The bank that keeps it pointing where it was left, against the wind and the engine. */
@@ -242,7 +250,7 @@ export function createPlanePilot(
 
     const landing = easy === 'landing';
     const near = clamp((height - 0.4) / 3, 0, 1);
-    if (turn || rudder || Math.abs(flight.roll) > 0.12) course = craft.heading;
+    comeAbout(Boolean(turn || rudder));
     const bank = turn * EASY_BANK * (0.25 + 0.75 * near) || rudder * 0.25 || onCourse(0.25);
     leaning = weigh(leaning, bank, 0.25, seconds);
     bankTo(leaning);
@@ -317,8 +325,8 @@ export function createPlanePilot(
     // Keys and fingers can't hold a bank the way a hand on the yoke does, so letting go keeps it,
     // and a wing that is nearly level comes level.
     if (turn || Math.abs(yokeRoll) > 0.05) bank = flight.roll + flight.rollRate * 0.25;
-    if (turn || rudder || Math.abs(flight.roll) > 0.12) course = craft.heading;
     if (Math.abs(bank) < 0.09) bank = 0;
+    comeAbout(Boolean(turn || rudder || bank));
     const wanted = bank || onCourse(0.2);
     const steady =
       Math.abs(bank) < 1.1 ? clamp((wanted - flight.roll) * 1.4 - flight.rollRate, -0.4, 0.4) : 0;

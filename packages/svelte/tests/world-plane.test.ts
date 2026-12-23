@@ -232,10 +232,10 @@ it.each([false, true])('stays on course in gusts, hands off (real: %s)', (real) 
     return { x: 3, y: 2 * Math.sin(time * 3), z: 6 + gust };
   });
   pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 });
-  fly(pilot, 1, { ...still, real, throttle: 0.75 });
+  // It is dropped into the wind here, and has to find its course again first.
+  fly(pilot, 5, { ...still, real, throttle: 0.75 });
   fly(pilot, 15, { ...still, real }, 60, () => {
-    // A real one weathercocks a little before it comes back.
-    expect(Math.abs(pilot.craft.heading)).toBeLessThan(real ? 0.18 : 0.12);
+    expect(Math.abs(pilot.craft.heading)).toBeLessThan(0.08);
     expect(Math.abs(pilot.craft.roll!)).toBeLessThan(0.15);
     expect(pilot.reading!().mishap).toBe(false);
   });
