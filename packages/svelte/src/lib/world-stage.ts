@@ -1958,8 +1958,9 @@ export async function createWorldStage(
         left + dx + w <= width - edge &&
         top + dy >= margins.top &&
         top + dy + h <= bottom;
-      // At the edge it says which way to go, so there it only moves along it.
-      const pinned = off && kept && !hazy;
+      // Out of view, it says which way to go: from the edge on that side, and only along it.
+      const pinned = off && kept;
+      if (pinned) left = x < width / 2 ? edge : width - w - edge;
       const beside = [
         [0, 0],
         [0, -h - 5],
