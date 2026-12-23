@@ -21,7 +21,7 @@
   // anchor attributes; without it the root stays a plain container element.
   type Props = CommonProps &
     (
-      | (Omit<HTMLAnchorAttributes, 'class'> & {
+      | (Omit<HTMLAnchorAttributes, 'class' | 'media'> & {
           /** Renders the card as one block-level link. */
           href: string;
           as?: never;

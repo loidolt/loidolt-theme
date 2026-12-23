@@ -91,7 +91,7 @@
       line: 'Select each point, then the last one again to finish.',
       polygon: 'Select each corner, then the first one again to finish.',
     },
-    addAtCenter: 'Add map centre',
+    addAtCenter: 'Add map center',
     undo: 'Undo point',
     finish: 'Finish',
     cancel: 'Cancel',

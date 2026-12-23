@@ -1279,7 +1279,7 @@ export const entries: Entry[] = [
     summary: 'Draw, measure, reshape and delete points, lines and areas on a map.',
     notes: [
       '`value` is plain GeoJSON: bind it, store it, or start with shapes of your own.',
-      'Without a pointer, move the map with its arrow keys and press Enter, or use "Add map centre". Backspace takes back a point and Escape stops drawing.',
+      'Without a pointer, move the map with its arrow keys and press Enter, or use "Add map center". Backspace takes back a point and Escape stops drawing.',
       'Choose a shape on the map or in the list to drag its points. Dragging needs a pointer; from the keyboard, delete the shape and draw it again.',
     ],
   },

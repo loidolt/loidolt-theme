@@ -108,7 +108,7 @@ describe('MapDraw', () => {
     await start('Line');
     const finish = screen.getByRole('button', { name: 'Finish' });
     expect(finish).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Add map centre' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add map center' }));
     map.jumpTo({ center: [6, 6] });
     await fireEvent.keyDown(map.canvas, { key: 'Enter' });
     expect(finish).toBeEnabled();

@@ -359,9 +359,10 @@ span.ldt-map-marker {
   flex-wrap: wrap;
   gap: var(--loidolt-space-1);
 }
-/* Never taller than half the map, so a long list cannot cover the drawing it describes. */
+/* Scrolls early, so a long list cannot cover the drawing it describes. Not a share of the map's
+   height: that is often a percentage, which means something else in here. */
 .ldt-map-draw__shapes {
-  max-height: calc(var(--ldt-map-height, 25rem) * 0.4);
+  max-height: min(10rem, 30vh);
   margin: 0;
   padding: 0;
   overflow-y: auto;

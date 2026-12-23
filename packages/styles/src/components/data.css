@@ -199,6 +199,10 @@
 .ldt-table__actions form {
   display: inline;
 }
+/* Buttons can break anywhere by default, which would let a narrow table squeeze them. */
+.ldt-table__actions .ldt-button {
+  overflow-wrap: normal;
+}
 .ldt-table__actions > :not(:first-child) {
   margin-inline-start: var(--loidolt-space-2);
 }

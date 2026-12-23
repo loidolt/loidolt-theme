@@ -1,5 +1,7 @@
 .ldt-field {
   display: grid;
+  /* In a row of fields, one with a longer description must not stretch the others' controls. */
+  align-content: start;
   gap: var(--loidolt-gap-field);
   min-width: 0;
 }

@@ -38,7 +38,7 @@ export function setMapLibreLoader(loader: MapLibreLoader | null): void {
  * finds it relative to itself at runtime, which bundlers cannot see — so a bundled app has to
  * emit the worker and say where it went. With Vite:
  *
- *   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+ *   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
  *   setMapLibreWorkerUrl(workerUrl);
  *
  * Without it, raster layers still draw but GeoJSON and vector tiles never do. MapLibre 5
