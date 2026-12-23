@@ -144,9 +144,9 @@
     }
   }
 }
+/* Never from transparent: a tab the browser is not drawing would hold the first frame, empty. */
 @keyframes ldt-terrain-rise {
   from {
-    opacity: 0;
     translate: 0 60px;
   }
 }
