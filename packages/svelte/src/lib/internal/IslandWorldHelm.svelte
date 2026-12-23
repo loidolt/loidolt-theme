@@ -23,7 +23,7 @@
 
   const REAL = 'loidolt-world-real';
   /** Where the power lever makes the plane take off, and where it lets it land. */
-  const [FLIES, LANDS] = [0.45, 0.28];
+  const [FLIES, LANDS] = [0.7, 0.28];
   const FLAPS = ['Up', 'Half', 'Full'];
   /** Whether the plane is flown by its own controls. Remembered, where the browser allows it. */
   let wanted = $state(recall());

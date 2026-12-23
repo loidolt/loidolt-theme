@@ -40,12 +40,20 @@ const VALLEY = { deep: 72, ahead: 45 };
 export type Air = (x: number, z: number, height: number) => Vector;
 const STILL: Air = () => ({ x: 0, y: 0, z: 0 });
 
-/** Metres per second. */
-const GLIDE = 5;
-const EASY_BOOST = 2.2;
-const EASY_BANK = 0.98;
+/** Drag that easy flying adds, so that the speed answers to the lever within a few seconds. */
+const SPOIL = 0.045;
+/** Metres per second: the speeds it climbs and glides at when nobody pulls or pushes, and the least it lets happen. */
+const [CLIMBING, GLIDING, SLOWEST] = [41, 37, 33];
+/** Between these the lever only sets the speed. With less it comes down, and with more it climbs. */
+const CRUISE = [0.45, 0.78];
+/** Units: by itself it climbs no higher than this. */
+const HIGH = 24;
+const EASY_BOOST = 2.4;
+const EASY_BANK = 1.03;
+/** As much power as it taxies with. Any more is a takeoff. */
+const TAXI_POWER = 0.6;
 /** Where the lever goes when someone only pulls up. */
-const CLIMB_POWER = 0.7;
+const CLIMB_POWER = 0.75;
 /** Units: the height it levels off at, and the one from which down means landing. */
 const LEVEL = 5;
 const LOW = 7;
@@ -93,8 +101,10 @@ export function createPlanePilot(
   let lever = 0;
   /** The climb and the bank that easy mode is after. */
   let [sinking, leaning] = [0, 0];
-  /** The nose the yoke was let go with. */
-  let nose = 0;
+  /** The nose the yoke was let go with, and the speed and power that belong to it. */
+  let [nose, trimSpeed, trimPower] = [0, 0, 0];
+  /** The power it has got used to. */
+  let settled = 0;
   /** The air as the plane feels it. */
   const felt = { x: 0, y: 0, z: 0 };
   let mishap = 0;
@@ -222,10 +232,26 @@ export function createPlanePilot(
     return clamp(angleTo(course, craft.heading) * 1.6, -most, most);
   }
 
-  /** Rudder that turns on the water, and otherwise keeps straight against the pull of the engine. */
-  function keepStraight(turn: number) {
-    if (turn) course = craft.heading;
-    return clamp(turn || angleTo(course, craft.heading) * 4 - flight.yawRate * 3, -1, 1);
+  /**
+   * Under power at low speed the propeller pulls the nose to the left. The course drifts with it
+   * until someone holds against it.
+   */
+  function pullLeft(seconds: number, much: number) {
+    course -= much * controls.throttle ** 2 * clamp((44 - flight.airspeed) / 14, 0, 1) * seconds;
+  }
+
+  /** Rudder on the water: it turns when it is slow, and holds or corrects its course at speed. */
+  function keepStraight(turn: number, seconds: number) {
+    // The water rudders turn it on the spot while it taxies. Under takeoff power, holding against
+    // the pull must not swerve it off to the other side.
+    if (turn && flight.airspeed < 11 && lever <= TAXI_POWER) {
+      course = craft.heading;
+      return turn;
+    }
+    if (turn)
+      course =
+        craft.heading + clamp(angleTo(course, craft.heading) + turn * 0.12 * seconds, -0.3, 0.3);
+    return clamp(angleTo(course, craft.heading) * 4 - flight.yawRate * 3, -1, 1);
   }
 
   /** What was asked for is reached gradually: there is a ton and a half to move. */
@@ -236,7 +262,7 @@ export function createPlanePilot(
    * Power takes off and flies on level, up and down climb and sink, and without power it comes
    * down, flares and settles on the water by itself.
    */
-  function assist(seconds: number, { turn, push, power = 0, rudder = 0 }: Helm) {
+  function assist(seconds: number, { turn, push, rudder = 0 }: Helm) {
     const height = flight.at.y / METRES;
     const speed = Math.max(flight.airspeed, 15);
     const wet = flight.afloat > 0.02;
@@ -244,9 +270,10 @@ export function createPlanePilot(
     if (easy === 'flying') {
       if (push < 0 && !wet && height < LOW) easy = 'landing';
       else if (push < 0 && wet) easy = 'resting';
-      else if (lever < 0.28) easy = wet ? 'resting' : 'landing';
-    } else if (push > 0 || lever > 0.45) {
-      // Whoever only pulls gets the power that goes with it.
+      else if (lever < 0.28 || (lever < 0.42 && height < LOW)) easy = wet ? 'resting' : 'landing';
+    } else if ((push > 0 && (!wet || lever < 0.05)) || lever > (wet ? TAXI_POWER : 0.45)) {
+      // On the water it taxies until there is real power, or someone at rest pulls. Whoever only
+      // pulls gets the power that goes with it.
       if (push > 0) lever = Math.max(lever, CLIMB_POWER);
       easy = 'flying';
       hold = Math.max(height, LEVEL);
@@ -267,26 +294,33 @@ export function createPlanePilot(
 
     if (easy === 'resting') {
       [sinking, leaning] = [0, 0];
-      controls.boost = EASY_BOOST;
+      controls.boost = 1;
       controls.flaps = 0;
-      controls.brake = power > 0 ? 0 : 1;
+      controls.brake = lever > 0.05 ? 0 : 1;
+      controls.spoil = 0;
+      settled = lever;
       // With a little power it taxies, and in a turn, or it would never come round.
       const steer = turn || rudder;
-      controls.throttle = Math.max(lever * 0.4, steer && flight.airspeed < 5 ? 0.12 : 0);
+      controls.throttle = Math.max(lever, steer && flight.airspeed < 5 ? 0.12 : 0);
       controls.elevator = wet && flight.airspeed < 12 ? 0.6 : 0.1;
       controls.aileron = clamp(-flight.roll * 2 - flight.rollRate, -1, 1);
-      controls.rudder = keepStraight(steer);
+      controls.rudder = keepStraight(steer, seconds);
       return;
     }
     if (wet && easy === 'flying') {
       const way = clearWay(flight.airspeed > 12 ? 30 : 50);
-      const wanted = keepStraight(turn || rudder || (way ? clamp(way * 2.5, -1, 1) : 0));
+      pullLeft(seconds, 0.02);
+      const wanted = keepStraight(turn || rudder, seconds);
       controls.boost = EASY_BOOST;
       controls.flaps = 0;
       controls.brake = 0;
-      controls.throttle = Math.abs(way) > 0.35 && flight.airspeed < 9 ? 0.25 : 1;
+      controls.spoil = 0;
+      const most = Math.abs(way) > 0.35 && flight.airspeed < 9 ? 0.25 : lever;
+      controls.throttle = weigh(controls.throttle, most, 0.3, seconds);
+      settled = controls.throttle;
       controls.aileron = clamp(-flight.roll * 3 - flight.rollRate, -1, 1);
-      controls.rudder = wanted;
+      controls.rudder = turn || rudder || !way ? wanted : clamp(way * 2.5, -1, 1);
+      if (way) course = craft.heading;
       const nose = flight.airspeed < 27 ? 0.09 : 0.17;
       controls.elevator = clamp((nose - flight.pitch) * 6 - flight.pitchRate * 2, -1, 1);
       sinking = 0;
@@ -296,40 +330,61 @@ export function createPlanePilot(
     const landing = easy === 'landing';
     const near = clamp((height - 0.4) / 3, 0, 1);
     comeAbout(Boolean(turn || rudder));
+    pullLeft(seconds, 0.004);
     const bank = turn * EASY_BANK * (0.25 + 0.75 * near) || rudder * 0.25 || onCourse(0.25);
     leaning = weigh(leaning, bank, 0.25, seconds);
     bankTo(leaning);
     controls.rudder = clamp(controls.rudder + rudder * 0.6, -1, 1);
     // The wing carries more in a steep turn than the real one could.
-    controls.grip = 1 + 0.6 * Math.min(1, Math.abs(flight.roll) / 0.8);
+    const steep = Math.min(1, Math.abs(flight.roll) / 0.8);
+    controls.grip = 1 + 0.9 * steep;
+    // A turn costs speed, but someone who isn't a pilot shouldn't sink into the water for it.
+    const slow = clamp((40 - flight.airspeed) / 6, 0, 1);
+    controls.boost = over ? 2.4 : 1.7 - 0.5 * lever + steep * (1.1 * (1 - lever) + slow);
+    controls.brake = 1;
+    controls.spoil = SPOIL;
+    controls.throttle = weigh(controls.throttle, over ? 1 : lever, 0.3, seconds);
+    controls.flaps = weigh(controls.flaps, landing && height < 9 && !over ? 1 : 0, 1.5, seconds);
+
+    // What the engine gives beyond what the air takes can only become height or speed. This is how
+    // fast it goes up or down if the speed is to stay what it should be.
+    const energy = (kept: number, firmly: number) =>
+      speed * flight.surplus + (flight.airspeed - kept) * firmly;
+    // How far the power is from what the plane has got used to.
+    const surge = controls.throttle - settled;
+    settled = weigh(settled, controls.throttle, 2.5, seconds);
     let rise: number;
     if (landing) {
-      const glide = GLIDE + (push < 0 ? 2.5 : 0) - (push > 0 ? 2 : 0);
+      const glide =
+        clamp(-energy(GLIDING, 0.8), clamp(3 - surge * 6, 3, 6), 8) +
+        (push < 0 ? 2 : 0) -
+        (push > 0 ? 2 : 0);
       rise = -clamp((height * METRES - 1) * 0.24 + 0.3, 0.3, glide);
-    } else if (push) {
-      // A climb costs speed, and there is only so much of it.
-      rise = push > 0 ? 7.5 * clamp((flight.airspeed - 31) / 6, 0.15, 1) : -7.5;
-      levelling = true;
-      if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
     } else {
-      // It levels off first and keeps the height it has then: going back to one it has passed is
-      // what would make the nose swing.
-      if (levelling) hold = clamp(height, LEVEL, EASY_HIGHEST);
-      if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
-      rise = clamp((hold - height) * METRES * 0.4, -5, 6);
+      if (push) {
+        rise = push * 7.5;
+        levelling = true;
+        if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
+      } else {
+        // It levels off first and keeps the height it has then: going back to one it has passed is
+        // what would make the nose swing.
+        if (levelling) hold = clamp(height, LEVEL, EASY_HIGHEST);
+        if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
+        const level = clamp((hold - height) * METRES * 0.4, -5, 6);
+        const [low, high] = CRUISE;
+        const free = clamp(Math.max(low - lever, lever - high) / 0.12, 0, 1);
+        const powered = clamp(energy(lever > high ? CLIMBING : GLIDING, 0.5), -7, 6);
+        const ceiling = clamp((HIGH - height) / 6, 0, 1);
+        rise = level + ((powered > 0 ? powered * ceiling : powered) - level) * free;
+        // Trimmed for the power it had, the nose drops when that goes, and comes up when it is back.
+        rise += clamp(surge * 10, -5, 3) * (1 - free);
+        if (free > 0 || Math.abs(surge) > 0.06) levelling = true;
+      }
+      // A height that the engine can't hold is not held, and a climb ends when the speed is gone.
+      rise = Math.min(rise, energy(SLOWEST, 1));
     }
     sinking = weigh(sinking, rise, near < 1 ? 0.15 : 0.35, seconds);
     rise = Math.min(Math.max(sinking, least), 14);
-    controls.boost = 1.5;
-    controls.brake = 1;
-    controls.flaps = weigh(controls.flaps, landing && height < 9 && !over ? 1 : 0, 1.5, seconds);
-    if (landing && !over) controls.throttle = weigh(controls.throttle, 0, 0.5, seconds);
-    else {
-      // Slower through a turn, which keeps it tight.
-      const wanted = 34 + lever * 13 - 7 * Math.abs(turn) * near;
-      const work = 0.36 + sinking * 0.05 + (wanted - flight.airspeed) * 0.07;
-      controls.throttle = weigh(controls.throttle, clamp(work, 0, 1), 0.4, seconds);
-    }
     // The nose goes straight to where the plane flies as asked, and the plane follows it there.
     // Chasing the climb itself would overshoot, because the wing answers later than the nose.
     const roll = clamp(flight.roll, -1.1, 1.1);
@@ -373,28 +428,43 @@ export function createPlanePilot(
     } else if (push && Math.abs(flight.roll) < 0.35)
       trim = clamp(trim + yokePitch * pull * 0.14 * seconds, -0.35, 0.5);
     controls.boost = controls.grip = 1;
+    controls.spoil = 0;
     // Throttle closed, it settles off the step sooner than the real floats would.
     controls.brake = flight.airspeed > 6 ? clamp(0.7 - throttle * 4, 0, 0.7) : 0;
     controls.throttle = reach(controls.throttle, throttle, 0.7);
     controls.flaps = reach(controls.flaps, flaps, 0.25);
     // The same goes for the nose, unless the wing is about to stall.
-    if (push || Math.abs(yokePitch) > 0.05) nose = flight.pitch + flight.pitchRate * 0.3;
+    if (wet || push || Math.abs(yokePitch) > 0.05) {
+      if (!wet) nose = flight.pitch + flight.pitchRate * 0.3;
+      [trimSpeed, trimPower] = [flight.airspeed, controls.throttle];
+    }
+    // It is trimmed for the speed it had: with less of that, or less power, the nose goes down.
+    const slower = (flight.airspeed - trimSpeed) * 0.012;
+    const trimmed = nose + clamp(slower + (controls.throttle - trimPower) * 0.08, -0.22, 0.12);
     const held = !wet && !push && flight.attack < STALL - 0.06;
-    if (held) trim = clamp(trim + (nose - flight.pitch) * 0.9 * seconds, -0.35, 0.5);
-    const hold = held ? clamp((nose - flight.pitch) * 2.4 - flight.pitchRate * 0.9, -0.3, 0.3) : 0;
+    if (held) trim = clamp(trim + (trimmed - flight.pitch) * 0.9 * seconds, -0.35, 0.5);
+    const hold = held
+      ? clamp((trimmed - flight.pitch) * 2.4 - flight.pitchRate * 0.9, -0.3, 0.3)
+      : 0;
     controls.elevator = clamp(yokePitch * pull + trim + hold, -1, 1);
     // Keys and fingers can't hold a bank the way a hand on the yoke does, so letting go keeps it,
     // and a wing that is nearly level comes level.
     if (turn || Math.abs(yokeRoll) > 0.05) bank = flight.roll + flight.rollRate * 0.25;
     if (Math.abs(bank) < 0.09) bank = 0;
-    comeAbout(Boolean(turn || rudder || bank));
+    if (!wet) comeAbout(Boolean(turn || rudder || bank));
+    if (!wet) pullLeft(seconds, 0.008);
     const wanted = bank || onCourse(0.2);
     const steady =
       Math.abs(bank) < 1.1 ? clamp((wanted - flight.roll) * 1.4 - flight.rollRate, -0.4, 0.4) : 0;
     controls.aileron = clamp(yokeRoll * Math.min(1, 0.25 + pull) + (turn ? 0 : steady), -1, 1);
     if (rudder !== undefined) controls.rudder = rudder;
-    else if (wet) controls.rudder = keepStraight(turn);
-    else controls.rudder = clamp(flight.slip * 5 - flight.yawRate * 0.3, -1, 1);
+    else if (wet) {
+      pullLeft(seconds, 0.022);
+      controls.rudder = keepStraight(turn, seconds);
+    } else {
+      // Left and right are aileron and rudder together.
+      controls.rudder = clamp(yokeRoll * 0.2 + flight.slip * 5 - flight.yawRate * 0.3, -1, 1);
+    }
   }
 
   function crash() {
@@ -603,7 +673,16 @@ export function createPlanePilot(
         return reached;
       }
       fly(seconds, helm);
-      deflect(seconds, controls);
+      // In a turn that is held the real controls are nearly back in the middle. Someone who presses
+      // a key wants to see it do something, so what is asked for shows as well.
+      const { aileron, elevator, flaps } = controls;
+      const yoke = helm.real ? -push : push;
+      deflect(seconds, {
+        aileron: clamp(aileron * 0.6 + turn * 0.7, -1, 1),
+        elevator: clamp(elevator * 0.5 + yoke * 0.75, -1, 1),
+        rudder: clamp(controls.rudder * 0.6 + turn * 0.6 + (rudder ?? 0) * 0.5, -1, 1),
+        flaps,
+      });
       return null;
     },
     goTo(next) {
