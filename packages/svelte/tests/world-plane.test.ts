@@ -266,8 +266,65 @@ it('shows where its moving parts are', () => {
   pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 * PACE });
   fly(pilot, 0.3, { ...still, turn: 1, throttle: 0.75 });
   expect(pilot.craft.surfaces!.aileron).toBeGreaterThan(0.3);
-  fly(pilot, 12, { ...still, throttle: 0 });
-  expect(pilot.craft.surfaces!.flaps).toBeGreaterThan(0.5);
+  expect(pilot.craft.surfaces!.rudder).toBeGreaterThan(0.3);
+  fly(pilot, 0.3, { ...still, push: 1 });
+  expect(pilot.craft.surfaces!.elevator).toBeGreaterThan(0.5);
+  let flaps = 0;
+  fly(pilot, 12, { ...still, throttle: 0 }, 60, () => {
+    flaps = Math.max(flaps, pilot.craft.surfaces!.flaps);
+  });
+  expect(flaps).toBeGreaterThan(0.5);
+});
+
+it.each([false, true])('taxies for as long as the power is low (real: %s)', (real) => {
+  const pilot = plane();
+  pilot.place({ x: 60, z: 80, heading: 0 });
+  fly(pilot, 30, { ...still, real, throttle: 0.25 });
+  expect(pilot.craft.y).toBeLessThan(0.3);
+  expect(pilot.reading!().airspeed).toBeGreaterThan(5);
+  expect(pilot.reading!().airspeed).toBeLessThan(20);
+  const { heading } = pilot.craft;
+  fly(pilot, 4, { turn: 1, push: 0, real, throttle: 0.25 });
+  expect(pilot.craft.heading - heading).toBeGreaterThan(2);
+  expect(pilot.reading!().throttle).toBeCloseTo(0.25);
+});
+
+it.each([false, true])('pulls to the left on takeoff until right is held (real: %s)', (real) => {
+  const run = (turn: number) => {
+    const pilot = plane();
+    pilot.place({ x: 60, z: 80, heading: 0 });
+    fly(pilot, 5, { turn: 0, push: 0, real, throttle: 1 }, 60);
+    const drifted = pilot.craft.heading;
+    fly(pilot, 2, { turn, push: 0, real, throttle: 1 });
+    return [drifted, pilot.craft.heading];
+  };
+  const [drifted, held] = run(1);
+  expect(drifted).toBeLessThan(-0.05);
+  expect(drifted).toBeGreaterThan(-0.4);
+  expect(held).toBeGreaterThan(drifted!);
+  expect(run(0)[1]).toBeLessThan(held!);
+});
+
+it('keeps the power where it was set, and trades height and speed for it', () => {
+  const pilot = plane();
+  pilot.place({ x: 0, z: 90, y: 16, heading: 0, speed: 8.4 * PACE });
+  fly(pilot, 6, { ...still, throttle: 0.7 });
+  fly(pilot, 3, still);
+  expect(pilot.reading!().throttle).toBeCloseTo(0.7);
+  const level = { pitch: pilot.craft.pitch!, y: pilot.craft.y, speed: pilot.reading!().airspeed };
+  // Pulling costs speed.
+  fly(pilot, 3, { turn: 0, push: 1 });
+  expect(pilot.reading!().airspeed).toBeLessThan(level.speed - 4);
+  const slow = pilot.reading!().airspeed;
+  fly(pilot, 2, { turn: 0, push: -1 });
+  expect(pilot.reading!().airspeed).toBeGreaterThan(slow + 4);
+  fly(pilot, 5, still);
+  // Without power the nose goes down, and it glides.
+  const { y, pitch } = pilot.craft;
+  fly(pilot, 2, { ...still, throttle: 0 });
+  expect(pilot.craft.pitch!).toBeLessThan(pitch! - 0.08);
+  fly(pilot, 2, still);
+  expect(pilot.craft.y).toBeLessThan(y - 3);
 });
 
 it.each([
