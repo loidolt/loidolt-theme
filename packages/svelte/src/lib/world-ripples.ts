@@ -182,7 +182,9 @@ export function createRipples(
       if (!calm) dab(heights, x, z, radius, amount, 0.5);
     },
     froth(x, z, radius, amount) {
-      dab(foam, x, z, radius, amount, 1);
+      // A patch smaller than the squares would come out as one of them.
+      const wide = Math.max(radius, cell * 1.3);
+      dab(foam, x, z, wide, amount * (radius / wide) ** 2, 1);
     },
     step(seconds) {
       if (!awake) return false;
