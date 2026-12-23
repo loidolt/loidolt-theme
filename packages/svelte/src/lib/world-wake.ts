@@ -36,12 +36,12 @@ export function disturb(
     sea.push(...at(-length * 0.8 * way, 0), beam * 0.85, -shove);
     const force = Math.min(1, pace / 7);
     // The churn behind it, stronger on the outside of a turn.
-    const boil = force * seconds * 5.5;
+    const boil = force * seconds * 15;
     sea.froth(...at(-length * 1.02 * way, lean * -0.2), beam * 0.62, boil);
     // And the water that curls away from the bow.
     for (const side of [-1, 1]) {
-      const curl = Math.max(0, force - 0.22) * seconds * 4.2;
-      sea.froth(...at(length * 0.55 * way, side * beam * 0.95), beam * 0.34, curl);
+      const curl = Math.max(0, force - 0.22) * seconds * 12;
+      sea.froth(...at(length * 0.55 * way, side * beam * 0.95), beam * 0.42, curl);
     }
   }
   if (float.slam > 0.9) {
