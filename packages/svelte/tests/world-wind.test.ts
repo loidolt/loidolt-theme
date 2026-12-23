@@ -65,6 +65,21 @@ describe('the wind', () => {
     expect(wind.gustAt(2 * 11 * 0.9, 3)).toBeCloseTo(before, 1);
   });
 
+  it('blows harder higher up, where it also rises and sinks', () => {
+    const wind = createWind(THREE);
+    wind.set({ speed: 10, gusts: 18, from: 270 }, true);
+    const low = wind.airAt(4, 9);
+    const high = wind.airAt(4, 9, 14);
+    expect(low.x).toBeCloseTo(10 + wind.gustAt(4, 9));
+    expect(low.y).toBeCloseTo(0);
+    expect(high.x / low.x).toBeGreaterThan(1.25);
+    expect(high.x / low.x).toBeLessThan(1.4);
+    const rises = Array.from({ length: 200 }, (_, at) => wind.airAt(at, 9, 14).y);
+    expect(Math.max(...rises)).toBeGreaterThan(1);
+    expect(Math.min(...rises)).toBeLessThan(-1);
+    expect(Math.max(...rises.map(Math.abs))).toBeLessThan(3);
+  });
+
   it('stands still when calm', () => {
     const wind = createWind(THREE, true);
     wind.set({ speed: 10, gusts: 20, from: 200 });

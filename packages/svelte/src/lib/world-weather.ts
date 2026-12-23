@@ -1,6 +1,6 @@
 import type { WorldWeather } from './types.js';
-import type { Air } from './world-pilot.js';
 import type { Quality } from './world-quality.js';
+import type { Air } from './world-wind.js';
 
 /** Weather as the stage draws it: every amount from 0 to 1, and the wind in metres per second. */
 export type Weather = Required<Omit<WorldWeather, 'summary' | 'source'>>;

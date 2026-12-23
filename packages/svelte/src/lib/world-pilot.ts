@@ -32,15 +32,6 @@ export interface Craft {
   speed: number;
   /** How hard it is turning, −1 to 1, for leaning into it. */
   lean: number;
-  /** How the wind leans on it: to its right or left, and up or down on a gust, −1 to 1. */
-  heel: number;
-  lift: number;
-}
-
-/** Moving air, in metres per second along x and z. */
-export interface Air {
-  x: number;
-  z: number;
 }
 
 export interface Helm {
@@ -61,7 +52,7 @@ export interface Pilot {
   readonly craft: Craft;
   readonly destination: Destination | null;
   /** Moves on, and gives the island it has just docked at. */
-  step(seconds: number, helm: Helm, air?: Air): string | null;
+  step(seconds: number, helm: Helm): string | null;
   goTo(destination: Destination | null): void;
   /** Ties up at an island, facing the open water. */
   moor(harbour: string): void;
@@ -88,16 +79,6 @@ function passes(cx: number, cz: number, ax: number, az: number, bx: number, bz: 
 const CRUISE_HEIGHT = 7;
 const HIGHEST = 16;
 
-const STILL: Air = { x: 0, z: 0 };
-/**
- * How far the wind carries each of them, in units a second, however hard it blows, and the wind at
- * which it is half of that. Always far less than their own speed: this is how people get around.
- */
-const DRIFT: Record<WorldVehicle, { most: number; half: number }> = {
-  boat: { most: 1.5, half: 14 },
-  plane: { most: 3, half: 16 },
-};
-
 /** Steers one boat or plane: by hand, or by itself to wherever someone pointed. */
 export function createPilot(
   kind: WorldVehicle,
@@ -107,19 +88,13 @@ export function createPilot(
   rocks: Rock[] = []
 ): Pilot {
   const flying = kind === 'plane';
-  const craft: Craft = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0, heel: 0, lift: 0 };
+  const craft: Craft = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0 };
   let destination: Destination | null = null;
   /** On the last straight stretch to a dock. */
   let final = false;
   let cruise = CRUISE_HEIGHT;
   /** How fast it is coming round. A boat takes a moment to start turning, and to stop. */
   let swing = 0;
-  /** Tied up, until someone takes it out. */
-  let moored = false;
-  /** The wind as it feels it, a little behind the gusts, because it has weight. */
-  const felt = { x: 0, z: 0 };
-  /** Where the wind is carrying it. */
-  const drift = { x: 0, z: 0 };
 
   const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
 
@@ -159,48 +134,12 @@ export function createPilot(
     return { x, z };
   }
 
-  const landAt = (x: number, z: number) => groundAt(harbours, x, z);
-
-  /** Lets the wind lean on it, and works out where that carries it. */
-  function blow(seconds: number, air: Air) {
-    const before = Math.hypot(felt.x, felt.z);
-    const share = 1 - Math.exp(-seconds / (flying ? 0.7 : 1.1));
-    felt.x += (air.x - felt.x) * share;
-    felt.z += (air.z - felt.z) * share;
-    const strength = Math.hypot(felt.x, felt.z);
-    const { most, half } = DRIFT[kind];
-    // In shelter near a dock and on the water, and never when tied up.
-    const free = moored || final ? 0 : flying ? Math.min(1, craft.y / 3) : 1;
-    let amount = (most / (strength + half)) * free;
-    const [outX, outZ] = [craft.x - sea.x, craft.z - sea.z];
-    const out = Math.hypot(outX, outZ);
-    // It never carries anyone over the edge of the sea.
-    if (outX * felt.x + outZ * felt.z > 0) amount *= clamp((sea.radius - out) / 8, 0, 1);
-    // Nor onto a shore: the water that runs back from it holds a boat off.
-    if (!flying && strength > 0) {
-      const [wayX, wayZ] = [felt.x / strength, felt.z / strength];
-      if ([1.5, 3].some((far) => landAt(craft.x + wayX * far, craft.z + wayZ * far) > 0)) {
-        amount = 0;
-      }
-    }
-    const settle = 1 - Math.exp(-2 * seconds);
-    drift.x += (felt.x * amount - drift.x) * settle;
-    drift.z += (felt.z * amount - drift.z) * settle;
-    const across = felt.z * Math.cos(craft.heading) - felt.x * Math.sin(craft.heading);
-    craft.heel = (across / (strength + 15)) * (moored ? 0.4 : 1);
-    const rising = (strength - before) / Math.max(seconds, 1e-3);
-    const lift = flying ? clamp(rising / 5, -1, 1) * free : 0;
-    craft.lift += (lift - craft.lift) * (1 - Math.exp(-2.5 * seconds));
-  }
-
-  function step(seconds: number, helm: Helm, air: Air = STILL): string | null {
+  function step(seconds: number, helm: Helm): string | null {
     let { turn, push } = helm;
     if (turn || push) {
       destination = null;
       final = false;
     }
-    if (turn || push || destination) moored = false;
-    blow(seconds, air);
     let pace = flying ? 9 : 0;
     let height = cruise;
     let agility = flying ? 1 : 1.05;
@@ -241,7 +180,7 @@ export function createPilot(
       if (!final) {
         cruise = clamp(cruise + push * 6 * seconds, 2.5, HIGHEST);
         // Never into a hill: looks a little ahead of the nose.
-        const land = Math.max(0, ...[0, 2, 4, 6].map((ahead) => ground(ahead, true)));
+        const land = Math.max(0, ...[0, 2, 4, 6].map((ahead) => ground(ahead)));
         height = craft.speed < 4 ? 0 : Math.max(cruise, land + (land > 0 ? 3.4 : 0));
       }
       craft.y += (height - craft.y) * (1 - Math.exp(-(final ? 3 : 1.4) * seconds));
@@ -257,13 +196,12 @@ export function createPilot(
     craft.lean += (turn - craft.lean) * (1 - Math.exp(-5 * seconds));
 
     const { x, z } = craft;
-    craft.x += (Math.cos(craft.heading) * craft.speed + drift.x) * seconds;
-    craft.z += (Math.sin(craft.heading) * craft.speed + drift.z) * seconds;
+    craft.x += Math.cos(craft.heading) * craft.speed * seconds;
+    craft.z += Math.sin(craft.heading) * craft.speed * seconds;
     if (!flying && !final && (ground(0) > 0 || ground(1.3 * Math.sign(craft.speed)) > 0)) {
       craft.x = x;
       craft.z = z;
-      // Bounces off if it sailed there, and only comes to rest if it was blown.
-      craft.speed *= Math.abs(craft.speed) > 0.3 ? -0.35 : 0;
+      craft.speed *= -0.35;
     }
     if (!flying) {
       for (const rock of rocks) {
@@ -279,12 +217,11 @@ export function createPilot(
     return null;
   }
 
-  /** Height of the land some way ahead, or where it is `carried` along with the wind. */
-  function ground(ahead: number, carried = false) {
-    const blown = carried ? ahead / Math.max(craft.speed, 4) : 0;
-    const x = craft.x + Math.cos(craft.heading) * ahead + drift.x * blown;
-    const z = craft.z + Math.sin(craft.heading) * ahead + drift.z * blown;
-    return landAt(x, z);
+  /** Height of the land some way ahead. */
+  function ground(ahead: number) {
+    const x = craft.x + Math.cos(craft.heading) * ahead;
+    const z = craft.z + Math.sin(craft.heading) * ahead;
+    return groundAt(harbours, x, z);
   }
 
   return {
@@ -298,12 +235,11 @@ export function createPilot(
       final = false;
     },
     moor(id) {
-      swing = drift.x = drift.z = 0;
+      swing = 0;
       const harbour = find(id);
       if (!harbour) return;
       const { x, z } = harbour.berths[kind];
       Object.assign(craft, { x, y: 0, z, heading: harbour.angle, speed: 0, lean: 0 });
-      moored = true;
       cruise = CRUISE_HEIGHT;
       destination = null;
       final = false;

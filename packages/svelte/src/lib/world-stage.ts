@@ -1250,12 +1250,6 @@ export async function createWorldStage(
     if (harbour && vehicle) head({ ...harbour.berths[vehicle], harbour: island });
   }
 
-  /** The wind where something is, with the gust that is there. */
-  function airAt({ x, z }: { x: number; z: number }) {
-    const speed = wind.now.speed + wind.gustAt(x, z);
-    return { x: wind.now.x * speed, z: wind.now.z * speed };
-  }
-
   /** Turns flags and socks down the wind, and leans on what floats. */
   function catchWind() {
     const { x, z } = wind.now;
@@ -1266,7 +1260,7 @@ export async function createWorldStage(
         stream(x, z) - held + Math.sin(phase * 0.35 + index * 2) * (calm ? 0 : 0.12);
     });
     const { craft } = pilots.boat;
-    const air = airAt(craft);
+    const air = wind.airAt(craft.x, craft.z);
     // Half of what it makes itself: a boat here is quicker than one at sea.
     const own = craft.speed * 0.55;
     air.x -= Math.cos(craft.heading) * own;
@@ -1285,14 +1279,10 @@ export async function createWorldStage(
   function voyage(seconds: number) {
     if (vehicle && driving()) {
       const pilot = pilots[vehicle];
-      const docked = pilot.step(
-        seconds,
-        {
-          turn: helm.turn || pull.turn,
-          push: helm.push || pull.push,
-        },
-        calm ? undefined : airAt(pilot.craft)
-      );
+      const docked = pilot.step(seconds, {
+        turn: helm.turn || pull.turn,
+        push: helm.push || pull.push,
+      });
       const next = docked ? null : pilot.near();
       if (next !== close) options.onnear((close = next));
       if (docked) options.ondock(docked);
@@ -1311,25 +1301,16 @@ export async function createWorldStage(
     const { craft: flying } = pilots.plane;
     float(boat, sailing, -0.14);
     boat.rotation.x += calm ? 0 : sailing.lean * Math.min(1, Math.abs(sailing.speed) / 5) * 0.13;
-    boat.rotation.x += calm ? 0 : sailing.heel * 0.2;
     // The bow comes up as it gathers way.
     boat.rotation.z += calm ? 0 : Math.max(0, sailing.speed) * 0.009;
     churn(sailing, seconds);
 
     const aloft = Math.min(1, flying.y);
-    const rough = Math.min(1, (wind.now.speed + wind.gustAt(flying.x, flying.z)) / 22);
-    /** Uneven air, which rocks the plane without taking it anywhere. */
-    const jolt = (part: number) =>
-      calm ? 0 : rough * (Math.sin(clock * 2.3 + part) + Math.sin(clock * 3.7 + part * 3)) * 0.5;
     float(plane, flying, -0.08);
     const rest = plane.rotation.x;
     plane.position.y = flying.y + plane.position.y * (1 - aloft);
-    plane.rotation.x =
-      rest * (1 - aloft) +
-      (calm ? 0 : (flying.lean * 0.5 + jolt(0) * 0.07 + flying.heel * 0.06) * aloft);
-    plane.rotation.z =
-      plane.rotation.z * (1 - aloft) + (flying.lift * 0.07 + jolt(2) * 0.02) * aloft;
-    plane.position.y += flying.lift * 0.35 * aloft;
+    plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
+    plane.rotation.z *= 1 - aloft;
     propeller.rotation.x += seconds * flying.speed * 4;
     const below = groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z);
     planeShadow.position.set(flying.x, below + 0.12, flying.z);
@@ -1788,7 +1769,7 @@ export async function createWorldStage(
       sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
       sky.uniforms.blown.value.y += wind.now.z * wind.now.speed * seconds * 0.0025;
       const tall = renderer.domElement.height / (2 * Math.tan((FIELD_OF_VIEW * Math.PI) / 360));
-      fall.step(weather, airAt(camera.position), glimmer, seconds, tall);
+      fall.step(weather, wind.airAt(camera.position.x, camera.position.z), glimmer, seconds, tall);
       // Slow, soft and rare: flashing light is a danger to some people.
       if (weather.thunder > 0.5) {
         bolt -= seconds;
