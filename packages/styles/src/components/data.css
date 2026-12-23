@@ -135,6 +135,30 @@
 .ldt-table__empty .ldt-empty-state {
   border: 0;
 }
+/* Facts about one thing: term and value pairs. */
+.ldt-description-list {
+  display: grid;
+  gap: var(--loidolt-space-3);
+  margin: 0;
+}
+.ldt-description-list__term {
+  color: var(--loidolt-text-muted);
+  font: var(--loidolt-font-size-xs) var(--loidolt-font-utility);
+  font-weight: var(--loidolt-label-weight);
+  letter-spacing: var(--loidolt-label-tracking);
+  text-transform: var(--loidolt-label-transform);
+}
+.ldt-description-list__value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ldt-description-list--inline .ldt-description-list__item {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(0, 2fr);
+  gap: var(--loidolt-space-3);
+  align-items: baseline;
+}
 .ldt-empty-state {
   display: grid;
   justify-items: center;
@@ -174,6 +198,10 @@
 }
 .ldt-table__actions form {
   display: inline;
+}
+/* Buttons can break anywhere by default, which would let a narrow table squeeze them. */
+.ldt-table__actions .ldt-button {
+  overflow-wrap: normal;
 }
 .ldt-table__actions > :not(:first-child) {
   margin-inline-start: var(--loidolt-space-2);

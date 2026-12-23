@@ -269,6 +269,21 @@ export class FakeMap extends Emitter {
     return this.zoom;
   }
 
+  doubleClickZoom = {
+    enabled: true,
+    enable() {
+      this.enabled = true;
+    },
+    disable() {
+      this.enabled = false;
+    },
+  };
+
+  /** A flat projection, ten pixels to the degree. */
+  project([lng, lat]: [number, number]) {
+    return { x: lng * 10, y: -lat * 10 };
+  }
+
   getBearing() {
     return this.bearing;
   }

@@ -344,6 +344,64 @@ span.ldt-map-marker {
   font-size: var(--loidolt-font-size-sm);
 }
 
+/* The drawing tool: pick a kind of shape, then the shapes drawn so far. */
+.ldt-map-draw {
+  display: grid;
+  gap: var(--loidolt-space-2);
+  max-width: min(17rem, calc(100vw - 5rem));
+}
+.ldt-map-draw__hint {
+  margin: 0;
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-map-draw__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--loidolt-space-1);
+}
+/* Scrolls early, so a long list cannot cover the drawing it describes. Not a share of the map's
+   height: that is often a percentage, which means something else in here. */
+.ldt-map-draw__shapes {
+  max-height: min(10rem, 30vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: var(--loidolt-border-width) solid var(--loidolt-border-soft);
+  list-style: none;
+}
+.ldt-map-draw__shape {
+  display: flex;
+  align-items: center;
+}
+.ldt-map-draw__pick {
+  display: flex;
+  flex: 1;
+  gap: var(--loidolt-space-2);
+  justify-content: space-between;
+  min-width: 0;
+  padding: var(--loidolt-space-2);
+  border: 0;
+  border-left: var(--loidolt-stroke-accent) solid transparent;
+  color: var(--loidolt-text);
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ldt-map-draw__pick[aria-pressed='true'] {
+  border-left-color: var(--loidolt-accent);
+  background: var(--loidolt-surface-alt);
+}
+@media (hover: hover) {
+  .ldt-map-draw__pick:hover {
+    background: var(--loidolt-surface-alt);
+  }
+}
+.ldt-map-draw__measure {
+  color: var(--loidolt-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (forced-colors: active) {
   .ldt-map .maplibregl-ctrl-attrib-button::before,
   .ldt-map .maplibregl-ctrl button .maplibregl-ctrl-icon {

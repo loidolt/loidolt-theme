@@ -31,7 +31,7 @@ npm install @loidolt/theme-maps maplibre-gl
 
 **MapLibre 6 and bundlers.** MapLibre 6 ships its web worker as a separate file and finds it at
 runtime in a way bundlers cannot follow. Without it, raster layers draw but GeoJSON and vector
-tiles never do. With Vite, have it bundle the worker and say where it went, once at start-up:
+tiles never do. With Vite, import the worker's address and register it once at start-up:
 
 ```ts
 import { setMapLibreWorkerUrl } from '@loidolt/theme-maps';
@@ -40,8 +40,17 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 setMapLibreWorkerUrl(workerUrl);
 ```
 
-and set `worker: { format: 'es' }` in `vite.config`. MapLibre 5 inlines its worker and needs
-neither.
+and set `worker: { format: 'es' }` in `vite.config`.
+
+Which import works depends on the MapLibre release, so check `dist/maplibre-gl-shared.mjs`:
+
+- **It has code** (6.11, for example): the worker imports it, so Vite has to bundle the two. Use
+  `?worker&url` as above.
+- **It is empty** (6.23, for example): the worker is complete. Use `?url` instead. With Vite 6,
+  bundling it again breaks GeoJSON and vector tiles in production builds only, with "e is not
+  defined".
+
+MapLibre 5 inlines its worker and needs none of this.
 
 The stylesheet layers MapLibre's own CSS under the loidolt components (see _Cascade layers_ in the main
 README), so the loidolt control, popup and attribution styles win without `!important`.
@@ -83,6 +92,7 @@ README), so the loidolt control, popup and attribution styles win without `!impo
 | `CoordinateDisplay`  | Coordinate under the pointer (or at the centre) and zoom                  |
 | `BasemapSwitcher`    | Switch between the loidolt basemap, the plain one, and your own styles    |
 | `MapFeatureList`     | Every place as a list that flies the map there — the non-visual route     |
+| `MapDraw`            | Draw, measure, reshape and delete points, lines and areas, as GeoJSON     |
 | `LayerManager`       | Show, fade and reorder layers; keyboard reordering, announced             |
 | `DeckOverlay`        | deck.gl layers on the map (optional peer)                                 |
 

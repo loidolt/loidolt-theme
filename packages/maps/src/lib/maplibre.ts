@@ -41,6 +41,8 @@ export function setMapLibreLoader(loader: MapLibreLoader | null): void {
  *   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
  *   setMapLibreWorkerUrl(workerUrl);
  *
+ * Newer MapLibre 6 releases need `?url` instead: see "MapLibre 6 and bundlers" in the README.
+ *
  * Without it, raster layers still draw but GeoJSON and vector tiles never do. MapLibre 5
  * inlines its worker and needs none of this.
  */

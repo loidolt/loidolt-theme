@@ -8,6 +8,7 @@ export { default as HeatmapLayer } from './components/HeatmapLayer.svelte';
 export { default as LayerManager } from './components/LayerManager.svelte';
 export { default as LineLayer } from './components/LineLayer.svelte';
 export { default as MapControl } from './components/MapControl.svelte';
+export { default as MapDraw } from './components/MapDraw.svelte';
 export { default as MapFeatureList } from './components/MapFeatureList.svelte';
 export { default as MapLegend } from './components/MapLegend.svelte';
 export { default as MapLegendGroup } from './components/MapLegendGroup.svelte';

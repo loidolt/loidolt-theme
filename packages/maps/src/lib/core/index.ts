@@ -5,6 +5,7 @@
 export * from './types.js';
 export * from './bounds.js';
 export * from './format.js';
+export * from './draw.js';
 export * from './style.js';
 export * from './data.js';
 export * from './equality.js';

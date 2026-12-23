@@ -97,6 +97,14 @@ export interface Crumb {
 }
 
 /** One `Accordion` panel: its heading and the value that identifies it. */
+export interface DescriptionItem {
+  term: string;
+  /** The value as text. */
+  description?: string | number;
+  /** Makes the value a link. */
+  href?: string;
+}
+
 export interface Disclosure<T extends string = string> {
   value: T;
   title: string;

@@ -48,6 +48,20 @@ describe('Card href', () => {
     expect(container.querySelector('a.ldt-card')).toBeNull();
     expect(container.querySelector('div.ldt-card')).not.toBeNull();
   });
+
+  it('puts media above the header, inside the link', () => {
+    const { container } = render(Card, {
+      props: {
+        href: '/artworks/a1',
+        title: 'Terrain',
+        media: text('<img src="a.jpg" alt="" />'),
+        children: text('<p>Body</p>'),
+      } as never,
+    });
+    const media = container.querySelector('a.ldt-card > .ldt-card__media');
+    expect(media?.querySelector('img')).not.toBeNull();
+    expect(media?.nextElementSibling).toHaveClass('ldt-card__header');
+  });
 });
 
 describe('Workspace header and mainClass', () => {

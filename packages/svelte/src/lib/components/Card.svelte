@@ -7,6 +7,8 @@
   interface CommonProps {
     title?: string;
     description?: string;
+    /** A picture across the top, edge to edge — a `Thumbnail`, a video, a map. */
+    media?: Snippet;
     header?: Snippet;
     children: Snippet;
     footer?: Snippet;
@@ -19,7 +21,7 @@
   // anchor attributes; without it the root stays a plain container element.
   type Props = CommonProps &
     (
-      | (Omit<HTMLAnchorAttributes, 'class'> & {
+      | (Omit<HTMLAnchorAttributes, 'class' | 'media'> & {
           /** Renders the card as one block-level link. */
           href: string;
           as?: never;
@@ -34,6 +36,7 @@
   let {
     title,
     description,
+    media,
     header,
     children,
     footer,
@@ -50,6 +53,7 @@
 </script>
 
 <svelte:element this={element} bind:this={ref} class={classes} {href} {...rest}>
+  {#if media}<div class="ldt-card__media">{@render media()}</div>{/if}
   {#if header || title || description}<header class="ldt-card__header">
       {#if header}{@render header()}{:else}{#if title}<svelte:element
             this={`h${headingLevel}`}

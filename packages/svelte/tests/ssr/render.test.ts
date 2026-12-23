@@ -57,6 +57,7 @@ const cases: Array<[CaseName, Record<string, unknown>]> = [
   ['Accordion', { items: options, children: panel }],
   ['ActiveFilterChips', { items: options, onRemove: () => {}, onClearAll: () => {} }],
   ['Alert', { title: 'Export ready', children: text('Done.') }],
+  ['DescriptionList', { items: [{ term: 'Built', description: '2024' }] }],
   ['AlertDialog', { title: 'Delete file?', open: true, trigger: text('Delete') }],
   ['AppShell', { children: text('Content') }],
   ['AppShell (tab bar)', { children: text('Content'), tabBar: text('Tabs') }],
