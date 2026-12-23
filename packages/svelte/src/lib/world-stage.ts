@@ -39,7 +39,7 @@ import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
-import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
+import { openingView, panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
 import { buildBuoy, buildDock, buildSock, buildStreamer, type WorldKit } from './world-vehicles.js';
 import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
@@ -1398,6 +1398,7 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
+  const OPENING = { theta: 0.12, phi: 1.4 };
   const goal: View & { field: number } = {
     ...{ x: 0, y: 0, z: 0, ...START, distance: 60 },
     field: FIELD_OF_VIEW,
@@ -1455,18 +1456,26 @@ export async function createWorldStage(
   }
 
   /** The view that shows the whole of something, from the side it is best seen from. */
+  /** All islands, with the sky they stand against. */
+  function farView(): View {
+    const points = homes.flatMap(({ reach, group, top }) => [
+      ...reach,
+      group.position.clone().setY(top + 11),
+    ]);
+    // From higher up in a tall picture, where the lake would be a narrow strip.
+    const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
+    return frameAll(points, { theta: widestTheta(), phi });
+  }
+  /** With more islands than fit at a size that says something: the nearest ones, from the water. */
+  function openingOf(): View {
+    const wide = (HALF * Math.max(120, width - margins.left)) / height;
+    const view = openingView(harbours, { wide, ...OPENING }, waters);
+    const tops = homes.map(({ top }) => top);
+    return { ...view, y: Math.max(...tops) * 0.6 };
+  }
   function viewOf(path: string | null): View {
     const home = homes.find(({ island }) => island.id === path?.split('/')[0]);
-    if (!home) {
-      // All of them, with the sky they stand against.
-      const points = homes.flatMap(({ reach, group, top }) => [
-        ...reach,
-        group.position.clone().setY(top + 11),
-      ]);
-      // From higher up in a tall picture, where the lake would be a narrow strip.
-      const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
-      return frameAll(points, { theta: widestTheta(), phi });
-    }
+    if (!home) return homes.length > 3 ? openingOf() : farView();
     const slot = slotAt(path);
     if (!slot) return frameAll(home.reach, { theta: START.theta, phi: 1.02 });
     const { group, room, radius, height: top } = slot.built;
@@ -1628,7 +1637,7 @@ export async function createWorldStage(
       closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
       return;
     }
-    const all = viewOf(null);
+    const all = farView();
     const before = goal.distance;
     const towards = at ? pointAt(at) : ahead();
     const least = Math.min(before, closestView(towards));
@@ -1640,7 +1649,9 @@ export async function createWorldStage(
         const rest = all.distance - before;
         const part = goal.distance < all.distance ? (goal.distance - before) / rest : 1;
         goal.theta += (nearestTurn(all.theta) - goal.theta) * part;
+        goal.phi += (all.phi - goal.phi) * part;
         goal.x += (all.x - goal.x) * part;
+        goal.y += (all.y - goal.y) * part;
         goal.z += (all.z - goal.z) * part;
       }
       return roam();

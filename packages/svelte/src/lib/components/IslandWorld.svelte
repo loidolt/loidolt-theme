@@ -678,7 +678,7 @@
             {#if !trying}
               {#if location}{location.name}{#if time}, {time}{/if}.{/if}
               {#if weather}
-                {weather.summary}.
+                <span class="ldt-world__summary">{weather.summary}.</span>
                 {#if weather.source}
                   <a href={weather.source.href}>Weather by {weather.source.name}</a>
                 {/if}

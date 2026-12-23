@@ -1009,6 +1009,25 @@
   }
 }
 
+/* At the helm the instruments come first. They need the room that spelled-out weather takes. */
+@container ldt-world (min-width: 44.01rem) and (max-width: 78rem) {
+  .ldt-world:has(.ldt-world__helm) .ldt-world__summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container ldt-world (min-width: 44.01rem) and (max-width: 62rem) {
+  .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
+    max-width: 17rem;
+  }
+  .ldt-world .ldt-world__helm {
+    grid-template-rows: 3rem;
+  }
+}
+
 /* A phone on its side: everything along the edges, so that the sea stays in view. */
 @container ldt-world (max-height: 26rem) {
   .ldt-world:not([data-status='error']) .ldt-world__card {
