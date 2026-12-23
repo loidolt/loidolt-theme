@@ -301,7 +301,7 @@ export function createSea(THREE: any, options: SeaOptions) {
             vec2 toward = normalize(cameraPosition.xz - light.xz);
             float along = dot(off, toward);
             float across = dot(off, vec2(-toward.y, toward.x)) + (tiny.x + slope.x * 0.6) * 2.4;
-            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * min(1.0, light.w * 0.5);
+            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * min(1.0, light.w * 0.5) * lampReaches(index, world);
           }
           colour += warm * streaks * 0.6 * broke * glow;
           colour += lamplight(world, normal) * (0.3 + tone * 0.2 + white * 0.5);

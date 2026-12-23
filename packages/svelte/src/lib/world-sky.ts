@@ -10,6 +10,7 @@ import {
   type Conditions,
 } from './world-air.js';
 import type { Quality } from './world-quality.js';
+import { reachMap } from './world-reach.js';
 import type { WorldLocation } from './types.js';
 
 export { NOISE } from './world-air.js';
@@ -133,6 +134,11 @@ export function createSky(THREE: any, quality: Quality = 'high') {
     glow: { value: 0 },
     warm: { value: new THREE.Color(0xffb45c) },
     lights: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) },
+    /** How far each of them gets, then the lighthouses, and the same for the boat. */
+    lampReach: { value: reachMap(THREE, 1) },
+    boatReach: { value: reachMap(THREE, 1) },
+    /** Which of the lamps hangs on the boat; -1 for none. */
+    lantern: { value: -1 },
     /** Where the boat's lamp is, as x and z, and which way it shines. */
     beam: { value: new THREE.Vector4(0, 0, 1, 0) },
     beamGlow: { value: 0 },

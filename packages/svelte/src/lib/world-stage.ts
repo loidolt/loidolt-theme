@@ -1536,6 +1536,7 @@ export async function createWorldStage(
         for (const still of [...slot.stand.children]) slot.stand.remove(still);
         slot.stand.add(turned);
         slot.furnished = true;
+        lamps.obstruct(turned);
         shadows = true;
         dirty = true;
       } catch {
@@ -1842,6 +1843,7 @@ export async function createWorldStage(
     letter();
   }
 
+  lamps.enclose(scene, waters, (waters.radius + 30) * 2);
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.
