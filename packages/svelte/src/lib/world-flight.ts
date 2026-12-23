@@ -76,7 +76,7 @@ const INERTIA = { roll: 2100, pitch: 2900, yaw: 4500 };
 const LIFT_SLOPE = 4.6;
 export const STALL = 0.32;
 /** From the body's own axis to the zero-lift line. */
-const INCIDENCE = 0.07;
+export const INCIDENCE = 0.07;
 /** Where the lift of one half of the wing acts, from the middle: what makes it resist rolling. */
 const HALF_ARM = 2.49;
 const DRAG_WHEELS = 0.026;
@@ -121,6 +121,12 @@ const thrustAt = (speed: number) => Math.max(0, 4700 - 37.1 * speed + 0.079 * sp
 function liftAt(attack: number) {
   const past = ease(STALL, STALL + 0.1, Math.abs(attack));
   return LIFT_SLOPE * attack * (1 - past) + 0.95 * Math.sin(2 * attack) * past;
+}
+
+/** The angle between the body and the air at which the wing carries `load` times the weight. */
+export function attackFor(load: number, speed: number, flaps = 0, grip = 1) {
+  const pressure = 0.5 * DENSITY * Math.max(speed, 15) ** 2 * WING * grip;
+  return ((load * MASS * GRAVITY) / pressure - flaps * 0.12) / LIFT_SLOPE - INCIDENCE;
 }
 
 /** Drag of the floats on the water, as a share of the weight on them. */

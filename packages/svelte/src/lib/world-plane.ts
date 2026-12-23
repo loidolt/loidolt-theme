@@ -1,4 +1,11 @@
-import { createFlight, STALL, type Controls, type Vector } from './world-flight.js';
+import {
+  attackFor,
+  createFlight,
+  INCIDENCE,
+  STALL,
+  type Controls,
+  type Vector,
+} from './world-flight.js';
 import {
   angleTo,
   clamp,
@@ -73,8 +80,12 @@ export function createPlanePilot(
   /** What the easy mode is up to, and the height it holds, in units. */
   let easy: 'resting' | 'flying' | 'landing' = 'resting';
   let hold = 7;
+  /** Whether a climb or a descent has just been let go of, and there is no height to hold yet. */
+  let levelling = false;
   /** The yoke moves to where it is asked to be, and the trim follows someone who keeps pulling. */
   let [yokeRoll, yokePitch, trim, balance] = [0, 0, 0, 0];
+  /** How much more nose up it takes than expected, and how fast it rose a moment ago. */
+  let [missing, rose] = [0, 0];
   /** The power lever, which stays where it was put. */
   let lever = 0;
   /** The climb and the bank that easy mode is after. */
@@ -155,6 +166,8 @@ export function createPlanePilot(
     [sinking, leaning] = [climbing, craft.roll ?? 0];
     if (craft.y > 0.1) lever = Math.max(lever, 0.5);
     [yokeRoll, yokePitch, trim, balance] = [0, 0, 0, 0];
+    [missing, rose] = [0, climbing];
+    levelling = false;
     bank = craft.roll ?? 0;
     nose = craft.pitch ?? 0;
     course = craft.heading;
@@ -175,7 +188,7 @@ export function createPlanePilot(
    */
   function feel(seconds: number, real: boolean) {
     const wind = air(craft.x, craft.z, craft.y);
-    const most = real ? 18 : 8;
+    const most = real ? 18 : 5;
     const share = most / (most + Math.hypot(wind.x, wind.z));
     const settle = 1 - Math.exp(-seconds / (real ? 0.9 : 1.6));
     felt.x += (wind.x * share - felt.x) * settle;
@@ -282,9 +295,15 @@ export function createPlanePilot(
     } else if (push) {
       // A climb costs speed, and there is only so much of it.
       rise = push > 0 ? 7.5 * clamp((flight.airspeed - 31) / 6, 0.15, 1) : -7.5;
-      hold = clamp(height + (sinking * 0.7) / METRES, LEVEL, EASY_HIGHEST);
+      levelling = true;
       if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
-    } else rise = clamp((hold - height) * METRES * 0.5, -5, 6);
+    } else {
+      // It levels off first and keeps the height it has then: going back to one it has passed is
+      // what would make the nose swing.
+      if (levelling) hold = clamp(height, LEVEL, EASY_HIGHEST);
+      if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
+      rise = clamp((hold - height) * METRES * 0.4, -5, 6);
+    }
     sinking = weigh(sinking, rise, near < 1 ? 0.15 : 0.35, seconds);
     rise = Math.min(Math.max(sinking, least), 14);
     controls.boost = 1.5;
@@ -297,15 +316,25 @@ export function createPlanePilot(
       const work = 0.36 + sinking * 0.05 + (wanted - flight.airspeed) * 0.07;
       controls.throttle = weigh(controls.throttle, clamp(work, 0, 1), 0.4, seconds);
     }
-    const slope = Math.asin(clamp((rise - flight.velocity.y) / speed, -0.4, 0.4));
-    const { roll } = flight;
-    const round = (Math.tan(clamp(roll, -1.1, 1.1)) * Math.sin(roll) * 9.81) / speed;
+    // The nose goes straight to where the plane flies as asked, and the plane follows it there.
+    // Chasing the climb itself would overshoot, because the wing answers later than the nose.
+    const roll = clamp(flight.roll, -1.1, 1.1);
+    const round = (Math.tan(roll) * Math.sin(roll) * 9.81) / speed;
+    const carrying = attackFor(1 / Math.cos(roll), speed, controls.flaps, controls.grip);
+    const path = Math.asin(clamp((rise - felt.y) / speed, -0.4, 0.4));
+    // What the propeller blows over the wing, and the like, shows in how it flies just now.
+    const load = 1 + (flight.velocity.y - rose) / seconds / 9.81;
+    rose = flight.velocity.y;
+    const expected = attackFor(load / Math.cos(roll), speed, controls.flaps, controls.grip);
+    const off = clamp(flight.attack - INCIDENCE - expected, -0.1, 0.1);
+    missing = weigh(missing, off, 0.5, seconds);
+    const aim = path + (carrying + missing) * Math.cos(roll);
     // Never more than the wing can carry.
     const spare = clamp((STALL - 0.05 - flight.attack) * 8, -1, 1);
-    const wanted = Math.min(clamp(slope * 1.9, -0.5, 0.5) + round, spare);
-    const off = wanted - flight.pitchRate;
-    balance = clamp(balance + off * 1.6 * seconds, -0.8, 0.8);
-    controls.elevator = clamp(off * 1.6 + balance, -1, 1);
+    const wanted = Math.min(clamp((aim - flight.pitch) * 3, -0.5, 0.5) + round, spare);
+    const late = wanted - flight.pitchRate;
+    balance = clamp(balance + late * 1.6 * seconds, -0.8, 0.8);
+    controls.elevator = clamp(late * 1.6 + balance, -1, 1);
   }
 
   /** Every control as in the airplane. */
