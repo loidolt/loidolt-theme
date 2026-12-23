@@ -54,8 +54,6 @@ const EASY_BOOST = 2.4;
 const EASY_BANK = 1.03;
 /** As much power as it taxies with. Any more is a takeoff. */
 const TAXI_POWER = 0.6;
-/** Where the lever goes when someone only pulls up. */
-const CLIMB_POWER = 0.75;
 /** Units: the height it levels off at, and the one from which down means landing. */
 const LEVEL = 5;
 const LOW = 7;
@@ -174,7 +172,8 @@ export function createPlanePilot(
     if (over ? Math.abs(home) < 0.6 : outward <= 0 || !sea.shore) return 0;
     // A turn takes this much, in a bank of 45 degrees or as tight as easy mode makes it. It ends
     // along the shore, so the straighter it flies at it, the sooner it has to begin.
-    const room = real ? flight.airspeed ** 2 / 9.81 / METRES : 20;
+    const banked = flight.airspeed ** 2 / 9.81 / METRES;
+    const room = real ? banked : Math.max(20, banked * 0.55);
     const needs = room * (1 - Math.cos(outward)) + craft.speed * 0.8 * Math.sin(outward) + 4;
     if (!over && left > needs) return 0;
     return (homing = Math.sign(home) || 1);
@@ -237,7 +236,8 @@ export function createPlanePilot(
     hold = Math.max(craft.y, LEVEL);
     easy = craft.y > 0.1 ? 'flying' : 'resting';
     [sinking, leaning] = [climbing, craft.roll ?? 0];
-    if (craft.y > 0.1) lever = Math.max(lever, 0.5);
+    // Whoever takes over from the autopilot gets the power it flew with.
+    if (craft.y > 0.1) lever = craft.throttle || Math.max(lever, 0.5);
     [yokeRoll, yokePitch, trim, balance] = [0, 0, 0, 0];
     [missing, rose] = [0, climbing];
     levelling = false;
@@ -342,19 +342,13 @@ export function createPlanePilot(
     const wet = flight.afloat > 0.02;
     controls.grip = 1;
     if (easy === 'flying') {
-      if (push < 0 && !wet && height < LOW) easy = 'landing';
-      else if (push < 0 && wet) easy = 'resting';
-      else if (lever < 0.28 || (lever < 0.42 && height < LOW)) easy = wet ? 'resting' : 'landing';
-    } else if ((push > 0 && (!wet || lever < 0.05)) || lever > (wet ? TAXI_POWER : 0.45)) {
-      // On the water it taxies until there is real power, or someone at rest pulls. Whoever only
-      // pulls gets the power that goes with it.
-      if (push > 0) lever = Math.max(lever, CLIMB_POWER);
+      if (lever < 0.28 || (lever < 0.42 && height < LOW)) easy = wet ? 'resting' : 'landing';
+    } else if (lever > (wet ? TAXI_POWER : 0.45)) {
+      // Only the lever decides: on the water it taxies until there is real power.
       easy = 'flying';
       hold = Math.max(height, LEVEL);
     }
     if (easy === 'landing' && wet && flight.airspeed < 22) easy = 'resting';
-    // The lever comes back along with a landing, or stopping, that was asked for by the yoke.
-    if (easy !== 'flying' && push < 0) lever = Math.max(0, lever - seconds);
 
     // Land ahead comes first, whatever is asked for.
     let least = -Infinity;
@@ -376,7 +370,7 @@ export function createPlanePilot(
       // With a little power it taxies, and in a turn, or it would never come round.
       const steer = turn || rudder;
       controls.throttle = Math.max(lever, steer && flight.airspeed < 5 ? 0.12 : 0);
-      controls.elevator = wet && flight.airspeed < 12 ? 0.6 : 0.1;
+      controls.elevator = clamp((wet && flight.airspeed < 12 ? 0.6 : 0.1) + push * 0.4, -1, 1);
       controls.aileron = clamp(-flight.roll * 2 - flight.rollRate, -1, 1);
       controls.rudder = keepStraight(steer, seconds);
       return;
@@ -385,7 +379,7 @@ export function createPlanePilot(
       const way = clearWay(flight.airspeed > 12 ? 30 : 50);
       pullLeft(seconds, 0.02);
       const wanted = keepStraight(turn || rudder, seconds);
-      controls.boost = EASY_BOOST;
+      controls.boost = push < 0 ? 1.3 : EASY_BOOST;
       controls.flaps = 0;
       controls.brake = 0;
       controls.spoil = 0;
@@ -395,7 +389,8 @@ export function createPlanePilot(
       controls.aileron = clamp(-flight.roll * 3 - flight.rollRate, -1, 1);
       controls.rudder = turn || rudder || !way ? wanted : clamp(way * 2.5, -1, 1);
       if (way) course = craft.heading;
-      const nose = flight.airspeed < 27 ? 0.09 : 0.17;
+      // Held down it stays on the water, however fast it gets.
+      const nose = push < 0 ? 0.02 : (flight.airspeed < 27 ? 0.09 : 0.17) + push * 0.04;
       controls.elevator = clamp((nose - flight.pitch) * 6 - flight.pitchRate * 2, -1, 1);
       sinking = 0;
       return;
@@ -428,35 +423,31 @@ export function createPlanePilot(
     const surge = controls.throttle - settled;
     settled = weigh(settled, controls.throttle, 2.5, seconds);
     let rise: number;
-    if (landing) {
-      const glide =
-        clamp(-energy(GLIDING, 0.8), clamp(3 - surge * 6, 3, 6), 8) +
-        (push < 0 ? 2 : 0) -
-        (push > 0 ? 2 : 0);
-      rise = -clamp((height * METRES - 1) * 0.24 + 0.3, 0.3, glide);
+    if (push) {
+      rise = push * (landing ? 9 : 7.5);
+      levelling = true;
+      if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
+    } else if (landing) {
+      rise = -clamp(-energy(GLIDING, 0.8), clamp(3 - surge * 6, 3, 6), 8);
     } else {
-      if (push) {
-        rise = push * 7.5;
-        levelling = true;
-        if (height > EASY_HIGHEST) rise = Math.min(rise, 0);
-      } else {
-        // It levels off first and keeps the height it has then: going back to one it has passed is
-        // what would make the nose swing.
-        if (levelling) hold = clamp(height, LEVEL, EASY_HIGHEST);
-        if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
-        const level = clamp((hold - height) * METRES * 0.4, -5, 6);
-        const [low, high] = CRUISE;
-        const free = clamp(Math.max(low - lever, lever - high) / 0.12, 0, 1);
-        const powered = clamp(energy(lever > high ? CLIMBING : GLIDING, 0.5), -7, 6);
-        const ceiling = clamp((HIGH - height) / 6, 0, 1);
-        rise = level + ((powered > 0 ? powered * ceiling : powered) - level) * free;
-        // Trimmed for the power it had, the nose drops when that goes, and comes up when it is back.
-        rise += clamp(surge * 10, -5, 3) * (1 - free);
-        if (free > 0 || Math.abs(surge) > 0.06) levelling = true;
-      }
-      // A height that the engine can't hold is not held, and a climb ends when the speed is gone.
-      rise = Math.min(rise, energy(SLOWEST, 1));
+      // It levels off first and keeps the height it has then: going back to one it has passed is
+      // what would make the nose swing.
+      if (levelling) hold = clamp(height, LEVEL, EASY_HIGHEST);
+      if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
+      const level = clamp((hold - height) * METRES * 0.4, -5, 6);
+      const [low, high] = CRUISE;
+      const free = clamp(Math.max(low - lever, lever - high) / 0.12, 0, 1);
+      const powered = clamp(energy(lever > high ? CLIMBING : GLIDING, 0.5), -7, 6);
+      const ceiling = clamp((HIGH - height) / 6, 0, 1);
+      rise = level + ((powered > 0 ? powered * ceiling : powered) - level) * free;
+      // Trimmed for the power it had, the nose drops when that goes, and comes up when it is back.
+      rise += clamp(surge * 10, -5, 3) * (1 - free);
+      if (free > 0 || Math.abs(surge) > 0.06) levelling = true;
     }
+    // A height that the engine can't hold is not held, and a climb ends when the speed is gone.
+    if (push || !landing) rise = Math.min(rise, energy(SLOWEST, 1));
+    // Whatever is asked for, it meets the water softly.
+    if (push || landing) rise = Math.max(rise, -Math.max(0.3, (height * METRES - 1) * 0.24 + 0.3));
     sinking = weigh(sinking, rise, near < 1 ? 0.15 : 0.35, seconds);
     rise = Math.min(Math.max(sinking, least), 14);
     pitchFor(seconds, rise, speed);
@@ -586,7 +577,9 @@ export function createPlanePilot(
     if (stale) write();
     const real = helm.real ?? false;
     const round = homeward(real);
-    const steered = round ? { ...helm, turn: round, rudder: undefined } : helm;
+    // It needs some height to bank, so it isn't held down for that long either.
+    const push = real ? helm.push : Math.max(0, helm.push);
+    const steered = round ? { ...helm, turn: round, push, rudder: undefined } : helm;
     if (!real) assist(seconds, steered);
     else if (round && flight.afloat === 0) {
       const [trimmed, before] = [trim, controls.throttle];
