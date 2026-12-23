@@ -260,3 +260,28 @@ it('hands over between flying itself and being flown without a jolt', () => {
   expect(Math.abs(pilot.craft.y - before.y)).toBeLessThan(0.6);
   expect(Math.abs(pilot.craft.speed - before.speed)).toBeLessThan(1);
 });
+
+it('shows where its moving parts are', () => {
+  const pilot = plane();
+  pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 * PACE });
+  fly(pilot, 0.3, { ...still, turn: 1, throttle: 0.75 });
+  expect(pilot.craft.surfaces!.aileron).toBeGreaterThan(0.3);
+  fly(pilot, 12, { ...still, throttle: 0 });
+  expect(pilot.craft.surfaces!.flaps).toBeGreaterThan(0.5);
+});
+
+it.each([
+  ['a climb', { turn: 0, push: 1 }],
+  ['a descent', { turn: 0, push: -1 }],
+  ['a turn', { turn: 1, push: 0 }],
+])('levels off after %s without its nose swinging', (_, helm) => {
+  const pilot = plane();
+  pilot.place({ x: 0, z: 90, y: 16, heading: 0, speed: 8.4 * PACE });
+  fly(pilot, 4, { ...still, throttle: 0.7 });
+  fly(pilot, 2, helm);
+  fly(pilot, 2.5, still);
+  const { pitch } = pilot.craft;
+  fly(pilot, 6, still, 60, () => {
+    expect(Math.abs(pilot.craft.pitch! - pitch!)).toBeLessThan(0.04);
+  });
+});

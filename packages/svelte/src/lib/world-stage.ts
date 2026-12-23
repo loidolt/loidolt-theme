@@ -1242,18 +1242,27 @@ export async function createWorldStage(
   /** Looking around from the helm, which eases back once someone is under way again. */
   const glance = { theta: 0, phi: 0, since: 9 };
 
+  /** Half of what the camera shows around the boat, in units: its mast and wake, and its boom. */
+  const ROOM = { tall: 4.4, wide: 3.6 };
+  /** How far back the whole boat fits in what the controls leave free of the picture. */
+  function roomFor() {
+    const tall = Math.max(120, height - margins.top - margins.bottom) / height;
+    const wide = Math.max(120, width - margins.left) / height;
+    return Math.min(34, Math.max(17, ROOM.tall / (HALF * tall), ROOM.wide / (HALF * wide)));
+  }
+
   /** Keeps the camera behind whatever is being steered. */
   function follow({ x, y, z, heading, speed, pitch = 0, drift = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
     // Halfway between where the boat points and where it is going, so that a slide shows.
     const course = heading + Math.atan2(drift, Math.max(4, Math.abs(speed))) * 0.5;
-    const ahead = calm ? 0 : 2.5;
+    const ahead = calm ? 0 : air ? 2.5 : 1;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = air ? y + 1.8 - Math.min(1, y * 0.07) : y * 0.9 + 3.6;
+    goal.y = air ? y + 1.8 - Math.min(1, y * 0.07) : y * 0.9 + 2.4;
     goal.z = z + Math.sin(heading) * ahead;
     // A little further back at speed, which is most of what makes it feel fast.
     goal.distance =
-      ((air ? 13.5 : 15.5) + (calm ? 0 : Math.abs(speed) * (air ? 0.16 : 0.35))) / closeness;
+      ((air ? 13.5 : roomFor()) + (calm ? 0 : Math.abs(speed) * (air ? 0.16 : 0.3))) / closeness;
     goal.field = air ? FLYING_VIEW : FIELD_OF_VIEW;
     glance.since += seconds;
     if (glance.since > 1.6 && Math.abs(speed) > 1) {
@@ -1262,7 +1271,10 @@ export async function createWorldStage(
     }
     goal.phi = Math.min(
       1.5,
-      Math.max(0.35, (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.4) + glance.phi)
+      Math.max(
+        0.35,
+        (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.35) + glance.phi
+      )
     );
     // A view that swings round with every turn is just what `calm` is there to spare people.
     goal.theta = (calm ? START.theta : -course - Math.PI / 2) + glance.theta;
