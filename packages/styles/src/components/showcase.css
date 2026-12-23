@@ -881,26 +881,6 @@
   background: var(--ldt-on-water);
   translate: calc(var(--x) * 2.4rem) calc(var(--y) * 2.4rem);
 }
-.ldt-world__pedals {
-  width: 6.5rem;
-  height: 3rem;
-
-  > span {
-    inset: calc(50% - 1rem);
-    translate: calc(var(--x) * 2rem) 0;
-  }
-  > b {
-    position: absolute;
-    inset: auto 0 100%;
-    color: var(--ldt-on-water);
-    font-family: var(--loidolt-font-utility);
-    font-size: var(--loidolt-font-size-sm);
-    font-weight: inherit;
-    text-align: center;
-    text-shadow: 0 0 4px var(--ldt-water); /* @literal keeps it readable over foam */
-    user-select: none;
-  }
-}
 .ldt-world__lever {
   position: relative;
   border-radius: var(--loidolt-border-radius-pill);
@@ -1065,7 +1045,7 @@
 }
 /* The smallest phones, and larger ones with everything zoomed in. */
 @container ldt-world (max-height: 26rem) or ((max-width: 30rem) and (max-height: 32rem)) {
-  .ldt-world__stick:not(.ldt-world__pedals) {
+  .ldt-world__stick {
     width: 6.5rem;
     height: 6.5rem;
   }
@@ -1087,9 +1067,6 @@
 @container ldt-world (max-width: 30rem) and (max-height: 38rem) {
   .ldt-world__panel dl {
     flex-wrap: nowrap;
-  }
-  .ldt-world__pedals {
-    width: 4.5rem;
   }
   .ldt-world__panel dd {
     min-width: 0;
