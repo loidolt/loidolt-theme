@@ -67,24 +67,13 @@ export function createRipples(
     if (nextLeft === left && nextTop === top) return;
     middle.x = (nextLeft + half) * cell;
     middle.z = (nextTop + half) * cell;
-    const isNew = (column: number, row: number) =>
-      !(column >= left && column < left + cells && row >= top && row < top + cells);
-    const [stepX, stepZ] = [Math.abs(nextLeft - left), Math.abs(nextTop - top)];
-    if (!(stepX < cells && stepZ < cells)) {
-      for (let row = nextTop; row < nextTop + cells; row += 1) {
-        for (let column = nextLeft; column < nextLeft + cells; column += 1) clear(column, row);
-      }
-    } else {
-      for (let row = nextTop; row < nextTop + cells; row += 1) {
-        const fresh = row < top || row >= top + cells;
-        for (let column = nextLeft; column < nextLeft + cells; column += 1) {
-          if (!fresh && column === left && nextLeft < left) column = left + cells;
-          if (!fresh && column === nextLeft && nextLeft > left) column = left + cells;
-          if (!fresh && nextLeft === left) break;
-          if (column >= nextLeft + cells) break;
-          if (isNew(column, row)) clear(column, row);
-        }
-      }
+    // Only what comes into the window is new. The first time, or far away, all of it is.
+    const over = Math.abs(nextLeft - left) < cells && Math.abs(nextTop - top) < cells;
+    for (let row = nextTop; row < nextTop + cells; row += 1) {
+      const known = over && row >= top && row < top + cells;
+      const from = known && nextLeft >= left ? left + cells : nextLeft;
+      const to = known && nextLeft < left ? left : nextLeft + cells;
+      for (let column = from; column < to; column += 1) clear(column, row);
     }
     [left, top] = [nextLeft, nextTop];
     for (let index = 0; index < cells; index += 1) {

@@ -114,8 +114,13 @@ export function createWaves(shores: Shores): Waves {
       fromX = x - asideX * open;
       fromZ = z - asideZ * open;
     }
+    // It never breaks along a whole shore at once.
+    const patchy = 0.6 + 0.4 * Math.sin(x * 0.33 + z * 0.12) * Math.sin(z * 0.29 - x * 0.1);
     const swash =
-      smoothstep(-0.6, 1.4, distance) * (1 - smoothstep(3.5, 9, distance)) * (1 - lee * 0.75);
+      patchy *
+      smoothstep(-0.6, 1.4, distance) *
+      (1 - smoothstep(2.5, 7, distance)) *
+      (1 - lee * 0.75);
     const turn =
       distance * SURF.wave + surf + Math.sin(x * 0.19) * 1.4 + Math.sin(z * 0.23 + 1) * 1.4;
     const crest = (0.5 + 0.5 * Math.sin(turn)) ** 3;
@@ -180,7 +185,8 @@ export const WAVES = /* glsl */ `
   vec4 surfAt(vec2 p, vec4 shore) {
     float turn = shore.x * ${f(SURF.wave)} + surf + sin(p.x * 0.19) * 1.4 + sin(p.y * 0.23 + 1.0) * 1.4;
     float rise = 0.5 + 0.5 * sin(turn);
-    float there = smoothstep(-0.6, 1.4, shore.x) * (1.0 - smoothstep(3.5, 9.0, shore.x)) * (1.0 - shore.w * 0.75);
+    float there = smoothstep(-0.6, 1.4, shore.x) * (1.0 - smoothstep(2.5, 7.0, shore.x)) * (1.0 - shore.w * 0.75);
+    there *= 0.6 + 0.4 * sin(p.x * 0.33 + p.y * 0.12) * sin(p.y * 0.29 - p.x * 0.1);
     float tall = there * ${f(SURF.height)} * sqrt(strength);
     return vec4((rise * rise * rise - 0.31) * tall, 1.5 * rise * rise * cos(turn) * ${f(SURF.wave)} * tall, rise * there, turn);
   }

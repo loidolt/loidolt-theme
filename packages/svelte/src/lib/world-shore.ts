@@ -10,6 +10,8 @@ export interface Shores {
   /** For the shader: distance, direction away from land as two values, and shelter. */
   readonly pixels: Uint8Array<ArrayBuffer>;
   readonly cells: number;
+  /** Counts how often `shelter` has changed the pixels. */
+  readonly turns: number;
 }
 export interface Shore {
   distance: number;
@@ -104,7 +106,9 @@ export function shoreMap(
     }
   }
 
+  let turns = 0;
   function shelter(x: number, z: number) {
+    turns += 1;
     const length = Math.hypot(x, z) || 1;
     const [towardX, towardZ] = [x / length, z / length];
     // Goes over the map the way the wind does, handing the calm on from cell to cell.
@@ -161,5 +165,6 @@ export function shoreMap(
     const outside = column < 0 || row < 0 || column >= cells || row >= cells;
     return outside ? OPEN : far[row * cells + column];
   };
-  return Object.assign(distance, { at, shelter, pixels, cells });
+  Object.defineProperty(distance, 'turns', { get: () => turns });
+  return Object.assign(distance, { at, shelter, pixels, cells }) as Shores;
 }

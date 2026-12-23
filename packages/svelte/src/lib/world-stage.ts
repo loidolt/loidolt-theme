@@ -13,18 +13,15 @@ import {
   type Pilot,
   type Rock,
 } from './world-pilot.js';
-import { createSea, shoreMap, swellAt } from './world-sea.js';
+import { createFloat, type Hull } from './world-float.js';
+import { createSea } from './world-sea.js';
+import { shoreMap } from './world-shore.js';
 import { guessQuality } from './world-quality.js';
 import { ARRIVAL, createSky, hourAt, HOURS } from './world-sky.js';
+import { disturb } from './world-wake.js';
 import { buildBoat, buildBuoy, buildDock, buildPlane } from './world-vehicles.js';
-import {
-  createCover,
-  createFall,
-  FAIR,
-  roughness,
-  windAlong,
-  type Weather,
-} from './world-weather.js';
+import { createCover, createFall, FAIR, windAlong, type Weather } from './world-weather.js';
+import { createWind } from './world-wind.js';
 
 export interface WorldStageOptions {
   islands: WorldIsland[];
@@ -80,6 +77,30 @@ const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
 /** Hours that go by for each unit of the world someone travels. Nothing passes while they rest. */
 const HOURS_PER_UNIT = 0.006;
+
+/** How things lie in the water, and how they answer to it. */
+type Keel = Hull & { deep: number; sunk: number };
+const BOAT: Keel = {
+  length: 1.15,
+  beam: 0.6,
+  deep: 0.2,
+  sunk: 0.14,
+  heave: 5.2,
+  pitch: 4.4,
+  roll: 3.1,
+  steady: 0.3,
+};
+const FLOATS: Keel = {
+  length: 1.05,
+  beam: 0.7,
+  deep: 0.09,
+  sunk: 0.08,
+  heave: 6.5,
+  pitch: 5,
+  roll: 4.6,
+  steady: 0.42,
+};
+const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
 
 const smooth = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds);
 
@@ -359,6 +380,7 @@ export async function createWorldStage(
   scene.add(air, sun, sun.target);
   const sky = createSky(THREE);
   scene.add(sky.dome);
+  const wind = createWind(THREE, calm);
   scene.fog = new THREE.Fog(0xffffff, 60, 200);
   const camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.5, 1500);
 
@@ -422,14 +444,11 @@ export async function createWorldStage(
   /** The colour of rain and snow in this light. */
   const glimmer = new THREE.Color();
   let lit = NaN;
-  let rough = 1;
   /** Puts the light of the hour on everything. */
   function light() {
     lit = hour;
     sky.set(hour, weather);
     covered.value = weather.snowCover;
-    sea.uniforms.rough.value = rough = roughness(weather.wind);
-    sea.uniforms.rain.value = calm ? 0 : weather.rain;
     const { now: there } = sky;
     air.color.copy(there.air);
     air.groundColor.copy(there.deep).lerp(there.air, 0.35);
@@ -445,9 +464,7 @@ export async function createWorldStage(
     headlamp.intensity = there.lamps * 260;
     sea.uniforms.glow.value = there.lamps;
     sea.uniforms.foam.value.copy(foam);
-    const bright = 1 - Math.max(0, there.lamps - 0.4) * 1.05;
     glimmer.copy(there.horizon).lerp(foam, 0.6 - there.lamps * 0.3);
-    spray.color.copy(foam).multiplyScalar(bright);
     buoy.material.color.copy(foam);
     shadows = true;
     dirty = true;
@@ -1016,23 +1033,24 @@ export async function createWorldStage(
         berths.boat.z + outZ * 8 + outX * side * 4.5
       );
       scene.add(made);
-      return made;
+      return { made, floats: createFloat(BUOY) };
     })
   );
 
   const size = (waters.radius + 30) * 2;
-  const shoreAt = shoreMap(
+  const shores = shoreMap(
     (x, z) =>
       lands.some((land) => {
         const [dx, dz] = [x - land.x, z - land.z];
         return Math.abs(dx) < 18 && Math.abs(dz) < 18 && land.heightAt(dx, dz) > -0.1;
       }),
     waters,
-    size
+    size,
+    // Fine enough for the surf to follow the shore, however big the sea is.
+    Math.min(quality === 'low' ? 448 : 704, Math.max(256, Math.ceil(size / 0.7)))
   );
-  const sea = createSea(THREE, sky, shoreAt, waters, size);
+  const sea = createSea(THREE, { sky, wind, shores, middle: waters, size, quality, calm });
   scene.add(sea.water);
-  const swell = (x: number, z: number) => swellAt(x, z, calm ? 0 : clock, shoreAt(x, z), rough);
   const fall = createFall(THREE, quality);
   scene.add(fall.rain, fall.snow);
 
@@ -1068,6 +1086,10 @@ export async function createWorldStage(
   boat.add(headlamp, headlamp.target);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
+  const keels = {
+    boat: { hull: BOAT, floats: createFloat(BOAT) },
+    plane: { hull: FLOATS, floats: createFloat(FLOATS) },
+  };
   const darkness = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.2 });
   for (const [vehicle, group] of Object.entries(crafts)) {
     group.traverse((part: any) => (part.castShadow = false));
@@ -1110,70 +1132,6 @@ export async function createWorldStage(
   const planeShadow = new THREE.Mesh(new THREE.ShapeGeometry(cross), darkness);
   planeShadow.geometry.rotateX(-Math.PI / 2);
   scene.add(planeShadow);
-
-  // What the boat leaves behind it: two arms that open, and the churn between them.
-  const TRAIL = 44;
-  const spray = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const wash = new THREE.BufferGeometry();
-  const washAt = new Float32Array(TRAIL * 6 * 3);
-  const washTone = new Float32Array(TRAIL * 6 * 4).fill(1);
-  wash.setAttribute('position', new THREE.BufferAttribute(washAt, 3));
-  wash.setAttribute('color', new THREE.BufferAttribute(washTone, 4));
-  wash.setIndex(
-    Array.from({ length: TRAIL - 1 }, (_, at) =>
-      [0, 2, 4].flatMap((strip) => {
-        const [a, b] = [at * 6 + strip, (at + 1) * 6 + strip];
-        return [a, b, a + 1, a + 1, b, b + 1];
-      })
-    ).flat()
-  );
-  const wake = new THREE.Mesh(wash, spray);
-  wake.frustumCulled = false;
-  scene.add(wake);
-  let trail: Array<{ x: number; z: number; heading: number; age: number; force: number }> = [];
-
-  function churn({ x, z, heading, speed }: Craft, seconds: number) {
-    for (const each of trail) each.age += seconds;
-    trail = trail.filter(({ age }) => age < 5);
-    const stern = { x: x - Math.cos(heading) * 1.25, z: z - Math.sin(heading) * 1.25 };
-    const since = trail[0] ? Math.hypot(trail[0].x - stern.x, trail[0].z - stern.z) : 9;
-    // It was put somewhere else.
-    if (since > 6) trail = [];
-    if (since > 0.5) {
-      trail.unshift({ ...stern, heading, age: 0, force: Math.min(1, Math.abs(speed) / 6) });
-      trail.length = Math.min(trail.length, TRAIL - 1);
-    }
-    const points = [
-      { ...stern, heading, age: 0, force: Math.min(1, Math.abs(speed) / 6) },
-      ...trail,
-    ];
-    for (let at = 0; at < TRAIL; at += 1) {
-      const each = points[Math.min(at, points.length - 1)];
-      const [sideX, sideZ] = [-Math.sin(each.heading), Math.cos(each.heading)];
-      const open = 0.38 + each.age * 0.85 * (0.4 + each.force * 0.6);
-      const thick = 0.16 + each.age * 0.1;
-      const fade = (1 - each.age / 5) ** 1.6 * each.force;
-      const middle = 0.3 + each.age * 0.18;
-      [-open - thick, -open, open, open + thick, -middle, middle].forEach((off, corner) => {
-        const index = at * 6 + corner;
-        const [px, pz] = [each.x + sideX * off, each.z + sideZ * off];
-        washAt.set([px, swell(px, pz) + 0.05, pz], index * 3);
-        washTone[index * 4 + 3] =
-          at >= points.length
-            ? 0
-            : corner > 3
-              ? fade * 0.34 * Math.max(0, 1 - each.age / 2.4)
-              : fade * (corner === 1 || corner === 2 ? 0.75 : 0.2);
-      });
-    }
-    wash.attributes.position.needsUpdate = true;
-    wash.attributes.color.needsUpdate = true;
-  }
 
   const buoy = new THREE.Mesh(
     new THREE.RingGeometry(0.6, 0.75, 32),
@@ -1250,20 +1208,33 @@ export async function createWorldStage(
     }
     const { craft: sailing } = pilots.boat;
     const { craft: flying } = pilots.plane;
-    float(boat, sailing, -0.14);
+    float(boat, sailing, keels.boat, seconds);
     boat.rotation.x += calm ? 0 : sailing.lean * Math.min(1, Math.abs(sailing.speed) / 5) * 0.13;
     // The bow comes up as it gathers way.
     boat.rotation.z += calm ? 0 : Math.max(0, sailing.speed) * 0.009;
-    churn(sailing, seconds);
+    disturb(sea, keels.boat.hull, sailing, keels.boat.floats, seconds);
+    sea.uniforms.hulls.value[0].set(
+      sailing.x,
+      sailing.z,
+      Math.cos(sailing.heading),
+      Math.sin(sailing.heading)
+    );
 
     const aloft = Math.min(1, flying.y);
-    float(plane, flying, -0.08);
+    float(plane, flying, keels.plane, seconds);
     const rest = plane.rotation.x;
     plane.position.y = flying.y + plane.position.y * (1 - aloft);
     plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
     plane.rotation.z *= 1 - aloft;
+    if (aloft < 0.3) disturb(sea, keels.plane.hull, flying, keels.plane.floats, seconds);
+    sea.uniforms.hulls.value[1].set(
+      aloft < 0.3 ? flying.x : 1e6,
+      flying.z,
+      Math.cos(flying.heading),
+      Math.sin(flying.heading)
+    );
     propeller.rotation.x += seconds * flying.speed * 4;
-    const below = groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z);
+    const below = groundAt(harbours, flying.x, flying.z) || sea.heightAt(flying.x, flying.z);
     planeShadow.position.set(flying.x, below + 0.12, flying.z);
     planeShadow.rotation.y = -flying.heading;
     planeShadow.visible = aloft > 0.2;
@@ -1300,7 +1271,7 @@ export async function createWorldStage(
       buoy.position.set(
         destination.x,
         groundAt(harbours, destination.x, destination.z) +
-          swell(destination.x, destination.z) +
+          sea.heightAt(destination.x, destination.z) +
           0.1,
         destination.z
       );
@@ -1309,21 +1280,18 @@ export async function createWorldStage(
     if (vehicle && driving()) follow(pilots[vehicle].craft, seconds);
   }
 
-  /** Lays something on the water, tilted the way the water under it is. */
-  function float(group: any, { x, z, heading }: Craft, draught: number) {
-    const [alongX, alongZ] = [Math.cos(heading), Math.sin(heading)];
-    const bow = swell(x + alongX * 1.2, z + alongZ * 1.2);
-    const stern = swell(x - alongX * 1.2, z - alongZ * 1.2);
-    const port = swell(x + alongZ * 0.6, z - alongX * 0.6);
-    const starboard = swell(x - alongZ * 0.6, z + alongX * 0.6);
-    group.position.set(x, (bow + stern) / 2 + draught, z);
-    const roll = calm ? 0 : Math.sin(clock * 1.3 + x) * 0.02;
-    group.rotation.set(
-      Math.atan2(port - starboard, 1.2) * 0.8 + roll,
-      -heading,
-      Math.atan2(bow - stern, 2.4) * 0.9,
-      'YXZ'
-    );
+  /** Lays something on the water. It has weight, so it follows the waves in its own time. */
+  function float(
+    group: any,
+    craft: Craft,
+    { hull, floats }: (typeof keels)[WorldVehicle],
+    seconds: number
+  ) {
+    // Its own wake runs away from it, so it only feels the waves and what others do.
+    const still = calm ? 0 : seconds;
+    floats.step(still, craft, craft === pilots.boat.craft ? sea.swellAt : sea.heightAt);
+    group.position.set(craft.x, floats.y - hull.sunk, craft.z);
+    group.rotation.set(-floats.roll, -craft.heading, floats.pitch, 'YXZ');
   }
 
   /** Looking around from the helm, which eases back once someone is under way again. */
@@ -1710,7 +1678,7 @@ export async function createWorldStage(
     const { x, z } = camera.position;
     sky.dome.position.set(x, 0, z);
     sky.uniforms.time.value = calm ? 0 : clock;
-    sea.water.position.set(x, 0, z);
+    sea.look(camera.position, { x: now.x - x, z: now.z - z });
     // As much fog as there is at this hour, but never between the view and what it is of.
     const clear = now.distance * (0.95 - weather.fog * 0.45);
     scene.fog.near = sea.uniforms.clear.value = clear;
@@ -1738,12 +1706,10 @@ export async function createWorldStage(
       air.intensity = sky.now.fill * 1.5 * (1 + flash * 0.5);
       for (const each of beams) each.rotation.y += seconds * 0.45;
       for (const each of markers) {
-        each.position.y = swell(each.position.x, each.position.z) * 0.9;
-        each.rotation.set(
-          Math.sin(clock * 1.2 + each.position.x) * 0.09,
-          0,
-          Math.sin(clock * 1.5 + each.position.z) * 0.09
-        );
+        const { made, floats } = each;
+        floats.step(seconds, { x: made.position.x, z: made.position.z, heading: 0 }, sea.heightAt);
+        made.position.y = floats.y;
+        made.rotation.set(-floats.roll, 0, floats.pitch);
       }
       for (const { made, left, right, over, phase, wide } of gulls) {
         const along = clock * 0.28 + phase;
@@ -1786,6 +1752,10 @@ export async function createWorldStage(
     if (calm && !dirty && !driving()) return;
     dirty = false;
     clock += seconds;
+    wind.update(seconds, camera.position);
+    const { rain } = weather;
+    const { x: nearX, z: nearZ } = pilots[driving() ? vehicle! : 'boat'].craft;
+    sea.update(seconds, { wind: wind.now, rain }, { x: nearX, z: nearZ });
     voyage(seconds);
     const step = smooth(driving() ? 3 : 2.6, seconds);
     for (const key of Object.keys(goal) as Array<keyof typeof goal>) {
@@ -1904,6 +1874,7 @@ export async function createWorldStage(
       forecast = next;
       // The first news is what it was like all along.
       if (first) Object.assign(weather, next);
+      wind.set({ speed: next.wind, gusts: next.gusts, from: next.windFrom }, first || calm);
       turning = true;
       dirty = true;
     },
@@ -1932,7 +1903,7 @@ export async function createWorldStage(
       canvas.removeEventListener('pointerleave', onleave);
       dispose(scene);
       halo.map.dispose();
-      sea.uniforms.shores.value.dispose();
+      sea.dispose();
       scene.environment?.dispose();
       renderer.dispose();
       canvas.remove();
