@@ -3,6 +3,7 @@ import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
 import { BOAT } from './world-boat.js';
+import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
@@ -15,6 +16,7 @@ import {
   type Harbour,
   type Helm,
   type Pilot,
+  type BoatReading,
   type PlaneReading,
   type Rock,
 } from './world-pilot.js';
@@ -36,14 +38,7 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
-import {
-  buildBoat,
-  buildBuoy,
-  buildDock,
-  buildPlane,
-  buildSock,
-  buildStreamer,
-} from './world-vehicles.js';
+import { buildBuoy, buildDock, buildPlane, buildSock, buildStreamer } from './world-vehicles.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
 
@@ -93,6 +88,8 @@ export interface WorldStage {
   steer(helm: Helm): void;
   /** What the instruments of the plane show, while someone flies it. */
   reading(): PlaneReading | null;
+  /** What there is to know at the helm of the boat. */
+  log(): BoatReading | null;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -435,6 +432,8 @@ export async function createWorldStage(
   const apparent = { value: 0 };
   const streaming = cloth(material(PAINTS.accent, 'streamer'), wind, apparent);
   streaming.side = THREE.DoubleSide;
+  const sailcloth = letThrough(material(PAINTS.paper, 'sail', true));
+  sailcloth.side = THREE.DoubleSide;
   /** What turns to point down the wind. */
   const vanes: any[] = [];
 
@@ -974,10 +973,10 @@ export async function createWorldStage(
   });
 
   // The boat is always on its way between the islands, until someone takes the helm.
-  const boat = buildBoat(kit);
-  const streamer = buildStreamer(kit, streaming);
+  const { boat, trim } = buildSailboat(kit, sailcloth);
+  const streamer = buildStreamer(kit, streaming, MASTHEAD.x, MASTHEAD.y);
   boat.add(streamer);
-  lamps.headlamp(boat);
+  lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
   const { plane, propeller } = buildPlane(kit);
   const crafts: Record<WorldVehicle, any> = { boat, plane };
   const keels = { plane: { hull: FLOATS, floats: createFloat(FLOATS) } };
@@ -1126,7 +1125,7 @@ export async function createWorldStage(
       const docked = pilot.step(
         seconds,
         helm,
-        calm ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
+        calm && vehicle === 'plane' ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
       );
       const next = docked ? null : pilot.near();
       if (next !== close) options.onnear((close = next));
@@ -1144,7 +1143,7 @@ export async function createWorldStage(
     }
     const { craft: sailing } = pilots.boat;
     const { craft: flying } = pilots.plane;
-    pilots.boat.ride?.(seconds, calm);
+    pilots.boat.ride?.(seconds, calm, wind.airAt(sailing.x, sailing.z));
     boat.position.set(sailing.x, (sailing.heave ?? 0) - BOAT.sunk, sailing.z);
     boat.rotation.set(sailing.roll ?? 0, -sailing.heading, sailing.pitch ?? 0, 'YXZ');
     disturb(sea, BOAT, sailing, { slam: sailing.slam ?? 0 }, seconds);
@@ -1182,6 +1181,7 @@ export async function createWorldStage(
     );
     if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
     boatShade.lay(boat.position.y + 0.14);
+    if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 
     if (location && !held) {
@@ -2214,6 +2214,7 @@ export async function createWorldStage(
       dirty = true;
     },
     reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
+    log: () => (vehicle === 'boat' ? (pilots.boat.log?.() ?? null) : null),
     sailTo,
     setWeather(next) {
       const first = !forecast;

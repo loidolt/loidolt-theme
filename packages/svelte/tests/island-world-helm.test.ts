@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
-import type { PlaneReading } from '../src/lib/world-pilot.js';
+import type { BoatReading, PlaneReading } from '../src/lib/world-pilot.js';
 import type { WorldStage } from '../src/lib/world-stage.js';
 
 /** jsdom cannot draw the sea, so these tests stand in for it. */
@@ -18,6 +18,7 @@ const { stage, sea } = vi.hoisted(() => ({
     drive: vi.fn(),
     steer: vi.fn(),
     reading: vi.fn((): PlaneReading | null => null),
+    log: vi.fn((): BoatReading | null => null),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
     live: vi.fn(),

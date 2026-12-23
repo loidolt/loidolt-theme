@@ -31,6 +31,19 @@ export interface Rock {
   top?: number;
 }
 
+/** How the sails of the boat stand. Angles are in radians, positive to starboard. */
+export interface Rig {
+  /** How far the sails are up, 0 to 1. */
+  hoist: number;
+  boom: number;
+  jib: number;
+  /** How round the wind blows them, and how much they flap, 0 to 1. */
+  fill: number;
+  flutter: number;
+  /** How much of them is tied away in a strong wind, 0 to 1. */
+  reef: number;
+}
+
 export interface Craft {
   x: number;
   y: number;
@@ -52,13 +65,22 @@ export interface Craft {
   roll?: number;
   /** How hard it has just come down on the water: the boat in units a second, the plane 0 to 1. */
   slam?: number;
+  /** The sails of the boat. */
+  rig?: Rig;
 }
 
 export interface Helm {
   /** −1 is left, 1 is right. */
   turn: number;
-  /** Forward and back in the boat, up and down in the plane. */
+  /**
+   * Forward and back in the boat, up and down in the plane. Under sail, back lets the sails out to
+   * slow down, and forward takes them in again.
+   */
   push: number;
+  /** Takes the boat's sails down and goes by its engine. */
+  motor?: boolean;
+  /** Trims the boat's sails by hand, 0 all the way in to 1 all the way out. */
+  sheet?: number;
   /** Flies the plane by its own controls, where `push` is the yoke: forward is nose down. */
   real?: boolean;
   /** Moves the power lever of the plane, −1 to 1. It stays where it is let go. */
@@ -94,6 +116,23 @@ export interface PlaneReading {
   mishap: boolean;
 }
 
+/** What someone who sails the boat wants to know. */
+export interface BoatReading {
+  /** Ahead, in world units a second. */
+  speed: number;
+  /** The helm asked for the engine. Near a dock it runs without being asked. */
+  motor: boolean;
+  /** How far the sails are up, 0 to 1. */
+  hoist: number;
+  /**
+   * The wind as felt on board: where it comes from, in radians from the bow and positive to
+   * starboard, and its metres a second. None while the sails are down.
+   */
+  wind: { angle: number; speed: number } | null;
+  /** It lies head to wind and has stopped: it has to turn away to sail on. */
+  caught: boolean;
+}
+
 export interface Destination {
   x: number;
   z: number;
@@ -108,9 +147,9 @@ export interface Pilot {
   step(seconds: number, helm: Helm, wind?: { x: number; z: number }): string | null;
   /**
    * Bobs on the water, and lets it be turned round at a dock. Goes on when nobody is at the helm.
-   * `still` leaves out all rocking.
+   * `still` leaves out all rocking. With the wind, it trims its sails when nobody does.
    */
-  ride?(seconds: number, still?: boolean): void;
+  ride?(seconds: number, still?: boolean, wind?: { x: number; z: number }): void;
   goTo(destination: Destination | null): void;
   /** Ties up at an island, facing the open water: at once, or gently when it is there already. */
   moor(harbour: string, gently?: boolean): void;
@@ -119,6 +158,8 @@ export interface Pilot {
   near(): string | null;
   /** What the instruments show, in the plane. */
   reading?(): PlaneReading;
+  /** What there is to know at the helm of the boat. */
+  log?(): BoatReading;
 }
 
 export const clamp = (value: number, low: number, high: number) =>
