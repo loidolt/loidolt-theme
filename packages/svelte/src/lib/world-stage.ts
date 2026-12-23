@@ -5,6 +5,7 @@ import type { WorldIsland, WorldLocation, WorldPlace, WorldVehicle } from './typ
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
+  clamp,
   createPilot,
   groundAt,
   type Craft,
@@ -12,6 +13,7 @@ import {
   type Harbour,
   type Helm,
   type Pilot,
+  type PlaneReading,
   type Rock,
 } from './world-pilot.js';
 import { createSea, shoreMap, swellAt } from './world-sea.js';
@@ -59,6 +61,8 @@ export interface WorldStage {
   /** Takes the helm of a vehicle, or leaves it. */
   drive(vehicle: WorldVehicle | null): void;
   steer(helm: Helm): void;
+  /** What the instruments of the plane show, while someone flies it. */
+  reading(): PlaneReading | null;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -80,6 +84,10 @@ const spanFor = (places: number) => Math.min(32, 17 + places * 0.65);
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
+/** Extra water between neighbouring islands. */
+const CHANNEL = 55;
+/** How far the way out from a dock is free of rocks: what the plane needs to take off and climb out. */
+const LANE = 150;
 /** Hours that go by for each unit of the world someone travels. Nothing passes while they rest. */
 const HOURS_PER_UNIT = 0.006;
 
@@ -772,10 +780,10 @@ export async function createWorldStage(
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
   const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places.length)), 0);
-  // And with open water between them, or there would be nowhere to sail.
+  // And with open water between them, or there would be nowhere to sail, take off and land.
   const ring = Math.max(
-    (spanFor(islands[0]?.places.length ?? 0) + widest) * 1.08,
-    outer > 1 ? (widest * 1.7) / (2 * Math.sin(Math.PI / outer)) : 0
+    (spanFor(islands[0]?.places.length ?? 0) + widest) * 1.08 + CHANNEL,
+    outer > 1 ? (widest * 1.2 + CHANNEL) / (2 * Math.sin(Math.PI / outer)) : 0
   );
   const pine = buildPine(THREE);
   const lands: Array<{ x: number; z: number; heightAt: (x: number, z: number) => number }> = [];
@@ -950,14 +958,12 @@ export async function createWorldStage(
     const free = (x: number, z: number, radius: number) =>
       harbours.every((each) => {
         const { x: berthX, z: berthZ } = each.berths.boat;
-        const approach = [6, 14, 22].every(
-          (out) =>
-            Math.hypot(
-              x - berthX - Math.cos(each.angle) * out,
-              z - berthZ - Math.sin(each.angle) * out
-            ) >
-            radius + 7
-        );
+        const [offX, offZ] = [x - berthX, z - berthZ];
+        const along = offX * Math.cos(each.angle) + offZ * Math.sin(each.angle);
+        const out = Math.min(LANE, Math.max(0, along));
+        const approach =
+          Math.hypot(offX - Math.cos(each.angle) * out, offZ - Math.sin(each.angle) * out) >
+          radius + 7;
         return approach && Math.hypot(x - each.x, z - each.z) > each.radius + radius + 5;
       }) && rocks.every((rock) => Math.hypot(x - rock.x, z - rock.z) > rock.radius + radius + 6);
     const somewhere = (radius: number) => {
@@ -990,17 +996,17 @@ export async function createWorldStage(
       const reach = Math.max(
         ...layers[0].flatMap((loop) => loop.map(([x, z]) => Math.hypot(x, z)))
       );
-      rocks.push({ ...spot, radius: reach + 0.8 });
+      rocks.push({ ...spot, radius: reach + 0.8, top: layers.length * 0.7 + 1.5 });
       lands.push({ ...spot, heightAt });
     }
     const kinds = [0, 1, 2].map(() => buildRock(THREE, random));
     const places: any[][] = [[], [], []];
-    for (let index = 0; index < 44; index += 1) {
+    for (let index = 0; index < 60; index += 1) {
       const tall = random() < 0.35;
       const wide = tall ? 0.9 + random() * 0.8 : 0.8 + random() * 1.6;
       const spot = somewhere(wide);
       if (!spot) continue;
-      rocks.push({ ...spot, radius: wide * 1.15 + 0.8 });
+      rocks.push({ ...spot, radius: wide * 1.15 + 0.8, top: tall ? 3.8 : wide * 1.1 });
       for (let part = 0; part < 1 + Math.floor(random() * 3); part += 1) {
         const size = part === 0 ? wide : wide * (0.35 + random() * 0.3);
         const [offX, offZ] = part === 0 ? [0, 0] : [random() * 2 - 1, random() * 2 - 1];
@@ -1231,7 +1237,7 @@ export async function createWorldStage(
   const spot = new THREE.Vector3();
   const pilots: Record<WorldVehicle, Pilot> = {
     boat: createPilot('boat', harbours, waters, rocks),
-    plane: createPilot('plane', harbours, waters),
+    plane: createPilot('plane', harbours, waters, rocks, wind.airAt),
   };
   const first = islands[0]?.id;
   if (first) pilots.plane.moor(first);
@@ -1283,6 +1289,7 @@ export async function createWorldStage(
     if (vehicle && driving()) {
       const pilot = pilots[vehicle];
       const docked = pilot.step(seconds, {
+        ...helm,
         turn: helm.turn || pull.turn,
         push: helm.push || pull.push,
       });
@@ -1308,17 +1315,25 @@ export async function createWorldStage(
     boat.rotation.z += calm ? 0 : Math.max(0, sailing.speed) * 0.009;
     churn(sailing, seconds);
 
-    const aloft = Math.min(1, flying.y);
     float(plane, flying, -0.08);
-    const rest = plane.rotation.x;
-    plane.position.y = flying.y + plane.position.y * (1 - aloft);
-    plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
-    plane.rotation.z *= 1 - aloft;
-    propeller.rotation.x += seconds * flying.speed * 4;
+    // The waves carry it as long as it is on them, and less the faster it skims over them.
+    const aloft = Math.min(1, flying.y / 1.5);
+    const riding = (1 - aloft) / (1 + (flying.speed / 5) ** 2);
+    const { x: tilt, z: rock } = plane.rotation;
+    plane.position.y = flying.y - 0.08 + (plane.position.y + 0.08) * (1 - aloft);
+    plane.rotation.set(
+      (flying.roll ?? 0) + tilt * riding,
+      -flying.heading,
+      (flying.pitch ?? 0) + rock * riding,
+      'YZX'
+    );
+    if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
     const below = groundAt(harbours, flying.x, flying.z) || swell(flying.x, flying.z);
     planeShadow.position.set(flying.x, below + 0.12, flying.z);
     planeShadow.rotation.y = -flying.heading;
-    planeShadow.visible = aloft > 0.2;
+    planeShadow.visible = flying.y > 0.2;
+    // Smaller and smaller, as the sun is no point.
+    planeShadow.scale.setScalar(Math.max(0.35, 1 - flying.y * 0.012));
 
     if (location && !held) {
       // The long way round only when it is really earlier, not when the clock was a little ahead.
@@ -1382,11 +1397,11 @@ export async function createWorldStage(
   const glance = { theta: 0, phi: 0, since: 9 };
 
   /** Keeps the camera behind whatever is being steered. */
-  function follow({ x, y, z, heading, speed }: Craft, seconds: number) {
+  function follow({ x, y, z, heading, speed, pitch = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
     const ahead = calm ? 0 : air ? 4 : 2.5;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = y * 0.9 + (air ? 2.6 : 3.6);
+    goal.y = air ? y + 2.6 - Math.min(1.4, y * 0.1) : y * 0.9 + 3.6;
     goal.z = z + Math.sin(heading) * ahead;
     // A little further back at speed, which is most of what makes it feel fast.
     goal.distance = ((air ? 23 : 15.5) + (calm ? 0 : Math.abs(speed) * 0.35)) / closeness;
@@ -1395,7 +1410,10 @@ export async function createWorldStage(
       glance.theta *= 1 - smooth(1.5, seconds);
       glance.phi *= 1 - smooth(1.5, seconds);
     }
-    goal.phi = Math.min(1.5, Math.max(0.35, (calm ? 1.05 : air ? 1.33 : 1.4) + glance.phi));
+    goal.phi = Math.min(
+      1.5,
+      Math.max(0.35, (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.4) + glance.phi)
+    );
     // A view that swings round with every turn is just what `calm` is there to spare people.
     goal.theta = (calm ? START.theta : -heading - Math.PI / 2) + glance.theta;
     if (!calm) {
@@ -1443,25 +1461,23 @@ export async function createWorldStage(
     const back = new THREE.Vector3().setFromSphericalCoords(1, goal.phi, goal.theta);
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
-    const centre = points
-      .reduce((sum, point) => sum.add(point), new THREE.Vector3())
-      .divideScalar(points.length);
-    let distance = 60;
-    for (let round = 0; round < 6; round += 1) {
-      let [left, most, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+    /** Where the camera has to be along one axis of the picture, and how far back at least. */
+    const fit = (axis: any, slope: number) => {
+      let [low, high] = [-Infinity, Infinity];
       for (const point of points) {
-        const offset = point.clone().sub(centre);
-        const away = distance - offset.dot(back);
-        const x = offset.dot(right) / away / wide;
-        const y = offset.dot(up) / away / tall;
-        [left, most] = [Math.min(left, x), Math.max(most, x)];
-        [low, high] = [Math.min(low, y), Math.max(high, y)];
+        const [across, near] = [point.dot(axis), point.dot(back) * slope];
+        [low, high] = [Math.max(low, across + near), Math.min(high, across - near)];
       }
-      centre.addScaledVector(right, ((left + most) / 2) * wide * distance);
-      centre.addScaledVector(up, ((low + high) / 2) * tall * distance);
-      distance *= Math.max((most - left) / 2, (high - low) / 2);
-    }
-    return { centre, distance };
+      return { at: (low + high) / 2, depth: (low - high) / 2 / slope };
+    };
+    const [x, y] = [fit(right, wide), fit(up, tall)];
+    const depth = Math.max(x.depth, y.depth);
+    const middle = points.reduce((sum, point) => sum + point.dot(back), 0) / points.length;
+    const centre = new THREE.Vector3()
+      .addScaledVector(right, x.at)
+      .addScaledVector(up, y.at)
+      .addScaledVector(back, middle);
+    return { centre, distance: depth - middle };
   }
 
   /** Looks at a place from its side of the island, so that the summit is never in the way. */
@@ -1471,14 +1487,36 @@ export async function createWorldStage(
     return Math.hypot(x, z) < 3 ? START.theta : Math.atan2(x, z);
   }
 
-  /** The direction in which the islands fill the frame best: across a wide one, along a tall one. */
+  /** Whether one island stands in front of another, seen from where `frameAll` puts the camera. */
+  function crowded({ centre, distance }: { centre: any; distance: number }) {
+    const back = new THREE.Vector3().setFromSphericalCoords(1, goal.phi, goal.theta);
+    const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+    const eye = centre.clone().addScaledVector(back, distance);
+    const seen = homes.map(({ group, reach }) => {
+      const offset = group.position.clone().sub(eye);
+      const away = Math.max(1, -offset.dot(back));
+      return {
+        at: offset.dot(right) / away,
+        size: reach[0].distanceTo(group.position) / away,
+      };
+    });
+    return seen.some((a, index) =>
+      seen.slice(index + 1).some((b) => Math.abs(a.at - b.at) < (a.size + b.size) * 1.1)
+    );
+  }
+
+  /**
+   * The direction from which the islands fill the frame best, each of them in plain view. Mostly
+   * that is along a row of them: one up close, and the others further out to sea.
+   */
   function widestTheta() {
     const points = homes.flatMap(({ reach }) => reach);
     let [best, nearest] = [START.theta, Infinity];
-    for (let theta = -1.2; theta <= 1.2; theta += 0.15) {
+    for (let theta = -1.2; theta <= 1.2; theta += 0.1) {
       goal.theta = theta;
-      const { distance } = frameAll(points);
-      if (distance < nearest) [best, nearest] = [theta, distance];
+      const framed = frameAll(points);
+      const cost = framed.distance * (crowded(framed) ? 4 : 1);
+      if (cost < nearest) [best, nearest] = [theta, cost];
     }
     return best;
   }
@@ -1766,7 +1804,10 @@ export async function createWorldStage(
     // As much fog as there is at this hour, but never between the view and what it is of.
     const clear = now.distance * (0.95 - weather.fog * 0.45);
     scene.fog.near = sea.uniforms.clear.value = clear;
-    scene.fog.far = sea.uniforms.sight.value = clear + sky.now.sight + now.distance * weather.fog;
+    // From the air there is further to see, and further to find the way back.
+    const lookout = vehicle === 'plane' && driving() ? 140 + pilots.plane.craft.y * 6 : 0;
+    scene.fog.far = sea.uniforms.sight.value =
+      clear + sky.now.sight + now.distance * weather.fog + lookout * (1 - weather.fog);
     if (!calm) {
       // Up there it blows evenly, without the gusts.
       sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
@@ -1970,6 +2011,7 @@ export async function createWorldStage(
       helm = next;
       dirty = true;
     },
+    reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
     sailTo,
     setWeather(next) {
       const first = !forecast;
