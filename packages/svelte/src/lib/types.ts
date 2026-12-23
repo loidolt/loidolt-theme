@@ -246,3 +246,6 @@ export interface WorldIsland {
   external?: boolean;
   places: WorldPlace[];
 }
+
+/** What someone can steer between the islands of an `IslandWorld`. */
+export type WorldVehicle = 'boat' | 'plane';

@@ -1,7 +1,16 @@
 import { createTerrain } from './terrain.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
-import type { WorldIsland, WorldPlace } from './types.js';
+import type { WorldIsland, WorldPlace, WorldVehicle } from './types.js';
+import {
+  createPilot,
+  groundAt,
+  type Destination,
+  type Harbour,
+  type Helm,
+  type Pilot,
+} from './world-pilot.js';
+import { buildBoat, buildDock, buildPlane } from './world-vehicles.js';
 
 export interface WorldStageOptions {
   islands: WorldIsland[];
@@ -12,6 +21,12 @@ export interface WorldStageOptions {
   /** Someone picked an island, or a place on the island they are visiting. */
   onpick: (island: string, place: string | null) => void;
   onhover: (island: string | null, place: string | null) => void;
+  /** Someone pressed the boat or the plane. */
+  onboard: (vehicle: WorldVehicle) => void;
+  /** The island whose dock the vehicle is close to has changed. */
+  onnear: (island: string | null) => void;
+  /** The vehicle has docked. */
+  ondock: (island: string) => void;
 }
 
 export interface WorldStage {
@@ -23,6 +38,11 @@ export interface WorldStage {
   turn(radians: number): void;
   zoom(factor: number): void;
   reset(): void;
+  /** Takes the helm of a vehicle, or leaves it. */
+  drive(vehicle: WorldVehicle | null): void;
+  steer(helm: Helm): void;
+  /** Lets the vehicle find its own way to an island and dock there. */
+  sailTo(island: string): void;
   recolor(): void;
   destroy(): void;
 }
@@ -145,7 +165,9 @@ export function findSpots(
   layers: Point[][][],
   places: Pick<WorldPlace, 'kind'>[],
   extra = 0,
-  span = SPAN
+  span = SPAN,
+  /** Ground to leave free, such as where a dock comes ashore. */
+  free: Point[] = []
 ): { spots: Spot[]; spare: Spot[] } {
   const levelAt = levelMap(layers, span);
   const candidates: Array<Spot & { flat: boolean; here: number }> = [];
@@ -167,7 +189,7 @@ export function findSpots(
     candidates.push({ x, z, level: top, foot, flat: top === foot, here: level });
   }
 
-  const taken: Spot[] = [];
+  const taken: Spot[] = free.map(([x, z]) => ({ x, z, level: 0, foot: 0 }));
   const clearance = (spot: Spot) =>
     taken.reduce(
       (least, other) => Math.min(least, Math.hypot(spot.x - other.x, spot.z - other.z)),
@@ -206,7 +228,7 @@ export function findSpots(
   }
   const spare: Spot[] = [];
   for (let index = 0; index < extra; index += 1) {
-    const free = candidates.filter(
+    const open = candidates.filter(
       (spot) =>
         spot.level > 1 &&
         spot.level < layers.length &&
@@ -217,8 +239,8 @@ export function findSpots(
         taken.every((other) => Math.hypot(spot.x - other.x, spot.z - other.z) > 1.6) &&
         spare.every((other) => Math.hypot(spot.x - other.x, spot.z - other.z) > 0.5)
     );
-    if (free.length === 0) break;
-    const { x, z, here } = free[(index * 37) % free.length];
+    if (open.length === 0) break;
+    const { x, z, here } = open[(index * 37) % open.length];
     spare.push({ x, z, level: here, foot: here });
   }
   return { spots, spare };
@@ -318,6 +340,7 @@ export async function createWorldStage(
     sun.color.set(night ? 0xbdd0ff : 0xfff1dc);
     scene.environmentIntensity = night ? 0.12 : 0.25;
     for (const lamp of lamps) lamp.emissiveIntensity = night ? 1.6 : 0;
+    lantern.intensity = night ? 14 : 0;
     dirty = true;
   }
 
@@ -543,9 +566,11 @@ export async function createWorldStage(
     reach: any[];
   }
 
+  const kit = { THREE, mesh, paint, lamp };
   let destroyed = false;
   let dirty = true;
   const homes: Home[] = [];
+  const harbours: Harbour[] = [];
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
   const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places.length)), 0);
@@ -578,7 +603,36 @@ export async function createWorldStage(
     }
 
     const random = randomFrom(island.id);
-    const { spots, spare } = findSpots(layers, island.places, 40, span);
+    // The dock looks to the other islands and to whoever is watching, whichever is nearer.
+    const others = index > 0 ? angle + Math.PI : outer === 1 ? 0.35 : Math.PI / 2;
+    const dockAngle = Math.atan2(Math.sin(others) + 0.9, Math.cos(others));
+    const [outX, outZ] = [Math.cos(dockAngle), Math.sin(dockAngle)];
+    const levelAt = levelMap(layers, span);
+    let shore = span / 2;
+    while (shore > 1 && levelAt(outX * shore, outZ * shore) === 0) shore -= 0.1;
+    const dock = buildDock(kit);
+    dock.position.set(outX * shore, 0, outZ * shore);
+    dock.rotation.y = -dockAngle;
+    group.add(dock);
+    const { x: homeX, z: homeZ } = group.position;
+    const berth = (side: number, out: number) => ({
+      x: homeX + outX * (shore + out) - outZ * side,
+      z: homeZ + outZ * (shore + out) + outX * side,
+    });
+    harbours.push({
+      id: island.id,
+      x: homeX,
+      z: homeZ,
+      radius: Math.max(...coast.map(([x, z]) => Math.hypot(x, z))),
+      angle: dockAngle,
+      berths: { boat: berth(1.35, 1.6), plane: berth(-3.4, 2) },
+      levelAt: (x, z) => levelAt(x - homeX, z - homeZ),
+      step,
+    });
+
+    const { spots, spare } = findSpots(layers, island.places, 40, span, [
+      [outX * (shore - 0.6), outZ * (shore - 0.6)],
+    ]);
     const slots = island.places.map((place, at): Slot => {
       const spot = spots[at];
       const slot = { island: island.id, place, size: 1 } as Slot;
@@ -646,37 +700,95 @@ export async function createWorldStage(
   shade.receiveShadow = true;
   scene.add(shade);
 
-  // A little boat, always on its way between the islands.
-  const boat = new THREE.Group();
-  const deck = new THREE.Shape();
-  deck.moveTo(-0.9, -0.28);
-  deck.quadraticCurveTo(0.3, -0.5, 1.1, 0);
-  deck.quadraticCurveTo(0.3, 0.5, -0.9, 0.28);
-  const hull = new THREE.ExtrudeGeometry(deck, { depth: 0.34, bevelEnabled: false });
-  hull.rotateX(-Math.PI / 2);
-  const planks = new THREE.ShapeGeometry(deck);
-  planks.rotateX(-Math.PI / 2);
-  planks.scale(0.84, 1, 0.76);
-  boat.add(
-    mesh(hull, paint('accent')),
-    mesh(planks, paint('wood'), 0, 0.35),
-    rod(0.03, 1.7, 'wood', 0.1, 0.2)
+  // Short strokes on the open water, so that moving over it shows.
+  const stroke = new THREE.PlaneGeometry(1, 0.05);
+  stroke.rotateX(-Math.PI / 2);
+  const swell = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.22 });
+  painted.push({ material: swell, css: PAINTS.foam });
+  const strokes = new THREE.InstancedMesh(stroke, swell, 420);
+  {
+    const random = randomFrom('swell');
+    const at = new THREE.Matrix4();
+    for (let index = 0; index < strokes.count; index += 1) {
+      const [x, z] = [(random() - 0.5) * 130, (random() - 0.5) * 130];
+      const clear = harbours.every((each) => Math.hypot(x - each.x, z - each.z) > each.radius + 3);
+      const length = clear ? 0.5 + random() * 1.3 : 0;
+      at.makeScale(length, 1, 1).setPosition(x, 0.03, z);
+      strokes.setMatrixAt(index, at);
+    }
+  }
+  strokes.frustumCulled = false;
+  scene.add(strokes);
+
+  // The boat is always on its way between the islands, until someone takes the helm.
+  const boat = buildBoat(kit);
+  const lantern = new THREE.PointLight(0xffd9a0, 0, 12, 1.6);
+  lantern.position.set(1, 2.6, 0);
+  boat.add(lantern);
+  const { plane, propeller } = buildPlane(kit);
+  const crafts: Record<WorldVehicle, any> = { boat, plane };
+  const darkness = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.2 });
+  for (const [vehicle, group] of Object.entries(crafts)) {
+    group.traverse((part: any) => (part.castShadow = false));
+    const reach = new THREE.Mesh(
+      new THREE.SphereGeometry(1.7, 10, 8),
+      new THREE.MeshBasicMaterial()
+    );
+    reach.visible = false;
+    group.add(reach);
+    group.userData = { vehicle };
+    scene.add(group);
+  }
+  // Their shadows are drawn, not cast: the real ones are only worked out when an island changes.
+  const cross = new THREE.Shape();
+  for (const [index, [x, z]] of [
+    [1.4, 0.3],
+    [0.6, 0.45],
+    [0.5, 2.5],
+    [-0.2, 2.5],
+    [-0.3, 0.4],
+    [-1.5, 0.2],
+    [-1.6, 0.8],
+    [-2, 0.8],
+  ].entries()) {
+    if (index === 0) cross.moveTo(x, z);
+    else cross.lineTo(x, z);
+  }
+  for (const [x, z] of [
+    [-2, -0.8],
+    [-1.6, -0.8],
+    [-1.5, -0.2],
+    [-0.3, -0.4],
+    [-0.2, -2.5],
+    [0.5, -2.5],
+    [0.6, -0.45],
+    [1.4, -0.3],
+  ]) {
+    cross.lineTo(x, z);
+  }
+  const planeShadow = new THREE.Mesh(new THREE.ShapeGeometry(cross), darkness);
+  planeShadow.geometry.rotateX(-Math.PI / 2);
+  scene.add(planeShadow);
+
+  // What the boat leaves behind it, and a ring where it is going.
+  const ripple = new THREE.CircleGeometry(0.42, 16);
+  ripple.rotateX(-Math.PI / 2);
+  const wake = Array.from({ length: 36 }, () => {
+    const made = new THREE.Mesh(ripple, swell);
+    made.scale.setScalar(0);
+    scene.add(made);
+    return { made, age: 9 };
+  });
+  let wakeNext = 0;
+  let wakeSince = 0;
+  const buoy = new THREE.Mesh(
+    new THREE.RingGeometry(0.6, 0.75, 32),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 })
   );
-  const sail = new THREE.Shape([
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(-0.95, 0),
-    new THREE.Vector2(0, 1.35),
-  ]);
-  const canvasSail = mesh(
-    new THREE.ShapeGeometry(sail),
-    material(PAINTS.paper, 'flag'),
-    0.06,
-    0.55
-  );
-  canvasSail.material.side = THREE.DoubleSide;
-  boat.add(canvasSail);
-  boat.traverse((part: any) => (part.castShadow = false));
-  scene.add(boat);
+  painted.push({ material: buoy.material, css: PAINTS.foam });
+  buoy.geometry.rotateX(-Math.PI / 2);
+  buoy.visible = false;
+  scene.add(buoy);
 
   const bounds = new THREE.Box3();
   for (const { group } of homes) bounds.expandByPoint(group.position);
@@ -694,6 +806,114 @@ export async function createWorldStage(
     near: 1,
     far: world * 4,
   });
+
+  // ---------- At the helm ----------
+  const sea = { x: middle.x, z: middle.z, radius: world + 12 };
+  const pilots: Record<WorldVehicle, Pilot> = {
+    boat: createPilot('boat', harbours, sea),
+    plane: createPilot('plane', harbours, sea),
+  };
+  const first = islands[0]?.id;
+  if (first) pilots.plane.moor(first);
+  let vehicle: WorldVehicle | null = null;
+  /** The boat goes about by itself until someone has steered it. */
+  let adrift = true;
+  let helm: Helm = { turn: 0, push: 0 };
+  /** Steering by dragging, which counts next to the keys. */
+  let pull: Helm = { turn: 0, push: 0 };
+  let close: string | null = null;
+  const driving = () => vehicle !== null && visiting === null;
+
+  function head(destination: Destination | null) {
+    if (vehicle) pilots[vehicle].goTo(destination);
+    dirty = true;
+  }
+  function sailTo(island: string) {
+    const harbour = harbours.find(({ id }) => id === island);
+    if (harbour && vehicle) head({ ...harbour.berths[vehicle], harbour: island });
+  }
+
+  function voyage(seconds: number) {
+    if (vehicle && driving()) {
+      const pilot = pilots[vehicle];
+      const docked = pilot.step(seconds, {
+        turn: helm.turn || pull.turn,
+        push: helm.push || pull.push,
+      });
+      const next = docked ? null : pilot.near();
+      if (next !== close) options.onnear((close = next));
+      if (docked) options.ondock(docked);
+    }
+    if (adrift) {
+      const along = clock * 0.05 + 2.2;
+      const course = (harbours[0]?.radius ?? 8) + 3.2;
+      pilots.boat.place({
+        x: Math.cos(along) * course,
+        z: Math.sin(along) * course,
+        heading: along + Math.PI / 2,
+        speed: 0.05 * course,
+      });
+    }
+    const { craft: sailing } = pilots.boat;
+    const bob = calm ? 0 : Math.sin(clock * 1.6) * 0.05;
+    boat.position.set(sailing.x, bob - 0.12, sailing.z);
+    boat.rotation.set(
+      calm ? 0 : Math.sin(clock * 1.1) * 0.04 + sailing.lean * 0.1,
+      -sailing.heading,
+      calm ? 0 : Math.sin(clock * 1.4) * 0.03 + sailing.speed * 0.012,
+      'YXZ'
+    );
+    const { craft: flying } = pilots.plane;
+    const aloft = Math.min(1, flying.y);
+    plane.position.set(flying.x, flying.y + (1 - aloft) * bob - 0.08, flying.z);
+    plane.rotation.set(calm ? 0 : flying.lean * 0.5 * aloft, -flying.heading, 0, 'YXZ');
+    propeller.rotation.x += seconds * flying.speed * 4;
+    planeShadow.position.set(flying.x, groundAt(harbours, flying.x, flying.z) + 0.05, flying.z);
+    planeShadow.rotation.y = -flying.heading;
+
+    wakeSince += Math.abs(sailing.speed) * seconds;
+    if (!calm && wakeSince > 0.42) {
+      wakeSince = 0;
+      const each = wake[wakeNext++ % wake.length];
+      each.age = 0;
+      each.made.position.set(
+        sailing.x - Math.cos(sailing.heading) * 1.1,
+        0.025,
+        sailing.z - Math.sin(sailing.heading) * 1.1
+      );
+    }
+    for (const each of wake) {
+      each.age += seconds;
+      each.made.scale.setScalar(Math.max(0, Math.sin(Math.min(1, each.age / 2.6) * Math.PI)));
+    }
+
+    const destination = vehicle && driving() ? pilots[vehicle].destination : null;
+    buoy.visible = destination !== null;
+    if (destination) {
+      buoy.position.set(
+        destination.x,
+        groundAt(harbours, destination.x, destination.z) + 0.06,
+        destination.z
+      );
+      buoy.scale.setScalar(calm ? 1 : 1 + Math.sin(clock * 4) * 0.12);
+    }
+    if (vehicle && driving()) follow(pilots[vehicle].craft);
+  }
+
+  /** Keeps the camera behind whatever is being steered. */
+  function follow({ x, y, z, heading }: { x: number; y: number; z: number; heading: number }) {
+    const ahead = calm ? 0 : vehicle === 'plane' ? 4 : 3;
+    goal.x = x + Math.cos(heading) * ahead;
+    goal.y = y * 0.85 + 0.6;
+    goal.z = z + Math.sin(heading) * ahead;
+    goal.distance = (vehicle === 'plane' ? 34 : 27) / closeness;
+    // A view that swings round with every turn is just what `calm` is there to spare people.
+    goal.phi = calm ? 0.8 : 1.12;
+    goal.theta = calm ? START.theta : -heading - Math.PI / 2;
+    if (!calm) {
+      goal.theta -= Math.round((goal.theta - now.theta) / (2 * Math.PI)) * 2 * Math.PI;
+    }
+  }
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 0.98 };
@@ -755,6 +975,12 @@ export async function createWorldStage(
   }
 
   function aim(turned = false) {
+    // A drag steers at the helm; otherwise an upward one still scrolls the page.
+    canvas.style.touchAction = driving() ? 'none' : 'pan-y';
+    if (driving()) {
+      dirty = true;
+      return;
+    }
     const home = homes.find(({ island }) => island.id === visiting);
     const slot = home?.slots.find(({ place }) => place.id === selected);
     if (turned) {
@@ -859,7 +1085,7 @@ export async function createWorldStage(
 
   // ---------- Pointer ----------
   const caster = new THREE.Raycaster();
-  function under(event: PointerEvent): { island: string; place: string | null } | null {
+  function point(event: PointerEvent) {
     const frame = canvas.getBoundingClientRect();
     caster.setFromCamera(
       new THREE.Vector2(
@@ -868,17 +1094,36 @@ export async function createWorldStage(
       ),
       camera
     );
-    const groups = homes.map(({ group }) => group);
+  }
+  function under(event: PointerEvent): {
+    island: string;
+    place: string | null;
+    vehicle?: WorldVehicle;
+  } | null {
+    point(event);
+    const groups = [...homes.map(({ group }) => group), boat, plane];
     for (const { object } of caster.intersectObjects(groups, true)) {
       let island: string | undefined;
       let place: string | undefined;
       for (let node = object; node; node = node.parent) {
+        if (node.userData?.vehicle) {
+          return { island: '', place: null, vehicle: node.userData.vehicle };
+        }
         place ??= node.userData?.place;
         island ??= node.userData?.island;
       }
       if (island) return { island, place: island === visiting ? (place ?? null) : null };
     }
     return null;
+  }
+
+  /** Where the pointer meets the water. */
+  function onWater(event: PointerEvent): Destination | null {
+    point(event);
+    const { origin, direction } = caster.ray;
+    if (direction.y > -0.02) return null;
+    const far = -origin.y / direction.y;
+    return { x: origin.x + direction.x * far, z: origin.z + direction.z * far };
   }
 
   let drag: { x: number; y: number; moved: boolean } | null = null;
@@ -890,6 +1135,14 @@ export async function createWorldStage(
     if (drag) {
       const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
       if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      if (driving()) {
+        // Like a joystick, held from where the press began.
+        drag.moved = true;
+        const tilt = (by: number) => (Math.abs(by) < 10 ? 0 : Math.min(1, Math.max(-1, by / 60)));
+        pull = { turn: tilt(dx), push: tilt(-dy) };
+        dirty = true;
+        return;
+      }
       Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
       goal.theta -= dx * 0.006;
       goal.phi = Math.min(1.36, Math.max(0.4, goal.phi - dy * 0.004));
@@ -898,19 +1151,32 @@ export async function createWorldStage(
       dirty = true;
     } else if (event.pointerType === 'mouse') {
       const hit = under(event);
-      const active = hit && (hit.place || hit.island !== visiting);
-      canvas.style.cursor = active ? 'pointer' : 'grab';
-      options.onhover(hit?.island ?? null, hit?.place ?? null);
+      const active = hit && (hit.vehicle || hit.place || hit.island !== visiting);
+      canvas.style.cursor = active || driving() ? 'pointer' : 'grab';
+      options.onhover(hit?.island || null, hit?.place ?? null);
     }
   }
   function onpointerup(event: PointerEvent) {
     const click = drag && !drag.moved;
     drag = null;
+    pull = { turn: 0, push: 0 };
     if (!click) return;
     const hit = under(event);
+    if (driving()) {
+      if (hit?.island) sailTo(hit.island);
+      else if (hit?.vehicle !== vehicle) {
+        const spot = onWater(event);
+        if (spot && Math.hypot(spot.x - sea.x, spot.z - sea.z) < sea.radius) head(spot);
+      }
+      return;
+    }
+    if (hit?.vehicle) return options.onboard(hit.vehicle);
     if (hit && (hit.place || hit.island !== visiting)) options.onpick(hit.island, hit.place);
   }
-  const oncancel = () => (drag = null);
+  const oncancel = () => {
+    drag = null;
+    pull = { turn: 0, push: 0 };
+  };
   const onleave = () => options.onhover(null, null);
   canvas.addEventListener('pointerdown', onpointerdown);
   canvas.addEventListener('pointermove', onpointermove);
@@ -969,9 +1235,10 @@ export async function createWorldStage(
   function frame(time: number) {
     const seconds = Math.min(0.05, (time - last) / 1000);
     last = time;
-    if (calm && !dirty) return;
+    if (calm && !dirty && !driving()) return;
     dirty = false;
     clock += seconds;
+    voyage(seconds);
     const step = smooth(3.4, seconds);
     for (const key of Object.keys(goal) as Array<keyof typeof goal>) {
       now[key] = calm ? goal[key] : now[key] + (goal[key] - now[key]) * step;
@@ -990,15 +1257,6 @@ export async function createWorldStage(
         slot.group.scale.setScalar(slot.size);
       }
     }
-    const heading = clock * 0.05 + 2.2;
-    const course = spanFor(islands[0]?.places.length ?? 0) * 0.56;
-    boat.position.set(
-      Math.cos(heading) * course,
-      Math.sin(clock * 1.3) * 0.05,
-      Math.sin(heading) * course
-    );
-    boat.rotation.set(Math.sin(clock * 1.1) * 0.05, -heading - Math.PI / 2, 0);
-
     renderer.render(scene, camera);
     letter();
   }
@@ -1024,6 +1282,12 @@ export async function createWorldStage(
       const same = island === visiting && place === selected;
       visiting = island;
       selected = place;
+      if (island && vehicle) {
+        // However someone got here, what they came with is at the dock.
+        pilots[vehicle].moor(island);
+        close = null;
+        options.onnear(null);
+      }
       if (!same) aim(true);
       const home = homes.find((each) => each.island.id === island);
       if (home) void furnish(home);
@@ -1053,6 +1317,30 @@ export async function createWorldStage(
       closeness = 1;
       aim(true);
     },
+    drive(next) {
+      if (next === vehicle) return;
+      // Nobody leaves a plane in the air.
+      if (vehicle === 'plane' && first) {
+        const { x, z } = pilots.plane.craft;
+        const away = (each: Harbour) => Math.hypot(each.x - x, each.z - z);
+        pilots.plane.moor(harbours.reduce((a, b) => (away(b) < away(a) ? b : a)).id);
+      }
+      if (vehicle) head(null);
+      vehicle = next;
+      if (next === 'boat') adrift = false;
+      if (next && visiting) pilots[next].moor(visiting);
+      helm = { turn: 0, push: 0 };
+      pull = { turn: 0, push: 0 };
+      close = null;
+      options.onnear(null);
+      closeness = 1;
+      aim(true);
+    },
+    steer(next) {
+      helm = next;
+      dirty = true;
+    },
+    sailTo,
     recolor,
     destroy() {
       destroyed = true;

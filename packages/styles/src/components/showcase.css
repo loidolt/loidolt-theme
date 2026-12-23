@@ -528,6 +528,44 @@
   background: var(--ldt-water);
   color: var(--ldt-on-water);
 }
+.ldt-world__helm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: var(--loidolt-space-3);
+  pointer-events: none;
+}
+.ldt-world__helm:focus-visible {
+  outline-color: var(--ldt-on-water);
+  outline-offset: calc(-1 * var(--loidolt-stroke-focus));
+}
+.ldt-world__hint {
+  max-width: 24rem;
+  margin: 0;
+  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+  font-size: var(--loidolt-font-size-sm);
+}
+@media (pointer: coarse) {
+  .ldt-world__keys {
+    display: none;
+  }
+}
+.ldt-world__call {
+  position: absolute;
+  inset-block-end: calc(var(--loidolt-size-control) + var(--loidolt-space-6));
+  inset-inline: var(--ldt-world-inset, 0) 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.ldt-world__call > * {
+  pointer-events: auto;
+}
 .ldt-world__tools {
   --loidolt-text: var(--ldt-on-water);
   --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
@@ -535,8 +573,19 @@
 
   position: absolute;
   inset-block-end: var(--loidolt-space-3);
-  inset-inline-end: var(--loidolt-space-3);
+  inset-inline: var(--loidolt-space-3);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--loidolt-space-1);
+  width: fit-content;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.ldt-world__group {
+  display: flex;
+  align-items: center;
   gap: var(--loidolt-space-1);
   border-radius: var(--loidolt-radius-control);
   background: var(--ldt-water);
@@ -610,6 +659,9 @@
 @container ldt-world (min-width: 56rem) {
   .ldt-world__stage {
     height: clamp(34rem, 86svh, 60rem);
+  }
+  .ldt-world__call {
+    --ldt-world-inset: 24rem;
   }
   .ldt-world__guide {
     position: absolute;

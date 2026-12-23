@@ -269,6 +269,7 @@ export type {
   TimelineItem,
   WorldIsland,
   WorldPlace,
+  WorldVehicle,
   HeadingLevel,
   ImageRegion,
   MenuCheckboxItem,
