@@ -627,6 +627,15 @@
   margin-block: var(--loidolt-space-3) 0;
   color: var(--loidolt-text-muted);
 }
+.ldt-world__weather {
+  margin-block: var(--loidolt-space-3) 0;
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+}
+/* It takes the focus after a press only so that reading goes on from there. */
+.ldt-world__title[data-quiet]:focus {
+  outline-color: transparent;
+}
 .ldt-world__enter {
   margin-block-start: var(--loidolt-space-4);
 }
@@ -685,10 +694,13 @@
     max-width: 22rem;
     padding: var(--loidolt-space-2) var(--loidolt-space-4);
   }
+  .ldt-world[data-driving] .ldt-world__weather {
+    margin-block: 0;
+  }
   .ldt-world[data-driving] .ldt-world__title {
     font-size: var(--loidolt-font-size-lg);
   }
-  .ldt-world[data-driving] .ldt-world__guide > :not(.ldt-world__title) {
+  .ldt-world[data-driving] .ldt-world__guide > :not(.ldt-world__title, .ldt-world__weather) {
     display: none;
   }
 }

@@ -58,6 +58,7 @@ describe('the sky', () => {
   });
 
   it('offers the times of day in order', () => {
-    expect(HOURS).toEqual([...HOURS].sort((a, b) => a - b));
+    const hours = HOURS.map(({ hour }) => hour);
+    expect(hours).toEqual([...hours].sort((a, b) => a - b));
   });
 });
