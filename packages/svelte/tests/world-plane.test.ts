@@ -73,6 +73,41 @@ describe('the easy plane', () => {
     expect(pilot.reading!().mishap).toBe(false);
   });
 
+  it('takes off on power alone, and settles on the water once it is cut', () => {
+    const pilot = plane();
+    pilot.place({ x: 60, z: 80, heading: 0.6 });
+    fly(pilot, 2, { ...still, power: 1 });
+    fly(pilot, 16, still);
+    expect(pilot.reading!().throttle).toBeCloseTo(1);
+    expect(pilot.craft.y).toBeGreaterThan(3.5);
+    fly(pilot, 2, { ...still, power: -1 });
+    let hardest = 0;
+    fly(pilot, 28, still, 60, () => (hardest = Math.max(hardest, pilot.craft.slam ?? 0)));
+    expect(pilot.reading!()).toMatchObject({ afloat: true, mishap: false, throttle: 0 });
+    expect(pilot.craft.speed).toBeLessThan(1.5);
+    expect(hardest).toBeLessThan(0.5);
+  });
+
+  it('goes round again when the power comes back during a landing', () => {
+    const pilot = plane();
+    pilot.place({ x: 60, z: 80, y: 6, heading: 0, speed: 8 });
+    fly(pilot, 4, { ...still, throttle: 0 });
+    const { y } = pilot.craft;
+    expect(y).toBeLessThan(5);
+    fly(pilot, 6, { ...still, throttle: 0.8 });
+    expect(pilot.craft.y).toBeGreaterThan(y + 0.5);
+  });
+
+  it('turns within the water between two islands', () => {
+    const pilot = plane();
+    pilot.place({ x: 60, z: 150, y: 10, heading: 0, speed: 8 });
+    fly(pilot, 4, { turn: 1, push: 0 });
+    const { heading } = pilot.craft;
+    let way = 0;
+    fly(pilot, 5, { turn: 1, push: 0 }, 60, () => (way += pilot.craft.speed / 60));
+    expect(way / (pilot.craft.heading - heading)).toBeLessThan(22);
+  });
+
   it('never flies into an island, whatever is held', () => {
     for (let index = 0; index < 40; index += 1) {
       const pilot = plane();
@@ -158,10 +193,10 @@ describe('the real plane', () => {
     pilot.place({ x: 60, z: 90, y: 12, heading: 0, speed: 9.5 });
     fly(pilot, 45, () => {
       const { pitch, y } = pilot.craft;
-      return real({ push: pitch! < (y < 1.6 ? 0.1 : -0.08) ? -1 : 0 });
+      return real({ throttle: 0, push: pitch! < (y < 1.6 ? 0.1 : -0.08) ? -1 : 0 });
     });
     expect(pilot.reading!()).toMatchObject({ afloat: true, mishap: false });
-    expect(pilot.craft.x).toBeGreaterThan(100);
+    expect(pilot.craft.x).toBeGreaterThan(85);
     expect(pilot.craft.speed).toBeLessThan(2);
   });
 
@@ -187,6 +222,30 @@ describe('the real plane', () => {
     expect(Math.hypot(ends[0].x - ends[1].x, ends[0].z - ends[1].z)).toBeLessThan(6);
     expect(Math.abs(ends[0].y - ends[1].y)).toBeLessThan(3);
   });
+});
+
+it.each([false, true])('stays on course in gusts, hands off (real: %s)', (real) => {
+  let time = 0;
+  const pilot = plane(() => {
+    time += 1 / 60;
+    const gust = 5 + 5 * Math.sin(time * 2.1);
+    return { x: 3, y: 2 * Math.sin(time * 3), z: 6 + gust };
+  });
+  pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 });
+  fly(pilot, 1, { ...still, real, throttle: 0.75 });
+  fly(pilot, 15, { ...still, real }, 60, () => {
+    expect(Math.abs(pilot.craft.heading)).toBeLessThan(0.12);
+    expect(Math.abs(pilot.craft.roll!)).toBeLessThan(0.15);
+    expect(pilot.reading!().mishap).toBe(false);
+  });
+});
+
+it.each([false, true])('answers the yoke at once (real: %s)', (real) => {
+  const pilot = plane(() => ({ x: 4, y: 0, z: 9 }));
+  pilot.place({ x: 0, z: 90, y: 14, heading: 0, speed: 8.4 });
+  fly(pilot, 2, { ...still, real, throttle: 0.75 });
+  fly(pilot, 1.3, { turn: 1, push: 0, real });
+  expect(pilot.craft.roll).toBeGreaterThan(0.5);
 });
 
 it('hands over between flying itself and being flown without a jolt', () => {

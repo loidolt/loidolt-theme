@@ -25,6 +25,8 @@ export interface Controls {
   boost?: number;
   /** 0 to 1: how much harder the water holds it than it really would, for a short landing. */
   brake?: number;
+  /** Times the lift of the real wing, for turns that fit between small islands. */
+  grip?: number;
 }
 
 export interface Flight {
@@ -143,7 +145,7 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
 
   function advance(seconds: number, controls: Controls, air: Vector) {
     const right = cross(forward, up);
-    const { aileron, elevator, rudder, throttle, flaps, boost = 1, brake = 0 } = controls;
+    const { aileron, elevator, rudder, throttle, flaps, boost = 1, brake = 0, grip = 1 } = controls;
 
     // ---------- Air ----------
     const past = { x: velocity.x - air.x, y: velocity.y - air.y, z: velocity.z - air.z };
@@ -156,7 +158,7 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
     slip = Math.asin(clamp(across / safe, -1, 1));
     const thrust =
       (0.04 * (1 - brake) + 0.96 * throttle) * thrustAt(along) * boost -
-      (1 - throttle) * 0.01 * pressure * WING;
+      (1 - throttle) * 0.018 * pressure * WING;
     // The propeller blows over the tail and the middle of the wing.
     const blown = Math.max(0, thrust) / boost / DISC;
     const tail = pressure + 0.5 * blown;
@@ -167,7 +169,7 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
       const speed = Math.max(0, airspeed - side * yawRate * HALF_ARM);
       const own = attack + (side * rollRate * HALF_ARM) / safe;
       const lift = liftAt(own) + flaps * 0.12 * (1 - ease(STALL, STALL + 0.1, own));
-      return { lift, force: (lift * DENSITY * speed * speed * WING) / 4 };
+      return { lift, force: (grip * lift * DENSITY * speed * speed * WING) / 4 };
     });
     const lift = (halves[0].lift + halves[1].lift) / 2;
     const slipstream = 0.3 * clamp(lift, -1.5, 1.5) * blown * 4.5 * ease(8, 20, airspeed);
@@ -180,7 +182,7 @@ export function createFlight({ floats = true }: { floats?: boolean } = {}): Flig
       pressure *
       WING *
       ((floats ? DRAG_FLOATS : DRAG_WHEELS) +
-        flaps * 0.05 +
+        flaps * 0.065 +
         INDUCED * lift * lift * cushion +
         stalled * 1.7 * Math.sin(attack) ** 2 +
         0.25 * slip * slip);

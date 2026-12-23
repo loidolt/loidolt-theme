@@ -61,7 +61,9 @@ export interface Helm {
   push: number;
   /** Flies the plane by its own controls, where `push` is the yoke: forward is nose down. */
   real?: boolean;
-  /** Only in `real`, 0 to 1. */
+  /** Moves the power lever of the plane, −1 to 1. It stays where it is let go. */
+  power?: number;
+  /** Puts the power lever of the plane somewhere, 0 to 1, while someone holds it. */
   throttle?: number;
   /** Only in `real`, −1 to 1. Without one, turns stay coordinated by themselves. */
   rudder?: number;
