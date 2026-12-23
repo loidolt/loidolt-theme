@@ -52,6 +52,19 @@ export interface Craft {
   roll?: number;
   /** How hard it has just come down on the water: the boat in units a second, the plane 0 to 1. */
   slam?: number;
+  /** Where the moving parts of the plane are, to draw them. */
+  surfaces?: Surfaces;
+}
+
+/** −1 to 1, and 0 to 1 for the flaps. */
+export interface Surfaces {
+  /** Rolls right: the right one is up and the left one down. */
+  aileron: number;
+  /** Nose up: the trailing edge is up. */
+  elevator: number;
+  /** Nose right: the trailing edge is to the right. */
+  rudder: number;
+  flaps: number;
 }
 
 export interface Helm {

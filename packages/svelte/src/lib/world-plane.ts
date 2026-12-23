@@ -10,6 +10,7 @@ import {
   type Pilot,
   type PlaneReading,
   type Rock,
+  type Surfaces,
 } from './world-pilot.js';
 
 /**
@@ -50,7 +51,18 @@ export function createPlanePilot(
   rocks: Rock[] = [],
   air: Air = STILL
 ): Pilot {
-  const craft: Craft = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0, pitch: 0, roll: 0 };
+  const surfaces: Surfaces = { aileron: 0, elevator: 0, rudder: 0, flaps: 0 };
+  const craft: Craft = {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    speed: 0,
+    lean: 0,
+    pitch: 0,
+    roll: 0,
+    surfaces,
+  };
   const flight = createFlight();
   const controls: Controls = { aileron: 0, elevator: 0, rudder: 0, throttle: 0, flaps: 0 };
   let destination: Destination | null = null;
@@ -490,6 +502,13 @@ export function createPlanePilot(
     return null;
   }
 
+  /** Moves the parts to be drawn, without the twitches of whoever is helping to fly. */
+  function deflect(seconds: number, to: Surfaces) {
+    for (const part of ['aileron', 'elevator', 'rudder', 'flaps'] as const) {
+      surfaces[part] = weigh(surfaces[part], to[part], part === 'flaps' ? 0.6 : 0.09, seconds);
+    }
+  }
+
   function moor(id: string) {
     const harbour = find(id);
     if (!harbour) return;
@@ -516,8 +535,20 @@ export function createPlanePilot(
         destination = null;
         final = false;
       }
-      if (destination) return guide(seconds, destination);
+      if (destination) {
+        const { roll = 0, pitch = 0, heading } = craft;
+        const reached = guide(seconds, destination);
+        // Nobody holds these controls, so they are read off from how it moves.
+        deflect(seconds, {
+          aileron: clamp((craft.roll! - roll) / seconds, -1, 1),
+          elevator: clamp((craft.pitch! - pitch) / seconds, -1, 1),
+          rudder: craft.y < 0.1 ? clamp(angleTo(craft.heading, heading) / seconds, -1, 1) : 0,
+          flaps: final ? 1 : 0,
+        });
+        return reached;
+      }
       fly(seconds, helm);
+      deflect(seconds, controls);
       return null;
     },
     goTo(next) {
