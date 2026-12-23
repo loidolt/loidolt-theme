@@ -20,6 +20,9 @@ const sea = { x: 13, z: 2, radius: 34 };
 const still = { turn: 0, push: 0 };
 const TICK = 1 / 30;
 
+/** The plane may fly on past the sea before it comes round. */
+const beyond = { boat: 14, plane: 420 };
+
 describe.each(['boat', 'plane'] as const)('the %s', (kind) => {
   it('finds its own way to a dock from anywhere, without running aground', () => {
     for (let index = 0; index < 48; index += 1) {
@@ -60,7 +63,7 @@ describe.each(['boat', 'plane'] as const)('the %s', (kind) => {
     for (let time = 0; time < 60; time += TICK) {
       pilot.step(TICK, { turn: 0, push: 1 });
       const { x, z } = pilot.craft;
-      expect(Math.hypot(x - sea.x, z - sea.z)).toBeLessThan(sea.radius + 14);
+      expect(Math.hypot(x - sea.x, z - sea.z)).toBeLessThan(sea.radius + beyond[kind]);
     }
   });
 

@@ -7,6 +7,7 @@ import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
   angleTo,
+  clamp,
   createPilot,
   groundAt,
   type Craft,
@@ -14,6 +15,7 @@ import {
   type Harbour,
   type Helm,
   type Pilot,
+  type PlaneReading,
   type Rock,
 } from './world-pilot.js';
 import {
@@ -89,6 +91,8 @@ export interface WorldStage {
   /** Takes the helm of a vehicle, or leaves it. */
   drive(vehicle: WorldVehicle | null): void;
   steer(helm: Helm): void;
+  /** What the instruments of the plane show, while someone flies it. */
+  reading(): PlaneReading | null;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -113,6 +117,10 @@ const radiusOf = ({ kind, items }: Pick<WorldPlace, 'kind' | 'items'>) =>
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
+/** Extra water between neighbouring islands. */
+const CHANNEL = 55;
+/** How far the way out from a dock is free of rocks: what the plane needs to take off and climb out. */
+const LANE = 150;
 /** What passes for each unit of the world someone travels nowhere. Nothing does while they rest. */
 const TIME_PER_UNIT = 0.006 * 3_600_000;
 
@@ -618,10 +626,10 @@ export async function createWorldStage(
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
   const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places)), 0);
-  // And with open water between them, or there would be nowhere to sail.
+  // And with open water between them, or there would be nowhere to sail, take off and land.
   const ring = Math.max(
-    (spanFor(islands[0]?.places ?? []) + widest) * 1.08,
-    outer > 1 ? (widest * 1.7) / (2 * Math.sin(Math.PI / outer)) : 0
+    (spanFor(islands[0]?.places ?? []) + widest) * 1.08 + CHANNEL,
+    outer > 1 ? (widest * 1.2 + CHANNEL) / (2 * Math.sin(Math.PI / outer)) : 0
   );
   const pine = buildPine(THREE);
   const lands: Array<{ x: number; z: number; heightAt: (x: number, z: number) => number }> = [];
@@ -834,14 +842,12 @@ export async function createWorldStage(
     const free = (x: number, z: number, radius: number) =>
       harbours.every((each) => {
         const { x: berthX, z: berthZ } = each.berths.boat;
-        const approach = [6, 14, 22].every(
-          (out) =>
-            Math.hypot(
-              x - berthX - Math.cos(each.angle) * out,
-              z - berthZ - Math.sin(each.angle) * out
-            ) >
-            radius + 7
-        );
+        const [offX, offZ] = [x - berthX, z - berthZ];
+        const along = offX * Math.cos(each.angle) + offZ * Math.sin(each.angle);
+        const out = Math.min(LANE, Math.max(0, along));
+        const approach =
+          Math.hypot(offX - Math.cos(each.angle) * out, offZ - Math.sin(each.angle) * out) >
+          radius + 7;
         return approach && Math.hypot(x - each.x, z - each.z) > each.radius + radius + 5;
       }) && rocks.every((rock) => Math.hypot(x - rock.x, z - rock.z) > rock.radius + radius + 6);
     const somewhere = (radius: number) => {
@@ -874,17 +880,17 @@ export async function createWorldStage(
       const reach = Math.max(
         ...layers[0].flatMap((loop) => loop.map(([x, z]) => Math.hypot(x, z)))
       );
-      rocks.push({ ...spot, radius: reach + 0.8 });
+      rocks.push({ ...spot, radius: reach + 0.8, top: layers.length * 0.7 + 1.5 });
       lands.push({ ...spot, heightAt });
     }
     const kinds = [0, 1, 2].map(() => buildRock(THREE, random));
     const places: any[][] = [[], [], []];
-    for (let index = 0; index < 44; index += 1) {
+    for (let index = 0; index < 60; index += 1) {
       const tall = random() < 0.35;
       const wide = tall ? 0.9 + random() * 0.8 : 0.8 + random() * 1.6;
       const spot = somewhere(wide);
       if (!spot) continue;
-      rocks.push({ ...spot, radius: wide * 1.15 + 0.8 });
+      rocks.push({ ...spot, radius: wide * 1.15 + 0.8, top: tall ? 3.8 : wide * 1.1 });
       for (let part = 0; part < 1 + Math.floor(random() * 3); part += 1) {
         const size = part === 0 ? wide : wide * (0.35 + random() * 0.3);
         const [offX, offZ] = part === 0 ? [0, 0] : [random() * 2 - 1, random() * 2 - 1];
@@ -1065,9 +1071,9 @@ export async function createWorldStage(
           soft: true,
         })),
       ],
-      sea.swellAt
+      { water: sea.swellAt }
     ),
-    plane: createPilot('plane', harbours, waters),
+    plane: createPilot('plane', harbours, waters, rocks, { air: wind.airAt }),
   };
   const first = islands[0]?.id;
   if (first) pilots.plane.moor(first);
@@ -1150,20 +1156,32 @@ export async function createWorldStage(
       Math.sin(sailing.heading)
     );
 
-    const aloft = Math.min(1, flying.y);
     float(plane, flying, keels.plane, seconds);
-    const rest = plane.rotation.x;
-    plane.position.y = flying.y + plane.position.y * (1 - aloft);
-    plane.rotation.x = rest * (1 - aloft) + (calm ? 0 : flying.lean * 0.5 * aloft);
-    plane.rotation.z *= 1 - aloft;
-    if (aloft < 0.3) disturb(sea, keels.plane.hull, flying, keels.plane.floats, seconds);
+    // The waves carry it as long as it is on them, and less the faster it skims over them.
+    const aloft = Math.min(1, flying.y / 1.5);
+    const riding = (1 - aloft) / (1 + (flying.speed / 5) ** 2);
+    const { x: tilt, z: rock } = plane.rotation;
+    const { sunk } = keels.plane.hull;
+    plane.position.y = flying.y - sunk + (plane.position.y + sunk) * (1 - aloft);
+    plane.rotation.set(
+      (flying.roll ?? 0) + tilt * riding,
+      -flying.heading,
+      (flying.pitch ?? 0) + rock * riding,
+      'YZX'
+    );
+    const afloat = flying.y < 0.3;
+    if (afloat) {
+      const slam = Math.max(keels.plane.floats.slam, (flying.slam ?? 0) * 2.5);
+      // Its propeller turns in the air, so it leaves the water alone.
+      disturb(sea, keels.plane.hull, { ...flying, throttle: undefined }, { slam }, seconds);
+    }
     sea.uniforms.hulls.value[1].set(
-      aloft < 0.3 ? flying.x : 1e6,
+      afloat ? flying.x : 1e6,
       flying.z,
       Math.cos(flying.heading),
       Math.sin(flying.heading)
     );
-    propeller.rotation.x += seconds * flying.speed * 4;
+    if (vehicle === 'plane') propeller.rotation.x += seconds * (9 + (flying.throttle ?? 0) * 32);
     boatShade.lay(boat.position.y + 0.14);
     planeShade.lay(groundAt(harbours, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 
@@ -1225,13 +1243,13 @@ export async function createWorldStage(
   const glance = { theta: 0, phi: 0, since: 9 };
 
   /** Keeps the camera behind whatever is being steered. */
-  function follow({ x, y, z, heading, speed, drift = 0 }: Craft, seconds: number) {
+  function follow({ x, y, z, heading, speed, pitch = 0, drift = 0 }: Craft, seconds: number) {
     const air = vehicle === 'plane';
     // Halfway between where the boat points and where it is going, so that a slide shows.
     const course = heading + Math.atan2(drift, Math.max(4, Math.abs(speed))) * 0.5;
     const ahead = calm ? 0 : air ? 4 : 2.5;
     goal.x = x + Math.cos(heading) * ahead;
-    goal.y = y * 0.9 + (air ? 2.6 : 3.6);
+    goal.y = air ? y + 2.6 - Math.min(1.4, y * 0.1) : y * 0.9 + 3.6;
     goal.z = z + Math.sin(heading) * ahead;
     // A little further back at speed, which is most of what makes it feel fast.
     goal.distance = ((air ? 23 : 15.5) + (calm ? 0 : Math.abs(speed) * 0.35)) / closeness;
@@ -1240,7 +1258,10 @@ export async function createWorldStage(
       glance.theta *= 1 - smooth(1.5, seconds);
       glance.phi *= 1 - smooth(1.5, seconds);
     }
-    goal.phi = Math.min(1.5, Math.max(0.35, (calm ? 1.05 : air ? 1.33 : 1.4) + glance.phi));
+    goal.phi = Math.min(
+      1.5,
+      Math.max(0.35, (calm ? 1.05 : air ? 1.36 + clamp(pitch, -0.3, 0.3) * 0.35 : 1.4) + glance.phi)
+    );
     // A view that swings round with every turn is just what `calm` is there to spare people.
     goal.theta = (calm ? START.theta : -course - Math.PI / 2) + glance.theta;
     if (!calm) {
@@ -1829,8 +1850,11 @@ export async function createWorldStage(
     sea.look(camera.position, { x: now.x - x, z: now.z - z });
     // As much fog as there is at this hour, but never between the view and what it is of.
     const clear = now.distance * (0.95 - weather.fog * 0.45);
+    // From the air there is further to see, and further to find the way back.
+    const lookout = vehicle === 'plane' && driving() ? 140 + pilots.plane.craft.y * 6 : 0;
     scene.fog.near = sky.uniforms.clear.value = clear;
-    scene.fog.far = sky.uniforms.sight.value = clear + sky.now.sight + now.distance * weather.fog;
+    scene.fog.far = sky.uniforms.sight.value =
+      clear + sky.now.sight + now.distance * weather.fog + lookout * (1 - weather.fog);
     if (!calm) {
       // Up there it blows evenly, without the gusts.
       sky.uniforms.blown.value.x += wind.now.x * wind.now.speed * seconds * 0.0025;
@@ -2070,6 +2094,7 @@ export async function createWorldStage(
       helm = next;
       dirty = true;
     },
+    reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
     sailTo,
     setWeather(next) {
       const first = !forecast;
