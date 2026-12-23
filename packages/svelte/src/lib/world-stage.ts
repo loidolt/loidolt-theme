@@ -589,7 +589,7 @@ export async function createWorldStage(
   };
 
   const lamps = createLamps(THREE, sky);
-  const { lamp, glow, signal } = lamps;
+  const { lamp, glow, signal, spill } = lamps;
   /** Where smoke comes out. */
   const mouths: any[] = [];
 
@@ -690,6 +690,7 @@ export async function createWorldStage(
     lamp,
     glow,
     signal,
+    spill,
     picture,
     relief: stack,
     fabric,
@@ -1351,7 +1352,7 @@ export async function createWorldStage(
   });
 
   // The boat is always on its way between the islands, until someone takes the helm.
-  const { boat, trim } = buildSailboat(kit, sailcloth);
+  const { boat, trim, show } = buildSailboat(kit, sailcloth);
   const streamer = buildStreamer(kit, streaming, MASTHEAD.x, MASTHEAD.y);
   boat.add(streamer);
   lamps.headlamp(boat, BOW_LAMP.x, BOW_LAMP.y);
@@ -1569,6 +1570,7 @@ export async function createWorldStage(
     cessna.pose(flying.surfaces ?? {}, rudders);
     if (vehicle === 'plane') cessna.spin(seconds * (9 + (flying.throttle ?? 0) * 32));
     boatShade.lay(boat.position.y + 0.14);
+    show(sailing);
     if (sailing.rig && trim(sailing.rig, calm ? 0 : clock, sailing.lean)) boatShade.stir();
     planeShade.lay(groundAt(grounds, flying.x, flying.z) || sea.swellAt(flying.x, flying.z));
 

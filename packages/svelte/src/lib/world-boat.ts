@@ -551,6 +551,7 @@ export function createBoatPilot(
 
   /** Lies on the water: with some weight, so that it lags behind a wave and settles after it. */
   function ride(seconds: number, still = false, wind?: Wind) {
+    craft.moored = moored;
     warpOn(seconds);
     trim(seconds, still, wind);
     if (!water) return;

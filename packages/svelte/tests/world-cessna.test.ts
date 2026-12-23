@@ -23,6 +23,7 @@ function build() {
     paint: of,
     lamp: (color?: number) => of(`lamp ${color}`),
     glow: () => {},
+    spill: () => {},
     signal: (_, light) => {
       const lit = { ...light, on: 0 };
       signals.push(lit);
