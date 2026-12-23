@@ -298,6 +298,8 @@ export interface WorldIsland {
   description?: string;
   /** The island's own page or site. */
   href?: string;
+  /** What the link to it says, such as "Open the studio". Defaults to "Open", its name and "'s site". */
+  action?: string;
   /** Decides the island's shape, as in `Terrain`. Defaults to `id`. */
   seed?: string;
   /** Colors of its land. A `theme` other than `village` brings its own. */
