@@ -221,7 +221,7 @@ export interface WorldItem {
   /** Its own page. */
   href: string;
   /** What it looks like without a `model` or an `image`. Defaults to a small relief of an island. */
-  shape?: 'relief' | 'book' | 'trophy' | 'medal';
+  shape?: 'relief' | 'book' | 'trophy' | 'medal' | 'car' | 'record' | 'rocket' | 'animal';
   /** Address of a GLB file, loaded once someone is in the place. Needs `poster`. */
   model?: string;
   /** A still of the model on a transparent background, seen until the model is there. */
@@ -251,14 +251,44 @@ export interface WorldPlace {
     | 'station'
     | 'clubhouse'
     | 'observatory'
+    | 'lodge'
+    | 'hangar'
+    | 'garage'
+    | 'bandstand'
+    | 'cutshop'
+    | 'firehouse'
+    | 'dome'
+    | 'stable'
     | 'lighthouse'
-    | 'post';
+    | 'post'
+    | 'tower'
+    | 'lookout'
+    | 'rocket'
+    | 'crane';
   /**
-   * What is inside. The building opens up for whoever visits, and shows the first eight. A
-   * `lighthouse` and a `post` have no inside.
+   * What is inside. The building opens up for whoever visits, and shows the first eight. From
+   * `lighthouse` on, they have no inside.
    */
   items?: WorldItem[];
 }
+
+/**
+ * What an island of an `IslandWorld` is about. It decides the land, what grows and stands around
+ * the buildings, and what moves there.
+ *
+ * - `village`: an island with pines, like any other
+ * - `airfield`: a taxiway with lights, a wind rose, a workshop yard and a camp
+ * - `resort`: a snowy peak with a trail to the top, a chairlift and a finish line
+ * - `cosmos`: craters, a launch pad and planets, and animals among them
+ * - `worksite`: a tower crane, diggers, a fire engine and a road for them
+ * - `plywood`: stacked sheets around a lake, cut by a laser
+ * - `toytown`: a road around a small town with toy cars on it
+ * - `campfire`: a fire with string lights, tents and a songbook
+ */
+export type WorldTheme =
+  'village' | 'airfield' | 'resort' | 'cosmos' | 'worksite' | 'plywood' | 'toytown' | 'campfire';
+/** Someone's own color, on roofs, flags and doors. */
+export type WorldTint = 'teal' | 'purple' | 'blue' | 'pink';
 
 /** One island of an `IslandWorld`. The first one in the list lies in the middle. */
 export interface WorldIsland {
@@ -268,9 +298,16 @@ export interface WorldIsland {
   description?: string;
   /** The island's own page or site. */
   href?: string;
+  /** What the link to it says, such as "Open the studio". Defaults to "Open", its name and "'s site". */
+  action?: string;
   /** Decides the island's shape, as in `Terrain`. Defaults to `id`. */
   seed?: string;
+  /** Colors of its land. A `theme` other than `village` brings its own. */
   palette?: 'warm' | 'moss' | 'slate';
+  /** Defaults to `village`. */
+  theme?: WorldTheme;
+  /** Replaces the preset's accent on this island. */
+  tint?: WorldTint;
   /** Its pages are on another site, so SvelteKit should load them in full. */
   external?: boolean;
   places: WorldPlace[];

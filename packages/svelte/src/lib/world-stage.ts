@@ -5,7 +5,19 @@ import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } 
 import { BOAT } from './world-boat.js';
 import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
-import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
+import { joiner } from './world-join.js';
+import {
+  buildPine,
+  buildRock,
+  cutSheets,
+  rise,
+  shapeLand,
+  sheetTop,
+  type Cover,
+  type Flat,
+} from './world-land.js';
+import { bake, stillParts, type Baked } from './world-bake.js';
+import { bedOf, pathFinder, ribbon, surfaceOf, type Step } from './world-paths.js';
 import {
   angleTo,
   clamp,
@@ -39,6 +51,7 @@ import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
+import { THEMES, TINTS, type SiteWish, type Standing, type Theme } from './world-themes.js';
 import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
 import { buildBuoy, buildDock, buildSock, buildStreamer, type WorldKit } from './world-vehicles.js';
 import { buildCessna, CESSNA } from './world-cessna.js';
@@ -110,13 +123,20 @@ type Point = [number, number];
 const DRAWING = 1000;
 const SPAN = 20;
 /** An island grows with what stands on it, so its buildings never crowd each other. */
-const spanFor = (places: WorldPlace[]) =>
-  Math.min(38, 14 + places.reduce((sum, place) => sum + radiusOf(place), 0));
+const spanFor = ({ places, theme = 'village' }: Pick<WorldIsland, 'places' | 'theme'>) => {
+  const { room } = THEMES[theme];
+  return Math.min(
+    room ? 44 : 38,
+    14 + room + places.reduce((sum, place) => sum + radiusOf(place), 0)
+  );
+};
 const radiusOf = ({ kind, items }: Pick<WorldPlace, 'kind' | 'items'>) =>
   placeRadius(kind, Math.min(MOST_ITEMS, items?.length ?? 0));
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
+/** From further away nobody sees whether a small thing moves. */
+const NEAR = 110;
 /** From behind the plane: wide and close, so that the water rushes by instead of standing still. */
 const FLYING_VIEW = 52;
 /** Extra water between neighbouring islands. */
@@ -249,11 +269,13 @@ function levelMap(layers: Point[][][], span: number): (x: number, z: number) => 
  */
 export function findSpots(
   layers: Point[][][],
-  places: Pick<WorldPlace, 'kind' | 'items'>[],
+  places: Array<Pick<WorldPlace, 'kind' | 'items'> | SiteWish>,
   extra = 0,
   span = SPAN,
   /** Ground to leave free, such as where a dock comes ashore. */
-  free: Point[] = []
+  free: Point[] = [],
+  /** The highest layer that a building may stand on. */
+  settled = Infinity
 ): { spots: Spot[]; spare: Spot[] } {
   const levelAt = levelMap(layers, span);
   const taken = free.map(([x, z]) => ({ x, z, radius: 1 }));
@@ -266,7 +288,7 @@ export function findSpots(
     if (here > 0) candidates.push({ x, z, here });
   }
 
-  function pick(kind: WorldPlace['kind'], radius: number): Spot {
+  function pick(kind: string, radius: number): Spot {
     let best: Spot = { x: 0, z: 0, level: 1 };
     let most = -Infinity;
     for (const { x, z, here } of candidates) {
@@ -281,8 +303,19 @@ export function findSpots(
         0
       );
       let score = -steep - wet * 3 - crowded * 40 + z * 0.12;
+      if (level > settled) score -= (level - settled) * 20;
+      // Behind the buildings, so that everyone sees the way up.
+      if (kind === 'summit') score = -Math.hypot(x, z + span * 0.09) - wet * 9;
+      if (kind === 'high') score += level * 0.7;
+      if (kind === 'low') score -= level * 0.8;
+      // In front of the buildings, on the way from the dock.
+      if (kind === 'front') {
+        const [[dockX, dockZ]] = free.length ? free : [[0, span / 2]];
+        score -= Math.hypot(x - dockX * 0.72, z - dockZ * 0.72) * 0.9 + z * 0.12;
+      }
       // By the near shore, where whoever arrives sees it first.
       if (kind === 'post') score += z * 0.5 - level;
+      if (kind === 'shore') score += Math.hypot(x, z) * 0.5 - level * 1.5;
       // Out on a point.
       if (kind === 'lighthouse') score += Math.hypot(x, z) * 0.5;
       if (score > most) [best, most] = [{ x, z, level: Math.max(1, level) }, score];
@@ -291,11 +324,20 @@ export function findSpots(
     return best;
   }
 
+  const first = ['front', 'summit'];
   const spots: Spot[] = new Array(places.length);
   // The largest choose first: they are the hardest to find room for.
   const order = places
-    .map((place, index) => ({ kind: place.kind, radius: radiusOf(place), index }))
-    .sort((a, b) => b.radius - a.radius || a.index - b.index);
+    .map((place, index) =>
+      'radius' in place
+        ? { kind: place.where ?? 'any', radius: place.radius, index }
+        : { kind: place.kind as string, radius: radiusOf(place), index }
+    )
+    // There is only one summit, and little room in front.
+    .sort(
+      (a, b) =>
+        first.indexOf(b.kind) - first.indexOf(a.kind) || b.radius - a.radius || a.index - b.index
+    );
   for (const { kind, radius, index } of order) spots[index] = pick(kind, radius);
 
   const spare: Spot[] = [];
@@ -331,6 +373,13 @@ const PAINTS = {
   slate: 'color-mix(in srgb, var(--loidolt-color-info) 72%, var(--loidolt-color-deep))',
   stone: 'color-mix(in srgb, var(--loidolt-color-deep) 58%, var(--loidolt-color-panel-alt))',
   foam: 'var(--loidolt-color-panel)',
+  // The plain colors of toys and machines.
+  sun: '#efb52f',
+  red: '#cf4030',
+  sky: '#5fa3cf',
+  lime: '#86b048',
+  trail:
+    'color-mix(in srgb, var(--loidolt-color-sequential-1) 60%, var(--loidolt-color-sequential-3))',
 } as const;
 /** What an island is covered with, by its palette. */
 const COVERS: Record<string, Record<Cover, string>> = {
@@ -421,6 +470,8 @@ export async function createWorldStage(
   // ---------- Colours ----------
   const painted: Array<{ material: any; css: string; palette?: string }> = [];
   const cache = new Map<string, any>();
+  const plain = new Set<any>();
+  const baked: Baked[] = [];
   const foam = new THREE.Color();
 
   const { cover, amount: covered } = createCover(THREE);
@@ -434,6 +485,8 @@ export async function createWorldStage(
         vertexColors: grained,
       });
       if (!indoors) cover(made);
+      // All alike but for their colour, so that they can become one.
+      if (!indoors && !palette) plain.add(made);
       cache.set(key, made);
       painted.push({ material: made, css, palette });
     }
@@ -484,6 +537,7 @@ export async function createWorldStage(
         return new THREE.Color(color.slice(0, 7));
       })
     );
+    for (const each of baked) each.recolor();
     probe.style.color = PAINTS.foam;
     foam.set((normalizeColor(getComputedStyle(probe).color) ?? '#eeeeee').slice(0, 7));
     probe.remove();
@@ -625,6 +679,8 @@ export async function createWorldStage(
     reach: any[];
     /** How far from its middle the land goes. */
     radius: number;
+    /** All its closed buildings as one, and the parts that it stands in for. */
+    closed?: { whole: any; parts: any[] };
   }
 
   const kit: PlaceKit & WorldKit = {
@@ -650,20 +706,28 @@ export async function createWorldStage(
   const harbours: Harbour[] = [];
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
-  const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places)), 0);
+  const widest = Math.max(...islands.slice(1).map(spanFor), 0);
   // And with open water between them, or there would be nowhere to sail, take off and land.
   const ring = Math.max(
-    (spanFor(islands[0]?.places ?? []) + widest) * 1.08 + CHANNEL,
+    (spanFor(islands[0] ?? { places: [] }) + widest) * 1.08 + CHANNEL,
     outer > 1 ? (widest * 1.2 + CHANNEL) / (2 * Math.sin(Math.PI / outer)) : 0
   );
   const pine = buildPine(THREE);
-  const lands: Array<{ x: number; z: number; heightAt: (x: number, z: number) => number }> = [];
+  const lands: Array<{
+    x: number;
+    z: number;
+    /** How far from there its land can be. */
+    reach: number;
+    heightAt: (x: number, z: number) => number;
+  }> = [];
+  /** What goes on by itself on an island, for as long as someone is near enough to see it. */
+  const lively: Array<{ x: number; z: number; step: (clock: number) => void }> = [];
 
   /** Puts shaped land into a group, and a little unevenness into its colours. */
   function settle(
     group: any,
     faces: Record<Cover, number[]>,
-    palette: string,
+    covers: Record<Cover, string>,
     random: () => number
   ) {
     for (const [cover, points] of Object.entries(faces) as Array<[Cover, number[]]>) {
@@ -677,7 +741,7 @@ export async function createWorldStage(
       }
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
       geometry.computeVertexNormals();
-      group.add(mesh(geometry, material((COVERS[palette] ?? COVERS.warm)[cover], undefined, true)));
+      group.add(mesh(geometry, material(covers[cover], undefined, true)));
     }
   }
   function plant(
@@ -708,12 +772,72 @@ export async function createWorldStage(
     group.add(needles, trunks);
   }
 
+  /** Land cut from sheets of plywood, with burnt edges and a lake of blue acrylic. */
+  function stackSheets(
+    group: any,
+    sheets: Point[][][],
+    thick: number,
+    lake: { x: number; z: number; level: number; radius: number } | null
+  ) {
+    const edge = material('#7a5433');
+    sheets.forEach((loops, sheet) => {
+      const outward = Math.sign(
+        area(
+          loops.reduce((a, b) => (Math.abs(area(a)) > Math.abs(area(b)) ? a : b), loops[0] ?? [])
+        )
+      );
+      const vectors = (loop: Point[]) => loop.map(([x, y]) => new THREE.Vector2(x, -y));
+      const holes = loops.filter((loop) => Math.sign(area(loop)) !== outward);
+      const shapes = loops
+        .filter((loop) => Math.sign(area(loop)) === outward)
+        .map((loop) => {
+          const shape = new THREE.Shape(vectors(loop));
+          for (const hole of holes) {
+            if (isInside([loop], ...hole[0])) shape.holes.push(new THREE.Path(vectors(hole)));
+          }
+          return shape;
+        });
+      // The lowest one stands on the ground under the water.
+      const deep = sheet === 0 ? thick * 0.5 + 1 : thick;
+      const geometry = new THREE.ExtrudeGeometry(shapes, { depth: deep, bevelEnabled: false });
+      geometry.rotateX(-Math.PI / 2);
+      const wood = material(sheet % 2 ? '#d8b27c' : '#e3c493');
+      group.add(mesh(geometry, [wood, edge], 0, sheetTop(sheet + 1, thick) - deep));
+    });
+    if (!lake) return;
+    const acrylic = new THREE.MeshStandardMaterial({ color: 0x2b86c9, roughness: 0.12 });
+    cover(acrylic);
+    const water = new THREE.CylinderGeometry(lake.radius + 0.7, lake.radius + 0.7, thick * 0.7, 40);
+    const made = mesh(water, acrylic, lake.x, sheetTop(lake.level, thick) + thick * 0.35, lake.z);
+    made.castShadow = false;
+    group.add(made);
+  }
+
+  /** Each tint's own cloth, because the wind moves everything that is made of it. */
+  const cloths = new Map<string, any>();
+  function kitFor({ tint }: WorldIsland): typeof kit {
+    if (!tint) return kit;
+    const css = TINTS[tint];
+    if (!cloths.has(tint)) {
+      const made = cloth(material(css, 'cloth'), wind);
+      made.side = THREE.DoubleSide;
+      cloths.set(tint, made);
+    }
+    return {
+      ...kit,
+      paint: (name: Paint, indoors = false) =>
+        name === 'accent' ? material(css, undefined, false, indoors) : paint(name, indoors),
+      fabric: cloths.get(tint),
+    };
+  }
+
   islands.forEach((island, index) => {
-    const palette = island.palette ?? 'warm';
-    const span = spanFor(island.places);
+    const theme: Theme = THEMES[island.theme ?? 'village'];
+    const kit = kitFor(island);
+    const span = spanFor(island);
     const layers = chart(island.seed ?? island.id, 7, span, 48);
     const group = new THREE.Group();
-    const step = (STEP * span) / SPAN;
+    const step = ((STEP * span) / SPAN) * (theme.land?.tall ?? 1);
     // The first island is home; the others lie around it, the nearest ones in front.
     const angle = outer === 1 ? 0.35 : Math.PI * 0.12 + ((index - 1) / outer) * Math.PI * 2;
     if (index > 0) group.position.set(Math.cos(angle) * ring, 0, Math.sin(angle) * ring);
@@ -728,31 +852,135 @@ export async function createWorldStage(
     const levelAt = levelMap(layers, span);
     let shore = span / 2;
     while (shore > 1 && levelAt(outX * shore, outZ * shore) === 0) shore -= 0.1;
-    const { spots, spare } = findSpots(layers, island.places, 90, span, [
-      [outX * (shore - 0.6), outZ * (shore - 0.6)],
-    ]);
-    const { heightAt, faces } = shapeLand(
-      levelAt,
+    const landing = { x: outX * (shore - 0.9), z: outZ * (shore - 0.9) };
+    const { spots: found, spare } = findSpots(
+      layers,
+      [...island.places, ...theme.sites],
+      theme.pines,
       span,
-      step,
-      [
-        ...spots.map(({ x, z, level }, at) => ({
-          x,
-          z,
-          level,
-          radius: radiusOf(island.places[at]),
-        })),
-        { x: outX * (shore - 0.9), z: outZ * (shore - 0.9), level: 1.1, radius: 0.8 },
-      ],
-      random
+      [[outX * (shore - 0.6), outZ * (shore - 0.6)]],
+      theme.land?.settled
     );
-    settle(group, faces, palette, random);
+    const spots = found.slice(0, island.places.length);
+    const sites = theme.sites.map((wish, at) => ({ ...wish, ...found[spots.length + at] }));
+    const lake = sites.find(({ id }) => id === 'lake') ?? null;
+    // Two sheets down, or it would only be a puddle.
+    if (lake) lake.level = Math.max(1, Math.round(lake.level) - 2);
+    const summit = sites.find(({ where }) => where === 'summit');
+    /** One mountain in the middle of the high ground, instead of whatever the drawing has there. */
+    const slopeAt = summit
+      ? (x: number, z: number) => {
+          const level = levelAt(x, z);
+          const near = 1 - Math.hypot(x - summit.x, z - summit.z) / (span * 0.23);
+          return near > 0 && level > 0
+            ? Math.max(Math.min(level, 3), 2.6 + near * 4.8)
+            : Math.min(level, 3);
+        }
+      : levelAt;
+    if (summit) summit.level = 7.3;
+    /** They look out to sea, and those in front a little more to whoever arrives. */
+    const facing = ({ x, z }: { x: number; z: number }) => {
+      const out = Math.atan2(x, z);
+      return out * (Math.abs(out) > 1.9 ? 1 : 0.7);
+    };
+
+    // Paths come first, because the ground gives way to them.
+    const standing = [
+      ...spots.map((spot, at) => ({ ...spot, radius: radiusOf(island.places[at]) })),
+      ...sites,
+    ];
+    const doors = spots.map((spot) => ({
+      x: spot.x + Math.sin(facing(spot)) * 1.85,
+      z: spot.z + Math.cos(facing(spot)) * 1.85,
+    }));
+    const routes =
+      theme.routes?.({
+        dock: landing,
+        doors,
+        site: (id) => sites.find((each) => each.id === id)!,
+        round: (share, points) => {
+          const loop = Array.from({ length: points }, (_, at) => {
+            const turn = dockAngle + (at / points) * Math.PI * 2;
+            const [x, z] = [Math.cos(turn), Math.sin(turn)];
+            let edge = span / 2;
+            while (edge > 1 && levelAt(x * edge, z * edge) === 0) edge -= 0.1;
+            // Not through a building.
+            let out = edge * share;
+            for (const lower of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, 3, -3]) {
+              const tried = edge * share + lower;
+              if (tried > edge - 1.1) continue;
+              out = tried;
+              if (
+                standing.every(
+                  (each) => Math.hypot(each.x - x * out, each.z - z * out) > each.radius + 0.6
+                )
+              )
+                break;
+            }
+            return out;
+          });
+          // In one smooth round, whatever it goes around.
+          const even = loop.map((out, at) => {
+            const turn = dockAngle + (at / points) * Math.PI * 2;
+            const wide = (loop.at(at - 1)! + out * 2 + loop[(at + 1) % points]) / 4;
+            return { x: Math.cos(turn) * wide, z: Math.sin(turn) * wide };
+          });
+          return [...even, even[0]];
+        },
+      }) ?? [];
+    const findPath = pathFinder(slopeAt, span);
+    const paths = new Map(
+      routes.map(({ id, width, stops, steep }): [string, Step[]] => {
+        // Right up to the door, where it leads to one.
+        const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
+        const inside = doors[door] && [
+          {
+            x: doors[door].x * 0.4 + spots[door].x * 0.6,
+            z: doors[door].z * 0.4 + spots[door].z * 0.6,
+          },
+        ];
+        const blocks = standing.map((each) => ({ ...each, radius: each.radius + width * 0.5 }));
+        return [id, findPath({ stops: [...stops, ...(inside ?? [])], blocks, steep })];
+      })
+    );
+    const flats: Flat[] = [
+      ...routes.flatMap(({ id, width }) =>
+        paths
+          .get(id)!
+          .filter((_, at) => at % 2 === 0)
+          .map((each) => ({ ...each, radius: width * 0.5 + 0.35, edge: 0.7 }))
+      ),
+      // A rim all around the lake keeps the water in.
+      ...(lake ? [{ x: lake.x, z: lake.z, level: lake.level + 1, radius: lake.radius + 1.5 }] : []),
+      ...standing.map(({ x, z, level, radius, ...more }) => ({
+        x,
+        z,
+        level,
+        radius,
+        bowl: 'bowl' in more ? (more.bowl as number | undefined) : undefined,
+      })),
+      { ...landing, level: 1.1, radius: 0.8 },
+    ];
+    let heightAt: (x: number, z: number) => number;
+    let groundAt: (x: number, z: number) => number;
+    const heightOf = (level: number) =>
+      theme.sheets ? sheetTop(level, step) : rise(level, step) + (theme.land?.lift?.(level) ?? 0);
+    if (theme.sheets) {
+      const cut = cutSheets(slopeAt, span, step, flats);
+      stackSheets(group, cut.sheets, step, lake);
+      heightAt = groundAt = cut.heightAt;
+    } else {
+      const land = shapeLand(slopeAt, span, step, flats, random, theme.land);
+      settle(group, land.faces, theme.covers ?? COVERS[island.palette ?? 'warm'], random);
+      heightAt = land.heightAt;
+      groundAt = theme.furnish ? surfaceOf(Object.values(land.faces), span * 1.12) : heightAt;
+    }
     while (shore < span * 0.55 && heightAt(outX * shore, outZ * shore) > 0.1) shore += 0.1;
     const dock = buildDock(kit);
     dock.position.set(outX * shore, 0, outZ * shore);
     dock.rotation.y = -dockAngle;
     group.add(dock);
-    const sock = buildSock(kit, fabric);
+    const sock = buildSock(kit, kit.fabric);
     dock.add(sock);
     vanes.push(sock);
     const { x: homeX, z: homeZ } = group.position;
@@ -771,17 +999,15 @@ export async function createWorldStage(
       levelAt: (x, z) => Math.max(0, heightAt(x - homeX, z - homeZ)),
       step: 1,
     });
-    lands.push({ x: homeX, z: homeZ, heightAt });
+    lands.push({ x: homeX, z: homeZ, reach: span * 0.56, heightAt });
 
     const slots = island.places.map((place, at): Slot => {
       const spot = spots[at];
       const path = `${island.id}/${place.id}`;
       const built = buildPlace(kit, place);
       const made = built.group;
-      made.position.set(spot.x, rise(spot.level, step), spot.z);
-      // They look out to sea, and those in front a little more to whoever arrives.
-      const out = Math.atan2(spot.x, spot.z);
-      made.rotation.y = out * (Math.abs(out) > 1.9 ? 1 : 0.7);
+      made.position.set(spot.x, heightOf(spot.level), spot.z);
+      made.rotation.y = facing(spot);
       const area = mesh(
         new THREE.CylinderGeometry(built.radius * 0.8, built.radius * 0.8, built.height, 12),
         new THREE.MeshBasicMaterial(),
@@ -825,18 +1051,106 @@ export async function createWorldStage(
       };
     });
 
-    plant(
-      group,
-      spare
-        .map(({ x, z }) => ({ x, y: heightAt(x, z), z }))
-        // Not on a cliff.
-        .filter(({ x, y, z }) =>
-          [0.4, -0.4].every((off) => Math.abs(heightAt(x + off, z + off) - y) < 0.35)
-        ),
-      random
-    );
+    /** Ground that something small can stand on, until something else does. */
+    const used = [...paths.values()].flat().map(({ x, z }) => ({ x, z, gap: 0.75 }));
+    const isOpen = (x: number, z: number, gap: number) =>
+      standing.every((each) => Math.hypot(each.x - x, each.z - z) > each.radius + gap * 0.5) &&
+      Math.hypot(landing.x - x, landing.z - z) > 1.4 &&
+      used.every((each) => Math.hypot(each.x - x, each.z - z) > Math.max(gap, each.gap));
+    if (theme.furnish) {
+      const toStand = (each: Spot & { radius: number; bowl?: number }): Standing => ({
+        x: each.x,
+        y: heightOf(each.level) - (each.bowl ?? 0) * 0.98,
+        z: each.z,
+        radius: each.radius,
+        turn: facing(each),
+      });
+      const to = joiner(kit, group);
+      const small = joiner(kit, group);
+      const radius = Math.max(...coast.map(([x, z]) => Math.hypot(x, z)));
+      theme.furnish({
+        kit,
+        group,
+        random,
+        radius,
+        to,
+        small,
+        dock: landing,
+        site: (id) => toStand(sites.find((each) => each.id === id)!),
+        places: standing.slice(0, spots.length).map(toStand),
+        path: (id) => paths.get(id)!,
+        groundAt,
+        scatter(count, gap, fits = () => true) {
+          const open: Array<{ x: number; y: number; z: number }> = [];
+          for (let attempt = 0; attempt < count * 30 && open.length < count; attempt += 1) {
+            const turn = random() * Math.PI * 2;
+            const out = Math.sqrt(random()) * radius;
+            const [x, z] = [Math.cos(turn) * out, Math.sin(turn) * out];
+            const y = groundAt(x, z);
+            const near = [0.3, -0.3].flatMap((off) => [groundAt(x + off, z), groundAt(x, z + off)]);
+            const even = near.every((each) => Math.abs(each - y) < 0.22);
+            if (y < 0.2 || !even || !isOpen(x, z, gap) || !fits(x, z, y)) continue;
+            used.push({ x, z, gap });
+            open.push({ x, y, z });
+          }
+          return open;
+        },
+        pave(surface, path, strip) {
+          const laid = mesh(
+            ribbon(THREE, path, bedOf(path, groundAt, strip.bed ?? strip.width), strip),
+            surface
+          );
+          laid.castShadow = false;
+          group.add(laid);
+        },
+        cover(surface, middle, wide) {
+          const rings = 6;
+          const points: number[] = [];
+          const at = (ring: number, turn: number) => {
+            const out = (ring / rings) * wide * (0.93 + 0.07 * Math.sin(turn * 5));
+            const [x, z] = [middle.x + Math.cos(turn) * out, middle.z + Math.sin(turn) * out];
+            return [x, groundAt(x, z) + 0.05, z];
+          };
+          for (let part = 0; part < 26; part += 1) {
+            const [one, next] = [part, part + 1].map((each) => (each / 26) * Math.PI * 2);
+            for (let ring = 0; ring < rings; ring += 1) {
+              const [a, b, c, d] = [
+                at(ring, one),
+                at(ring + 1, one),
+                at(ring, next),
+                at(ring + 1, next),
+              ];
+              points.push(...a, ...c, ...b, ...c, ...d, ...b);
+            }
+          }
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+          geometry.computeVertexNormals();
+          const laid = mesh(geometry, surface);
+          laid.castShadow = false;
+          group.add(laid);
+        },
+        move: (step) => lively.push({ x: group.position.x, z: group.position.z, step }),
+      });
+      to.done();
+      small.done(false);
+    }
+    if (spare.length)
+      plant(
+        group,
+        spare
+          .filter(({ x, z }) => isOpen(x, z, 0.4))
+          .map(({ x, z }) => ({ x, y: heightAt(x, z), z }))
+          // Not on a cliff.
+          .filter(({ x, y, z }) =>
+            [0.4, -0.4].every(
+              (off) => Math.abs(heightAt(x + off, z + off) - y) < (theme.land?.lift ? 0.6 : 0.35)
+            )
+          ),
+        random
+      );
     scene.add(group);
-    const top = layers.length * step;
+    const top = heightOf(layers.length);
     const reach = coast
       .filter((_, at) => at % 6 === 0)
       .map(([x, z]) => new THREE.Vector3(x * 1.05, 0, z * 1.05).add(group.position));
@@ -885,6 +1199,7 @@ export async function createWorldStage(
 
   // ---------- Rocks, islets and buoys: something to steer by, and to steer round ----------
   const rocks: Rock[] = [];
+  const islets: any[] = [];
   {
     const random = randomFrom('rocks');
     /** Clear of the islands, their docks and what is already there. */
@@ -917,7 +1232,7 @@ export async function createWorldStage(
       const { heightAt, faces } = shapeLand(levelAt, span, 0.7, [], random);
       const group = new THREE.Group();
       group.position.set(spot.x, 0, spot.z);
-      settle(group, faces, index % 3 === 0 ? 'warm' : 'moss', random);
+      settle(group, faces, COVERS[index % 3 === 0 ? 'warm' : 'moss'], random);
       const trees: Array<{ x: number; y: number; z: number }> = [];
       for (let tree = 0; tree < 26; tree += 1) {
         const [x, z] = [(random() - 0.5) * span * 0.6, (random() - 0.5) * span * 0.6];
@@ -926,11 +1241,12 @@ export async function createWorldStage(
       }
       plant(group, trees, random);
       scene.add(group);
+      islets.push(group);
       const reach = Math.max(
         ...layers[0].flatMap((loop) => loop.map(([x, z]) => Math.hypot(x, z)))
       );
       rocks.push({ ...spot, radius: reach + 0.8, top: layers.length * 0.7 + 1.5 });
-      lands.push({ ...spot, heightAt });
+      lands.push({ ...spot, reach: 18, heightAt });
     }
     const kinds = [0, 1, 2].map(() => buildRock(THREE, random));
     const places: any[][] = [[], [], []];
@@ -952,7 +1268,7 @@ export async function createWorldStage(
           )
         );
         const [x, z] = [spot.x + offX * wide, spot.z + offZ * wide];
-        lands.push({ x, z, heightAt: (dx, dz) => 0.9 - Math.hypot(dx, dz) / size });
+        lands.push({ x, z, reach: 6, heightAt: (dx, dz) => 0.9 - Math.hypot(dx, dz) / size });
       }
     }
     kinds.forEach((geometry, kind) => {
@@ -983,7 +1299,9 @@ export async function createWorldStage(
       leftOf(waters, x, z) < 0.3 ||
       lands.some((land) => {
         const [dx, dz] = [x - land.x, z - land.z];
-        return Math.abs(dx) < 18 && Math.abs(dz) < 18 && land.heightAt(dx, dz) > -0.1;
+        return (
+          Math.abs(dx) < land.reach && Math.abs(dz) < land.reach && land.heightAt(dx, dz) > -0.1
+        );
       }),
     waters,
     size,
@@ -2196,10 +2514,54 @@ export async function createWorldStage(
     dirty = true;
   });
 
+  /** Draws what stands still on each island as one thing, and its closed buildings as another. */
+  function unite() {
+    const surface = material('white', undefined, true);
+    const settleDown = (group: any, skip?: (object: any) => boolean) => {
+      const still = stillParts(group, plain, skip);
+      for (const casts of [true, false]) {
+        const parts = still.filter(({ castShadow }) => castShadow === casts);
+        if (!parts.length) continue;
+        const made = bake(THREE, parts, group, surface);
+        made.mesh.castShadow = casts;
+        for (const part of parts) {
+          part.removeFromParent();
+          part.geometry.dispose();
+        }
+        group.add(made.mesh);
+        baked.push(made);
+      }
+    };
+    for (const group of [...islets, ...markers.map(({ made }) => made)]) settleDown(group);
+    for (const home of homes) {
+      const { group, slots } = home;
+      const buildings = new Set(slots.map(({ built }) => built.group));
+      settleDown(group, (object) => buildings.has(object) || vanes.includes(object));
+      const parts = slots.flatMap(({ built }) =>
+        stillParts(built.group, plain, (object) => vanes.includes(object))
+      );
+      if (!parts.length) continue;
+      const made = bake(THREE, parts, group, surface);
+      made.mesh.castShadow = true;
+      // The buildings themselves are still there to be pointed at.
+      made.mesh.raycast = () => {};
+      group.add(made.mesh);
+      baked.push(made);
+      home.closed = { whole: made.mesh, parts };
+      for (const part of parts) part.visible = false;
+    }
+  }
+
   /** Opens the building someone is in, and lights the windows of what they point at. */
   function liven(seconds: number) {
     const inside = slotAt(here());
-    for (const { slots } of homes) {
+    for (const { slots, closed } of homes) {
+      const whole = !slots.some((slot) => slot.open > 0 || (slot === inside && slot.built.room));
+      if (closed && closed.whole.visible !== whole) {
+        closed.whole.visible = whole;
+        for (const part of closed.parts) part.visible = !whole;
+        shadows = dirty = true;
+      }
       for (const slot of slots) {
         const open = slot === inside && slot.built.room ? 1 : 0;
         if (slot.open !== open) {
@@ -2237,6 +2599,8 @@ export async function createWorldStage(
 
   let last = 0;
   let clock = 0;
+  // Everything in its place, also for whoever wants nothing to move.
+  for (const { step } of lively) step(0);
   function frame(time: number) {
     const seconds = Math.min(0.05, (time - last) / 1000);
     // Without motion, frames come only when something changes, which tells nothing about speed.
@@ -2244,7 +2608,12 @@ export async function createWorldStage(
     last = time;
     if (calm && !dirty && !driving()) return;
     dirty = false;
-    if (!calm) clock += seconds;
+    if (!calm) {
+      clock += seconds;
+      for (const { x, z, step } of lively) {
+        if (Math.hypot(camera.position.x - x, camera.position.z - z) < NEAR) step(clock);
+      }
+    }
     wind.update(seconds, camera.position);
     const { rain } = weather;
     const { x: nearX, z: nearZ } = pilots[driving() ? vehicle! : 'boat'].craft;
@@ -2307,6 +2676,7 @@ export async function createWorldStage(
   }
 
   lamps.enclose(scene, middle, (world + 48) * 2);
+  unite();
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.

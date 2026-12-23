@@ -85,8 +85,8 @@ export function createLamps(THREE: any, sky: Sky) {
   let clock = 0;
 
   /** Glass that lights up when it gets dark. Windows do so one after the other. */
-  function lamp(color = 0xffc46b, when?: number) {
-    const glass = new THREE.MeshStandardMaterial({ color: 0x2f4a55, emissive: color });
+  function lamp(color = 0xffc46b, unlit = 0x2f4a55, when?: number) {
+    const glass = new THREE.MeshStandardMaterial({ color: unlit, emissive: color });
     const onset = when ?? (color === 0xffc46b ? 0.12 + ((glasses.length * 0.618) % 1) * 0.5 : 0.22);
     glasses.push({ glass, onset });
     return glass;
@@ -127,7 +127,7 @@ export function createLamps(THREE: any, sky: Sky) {
    */
   function signal(parent: any, light: Signal): { on: number } {
     const { x, y, z, color, size, always } = light;
-    const glass = lamp(color, always ? -1 : SIGNALS);
+    const glass = lamp(color, undefined, always ? -1 : SIGNALS);
     // Out, it is still colored glass.
     glass.color.set(color).multiplyScalar(0.2);
     const made = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), glass);

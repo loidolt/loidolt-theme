@@ -42,6 +42,14 @@ const roomy: WorldPlace['kind'][] = [
   'station',
   'clubhouse',
   'observatory',
+  'lodge',
+  'hangar',
+  'garage',
+  'bandstand',
+  'cutshop',
+  'firehouse',
+  'dome',
+  'stable',
 ];
 const placeOf = (kind: WorldPlace['kind'], count: number): WorldPlace => ({
   id: kind,
@@ -93,7 +101,8 @@ describe.each(roomy)('a %s', (kind) => {
   });
 });
 
-describe.each([...roomy, 'lighthouse', 'post'] as const)('the outside of a %s', (kind) => {
+const closed = ['lighthouse', 'post', 'tower', 'lookout', 'rocket', 'crane'] as const;
+describe.each([...roomy, ...closed])('the outside of a %s', (kind) => {
   it('is a few meshes, and stands on the ground it asks for', () => {
     const { group, radius } = buildPlace(createKit(), placeOf(kind, 4));
     expect(meshes(group)).toBeLessThan(26);
@@ -125,12 +134,17 @@ describe.each([...roomy, 'lighthouse', 'post'] as const)('the outside of a %s', 
 });
 
 describe('showItem', () => {
-  it.each(['relief', 'book', 'trophy', 'medal'] as const)('puts a %s on its stand', (shape) => {
-    const stand = new THREE.Group();
-    showItem(createKit(), { id: 'one', label: 'One', href: '#', shape }, stand);
-    const size = new THREE.Box3().setFromObject(stand);
-    expect(meshes(stand)).toBeGreaterThan(0);
-    expect(size.min.y).toBeGreaterThanOrEqual(-0.01);
-    expect(Math.max(...size.getSize(new THREE.Vector3()).toArray())).toBeLessThan(ITEM_SIZE + 0.05);
-  });
+  it.each(['relief', 'book', 'trophy', 'medal', 'car', 'record', 'rocket', 'animal'] as const)(
+    'puts a %s on its stand',
+    (shape) => {
+      const stand = new THREE.Group();
+      showItem(createKit(), { id: 'one', label: 'One', href: '#', shape }, stand);
+      const size = new THREE.Box3().setFromObject(stand);
+      expect(meshes(stand)).toBeGreaterThan(0);
+      expect(size.min.y).toBeGreaterThanOrEqual(-0.01);
+      expect(Math.max(...size.getSize(new THREE.Vector3()).toArray())).toBeLessThan(
+        ITEM_SIZE + 0.05
+      );
+    }
+  );
 });

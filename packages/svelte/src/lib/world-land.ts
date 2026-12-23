@@ -1,5 +1,7 @@
 /** Rock, sand and grass: the faceted land of an island, and the loose rocks around it. */
 
+import { traceContours } from './terrain.js';
+
 export interface Land {
   /** Height above the water, below zero where there is none. In the island's own coordinates. */
   heightAt: (x: number, z: number) => number;
@@ -7,6 +9,34 @@ export interface Land {
   faces: Record<Cover, number[]>;
 }
 export type Cover = 'sand' | 'rock' | 'grass' | 'top';
+
+/** Ground to make level for something to stand on, or to hollow out. */
+export interface Flat {
+  x: number;
+  z: number;
+  level: number;
+  radius: number;
+  /** How far the ground gives way around it. */
+  edge?: number;
+  /** How deep its middle lies: a crater, with a rim around it. */
+  bowl?: number;
+}
+
+/** What makes one kind of island steeper, smoother or barer than another. */
+export interface LandShape {
+  /** How much higher than usual the ground is that many layers up. */
+  lift?: (level: number) => number;
+  /** Next to 1 for most islands: how high each layer is. */
+  tall?: number;
+  /** No building goes higher than this layer. */
+  settled?: number;
+  /** From 1, cliffs between terraces, to 0, even slopes. With a `lift`, only for the high ground. */
+  terrace?: number;
+  /** How rough it is, next to 1 for most islands. */
+  rough?: number;
+  /** Above this height it is bare, or under snow. Usually only the very top. */
+  crest?: number;
+}
 
 const CELLS = 64;
 
@@ -18,9 +48,9 @@ export function shapeLand(
   levelAt: (x: number, z: number) => number,
   span: number,
   step: number,
-  /** Ground to make level for something to stand on. */
-  flats: { x: number; z: number; level: number; radius: number }[],
-  random: () => number
+  flats: Flat[],
+  random: () => number,
+  { lift, terrace = 1, rough = 1, crest }: LandShape = {}
 ): Land {
   const size = span * 1.12;
   const cell = size / CELLS;
@@ -57,8 +87,14 @@ export function shapeLand(
   const flat = (x: number, z: number, height: number) => {
     for (const each of flats) {
       const away = Math.hypot(x - each.x, z - each.z);
-      const share = 1 - Math.min(1, Math.max(0, (away - each.radius) / 0.9));
-      height += (rise(each.level, step) - height) * share * share * (3 - 2 * share);
+      const share = 1 - Math.min(1, Math.max(0, (away - each.radius) / (each.edge ?? 0.9)));
+      if (share === 0) continue;
+      let to = rise(each.level, step) + (lift?.(each.level) ?? 0);
+      if (each.bowl) {
+        const out = away / each.radius;
+        to += each.bowl * (out < 0.82 ? (out / 0.82) ** 2 * 1.35 - 1 : 0.35);
+      }
+      height += (to - height) * share * share * (3 - 2 * share);
     }
     return height;
   };
@@ -68,12 +104,14 @@ export function shapeLand(
       const level = levels[index];
       const under = Math.floor(level);
       const between = Math.min(1, Math.max(0, (level - under - 0.22) / 0.56));
+      const even = lift ? 1 - (1 - terrace) * Math.min(1, Math.max(0, level - 2.4)) : terrace;
       let height =
         level < 0.5
           ? (level - 0.5) * 5
-          : (under + between * between * (3 - 2 * between) - 0.5) * step;
+          : (level + (under + between * between * (3 - 2 * between) - level) * even - 0.5) * step;
+      if (lift && level > 0.5) height += lift(level);
       // Two levels to a cliff now and then, and nothing quite even.
-      height += (random() - 0.5) * (level > 1 ? 0.24 : 0.1);
+      height += (random() - 0.5) * (level > 1 ? 0.24 * rough : 0.1);
       const x = at(column);
       const z = at(row);
       heights[index] = flat(x, z, height);
@@ -94,7 +132,7 @@ export function shapeLand(
     return (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v;
   };
 
-  const highest = Math.max(...heights);
+  const bare = crest ?? Math.max(...heights) - step * 0.7;
   const faces: Land['faces'] = { sand: [], rock: [], grass: [], top: [] };
   const add = (...corners: number[]) => {
     const points = corners.map((index) => [sides[index * 2], heights[index], sides[index * 2 + 1]]);
@@ -106,13 +144,7 @@ export function shapeLand(
     const upright = n[1] / (Math.hypot(...n) || 1);
     const middle = (a[1] + b[1] + c[1]) / 3;
     const cover: Cover =
-      upright < 0.74
-        ? 'rock'
-        : middle < step * 0.62
-          ? 'sand'
-          : middle > highest - step * 0.7
-            ? 'top'
-            : 'grass';
+      upright < 0.74 ? 'rock' : middle < step * 0.62 ? 'sand' : middle > bare ? 'top' : 'grass';
     faces[cover].push(...points.flat());
   };
   for (let row = 0; row < CELLS; row += 1) {
@@ -129,6 +161,72 @@ export function shapeLand(
   }
   return { heightAt, faces };
 }
+
+/**
+ * The same land the way a laser cuts it: flat sheets on top of each other, with upright edges. The
+ * level ground of `flats` is cut out of the sheets too, so what stands there stands on wood.
+ */
+export function cutSheets(
+  levelAt: (x: number, z: number) => number,
+  span: number,
+  thick: number,
+  flats: Flat[]
+) {
+  const size = span * 1.1;
+  const cells = 72;
+  const cell = size / cells;
+  const at = (index: number) => index * cell - size / 2;
+  let grid = Array.from({ length: cells + 1 }, (_, row) =>
+    Array.from({ length: cells + 1 }, (_, column) => levelAt(at(column), at(row)))
+  );
+  for (let round = 0; round < 2; round += 1) {
+    grid = grid.map((line, row) =>
+      line.map((_, column) => {
+        let sum = 0;
+        for (let off = 0; off < 9; off += 1) {
+          sum += grid[row + (off % 3) - 1]?.[column + Math.floor(off / 3) - 1] ?? 0;
+        }
+        return sum / 9;
+      })
+    );
+  }
+  grid = grid.map((line, row) =>
+    line.map((level, column) => {
+      // Open water all round closes every outline.
+      if (row === 0 || column === 0 || row === cells || column === cells) return -1;
+      for (const each of flats) {
+        const away = Math.hypot(at(column) - each.x, at(row) - each.z);
+        const share = Math.min(1, Math.max(0, (each.radius + 0.7 - away) / 0.7));
+        level += (Math.round(each.level) - level) * share;
+      }
+      return level;
+    })
+  );
+  const highest = Math.max(1, Math.round(Math.max(...grid.flat())));
+  const sheets = Array.from({ length: highest }, (_, sheet) =>
+    traceContours(grid, sheet + 0.5).map((loop) => {
+      const middle = ([ax, ay]: number[], [bx, by]: number[]) => [(ax + bx) / 2, (ay + by) / 2];
+      return loop.map((point, index): [number, number] => {
+        const [x, y] = middle(point, loop[(index + 1) % loop.length]);
+        return [at(x), at(y)];
+      });
+    })
+  );
+  const heightAt = (x: number, z: number) => {
+    const [column, row] = [(x + size / 2) / cell, (z + size / 2) / cell];
+    const [c, r] = [Math.floor(column), Math.floor(row)];
+    if (c < 0 || r < 0 || c >= cells || r >= cells) return -2;
+    const [u, v] = [column - c, row - r];
+    const level =
+      (grid[r][c] * (1 - u) + grid[r][c + 1] * u) * (1 - v) +
+      (grid[r + 1][c] * (1 - u) + grid[r + 1][c + 1] * u) * v;
+    return level < 0.5 ? (level - 0.5) * 3 : sheetTop(Math.round(level), thick);
+  };
+  return { sheets, heightAt };
+}
+
+/** Height of the top of that many sheets. */
+export const sheetTop = (level: number, thick: number) => (Math.round(level) - 0.5) * thick;
 
 /** Height of the ground that many layers up. */
 export const rise = (level: number, step: number) => (level - 0.5) * step;

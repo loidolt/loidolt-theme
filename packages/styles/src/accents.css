@@ -1,0 +1,10 @@
+/*
+ * Opt-in accents: someone's own colour for their part of a site. Import after the main stylesheet
+ * and set `data-accent` to teal, purple, blue or pink, on <html> or on any element:
+ *
+ *   @import '@loidolt/theme-styles';
+ *   @import '@loidolt/theme-styles/accents';
+ *
+ * With '@loidolt/theme-styles/dark-auto', import '@loidolt/theme-styles/accents-dark-auto' too.
+ */
+@import '@loidolt/theme-tokens/css/accents';
