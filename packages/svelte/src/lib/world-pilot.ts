@@ -1,4 +1,5 @@
 import type { WorldVehicle } from './types.js';
+import { createBoatPilot } from './world-boat.js';
 import { createPlanePilot, type Air } from './world-plane.js';
 
 /** An island as someone at the helm meets it. */
@@ -15,6 +16,8 @@ export interface Harbour {
   levelAt: (x: number, z: number) => number;
   /** Height of one layer. */
   step: number;
+  /** The jetty, from the shore to its end, which the boat cannot go through. */
+  jetty?: [{ x: number; z: number }, { x: number; z: number }];
 }
 
 /** A rock the boat has to go round. */
@@ -22,6 +25,8 @@ export interface Rock {
   x: number;
   z: number;
   radius: number;
+  /** It gives way, like a buoy: the boat brushes past it and need not steer round it. */
+  soft?: boolean;
   /** How high it stands, for whoever flies over it. */
   top?: number;
 }
@@ -35,13 +40,17 @@ export interface Craft {
   speed: number;
   /** How hard it is turning, −1 to 1, for leaning into it. */
   lean: number;
+  /** The boat's speed sideways, to starboard: it slides a little in a turn and in the wind. */
+  drift?: number;
+  /** What the engine is doing, −1 to 1. It follows the helm with a delay. */
+  throttle?: number;
+  /** The boat's height on the water. */
+  heave?: number;
   /** Nose or bow up, in radians. */
   pitch?: number;
   /** Right side down, in radians. */
   roll?: number;
-  /** 0 to 1. */
-  throttle?: number;
-  /** How hard it has just come down on the water, 0 to 1. */
+  /** How hard it has just come down on the water: the boat in units a second, the plane 0 to 1. */
   slam?: number;
 }
 
@@ -94,10 +103,15 @@ export interface Pilot {
   readonly craft: Craft;
   readonly destination: Destination | null;
   /** Moves on, and gives the island it has just docked at. */
-  step(seconds: number, helm: Helm): string | null;
+  step(seconds: number, helm: Helm, wind?: { x: number; z: number }): string | null;
+  /**
+   * Bobs on the water, and lets it be turned round at a dock. Goes on when nobody is at the helm.
+   * `still` leaves out all rocking.
+   */
+  ride?(seconds: number, still?: boolean): void;
   goTo(destination: Destination | null): void;
-  /** Ties up at an island, facing the open water. */
-  moor(harbour: string): void;
+  /** Ties up at an island, facing the open water: at once, or gently when it is there already. */
+  moor(harbour: string, gently?: boolean): void;
   place(craft: Partial<Craft>): void;
   /** The island whose dock is close enough to call at. */
   near(): string | null;
@@ -115,7 +129,7 @@ export const angleTo = (to: number, from: number) => {
 };
 
 /** Distance from a point to the line between two others. */
-function passes(cx: number, cz: number, ax: number, az: number, bx: number, bz: number) {
+export function passes(cx: number, cz: number, ax: number, az: number, bx: number, bz: number) {
   const [dx, dz] = [bx - ax, bz - az];
   const along = clamp(((cx - ax) * dx + (cz - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
   return Math.hypot(ax + dx * along - cx, az + dz * along - cz);
@@ -128,154 +142,16 @@ export function createPilot(
   sea: { x: number; z: number; radius: number },
   /** Rocks that stand in the water. */
   rocks: Rock[] = [],
-  /** The wind at a point and a height above the water, in metres per second. */
-  air?: Air
+  world: {
+    /** Height of the water, for the boat to ride on. */
+    water?: (x: number, z: number) => number;
+    /** The wind at a point and a height above the water, in metres per second. */
+    air?: Air;
+  } = {}
 ): Pilot {
-  if (kind === 'plane') return createPlanePilot(harbours, sea, rocks, air);
-  const craft: Craft = { x: 0, y: 0, z: 0, heading: 0, speed: 0, lean: 0 };
-  let destination: Destination | null = null;
-  /** On the last straight stretch to a dock. */
-  let final = false;
-  /** How fast it is coming round. A boat takes a moment to start turning, and to stop. */
-  let swing = 0;
-
-  const find = (id: string | undefined) => harbours.find((harbour) => harbour.id === id);
-
-  /** Where to head for next on the way to the destination. */
-  function waypoint(target: Destination): { x: number; z: number } {
-    const harbour = find(target.harbour);
-    if (final && harbour) return harbour.berths[kind];
-    let { x, z } = target;
-    if (harbour) {
-      const berth = harbour.berths[kind];
-      const run = 6;
-      x = berth.x + Math.cos(harbour.angle) * run;
-      z = berth.z + Math.sin(harbour.angle) * run;
-      const off = Math.atan2(craft.z - berth.z, craft.x - berth.x);
-      const inFront = Math.abs(angleTo(off, harbour.angle)) < 0.7;
-      const distance = Math.hypot(craft.x - berth.x, craft.z - berth.z);
-      if (Math.hypot(craft.x - x, craft.z - z) < 3.5 || (inFront && distance < run + 2)) {
-        final = true;
-        return berth;
-      }
-    }
-    // Round the islands that are in the way.
-    for (const each of [...harbours, ...rocks]) {
-      const clear = each.radius + 1;
-      const from = Math.atan2(craft.z - each.z, craft.x - each.x);
-      const inside = Math.hypot(craft.x - each.x, craft.z - each.z) < clear;
-      if (!inside && passes(each.x, each.z, craft.x, craft.z, x, z) >= clear) continue;
-      if (inside && Math.hypot(x - each.x, z - each.z) < clear) continue;
-      const way = Math.sign(angleTo(Math.atan2(z - each.z, x - each.x), from)) || 1;
-      const next = from + way * (inside ? 0.15 : 0.55);
-      return {
-        x: each.x + Math.cos(next) * (clear + 2.5),
-        z: each.z + Math.sin(next) * (clear + 2.5),
-      };
-    }
-    return { x, z };
-  }
-
-  function step(seconds: number, helm: Helm): string | null {
-    let { turn, push } = helm;
-    if (turn || push) {
-      destination = null;
-      final = false;
-    }
-    let agility = 1.05;
-
-    if (destination) {
-      const target = waypoint(destination);
-      const left = Math.hypot(target.x - craft.x, target.z - craft.z);
-      if (final && left < 0.7) {
-        const { harbour } = destination;
-        destination = null;
-        final = false;
-        craft.speed = 0;
-        craft.y = 0;
-        return harbour ?? null;
-      }
-      if (!destination.harbour && left < 1.8) destination = null;
-      const off = angleTo(Math.atan2(target.z - craft.z, target.x - craft.x), craft.heading);
-      turn = clamp(off * 2.5, -1, 1);
-      agility = final ? 4 : 2;
-      const wanted = final ? Math.min(5, left * 0.8 + 0.7) : Math.abs(off) > 1 ? 2.5 : 7.5;
-      push = clamp(wanted - craft.speed, -1, 1);
-    }
-
-    // The sea has an edge, where the helm brings itself round.
-    const [outX, outZ] = [craft.x - sea.x, craft.z - sea.z];
-    if (!final && Math.hypot(outX, outZ) > sea.radius) {
-      const home = angleTo(Math.atan2(-outZ, -outX), craft.heading);
-      if (Math.abs(home) > 0.6) turn = clamp(home * 2, -1, 1);
-    }
-
-    // Slow to get going and slow to stop: there is weight in it.
-    craft.speed += (push * (push > 0 ? 5.2 : 3.4) - craft.speed * 0.6) * seconds;
-    const grip = clamp(Math.abs(craft.speed) / 3.5, final ? 1 : 0.2, 1);
-    const wanted = turn * agility * grip * Math.sign(craft.speed || 1);
-    swing += (wanted - swing) * (1 - Math.exp(-(destination ? 9 : 2.6) * seconds));
-    craft.heading += swing * seconds;
-    craft.lean += (turn - craft.lean) * (1 - Math.exp(-5 * seconds));
-
-    const { x, z } = craft;
-    craft.x += Math.cos(craft.heading) * craft.speed * seconds;
-    craft.z += Math.sin(craft.heading) * craft.speed * seconds;
-    if (!final && (ground(0) > 0 || ground(1.3 * Math.sign(craft.speed)) > 0)) {
-      craft.x = x;
-      craft.z = z;
-      craft.speed *= -0.35;
-    }
-    for (const rock of rocks) {
-      const [offX, offZ] = [craft.x - rock.x, craft.z - rock.z];
-      const away = Math.hypot(offX, offZ) || 1;
-      if (away >= rock.radius) continue;
-      // Slides off along its side.
-      craft.x = rock.x + (offX / away) * rock.radius;
-      craft.z = rock.z + (offZ / away) * rock.radius;
-      craft.speed *= 1 - 1.5 * seconds;
-    }
-    return null;
-  }
-
-  /** Height of the land some way ahead. */
-  function ground(ahead: number) {
-    const x = craft.x + Math.cos(craft.heading) * ahead;
-    const z = craft.z + Math.sin(craft.heading) * ahead;
-    return groundAt(harbours, x, z);
-  }
-
-  return {
-    craft,
-    get destination() {
-      return destination;
-    },
-    step,
-    goTo(next) {
-      destination = next;
-      final = false;
-    },
-    moor(id) {
-      swing = 0;
-      const harbour = find(id);
-      if (!harbour) return;
-      const { x, z } = harbour.berths[kind];
-      Object.assign(craft, { x, y: 0, z, heading: harbour.angle, speed: 0, lean: 0 });
-      destination = null;
-      final = false;
-    },
-    place(next) {
-      Object.assign(craft, next);
-    },
-    near() {
-      let [closest, least]: [string | null, number] = [null, 7];
-      for (const { id, berths } of harbours) {
-        const distance = Math.hypot(craft.x - berths[kind].x, craft.z - berths[kind].z);
-        if (distance < least) [closest, least] = [id, distance];
-      }
-      return closest;
-    },
-  };
+  return kind === 'boat'
+    ? createBoatPilot(harbours, sea, rocks, world.water)
+    : createPlanePilot(harbours, sea, rocks, world.air);
 }
 
 export const groundAt = (harbours: Harbour[], x: number, z: number) =>

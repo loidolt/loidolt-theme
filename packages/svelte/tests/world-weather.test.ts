@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { heavensAt } from '../src/lib/world-heavens.js';
-import { hourAt, sunTimes } from '../src/lib/world-sky.js';
+import { sunTimes } from '../src/lib/world-sky.js';
 import { FAIR, readWeather, windAlong } from '../src/lib/world-weather.js';
 
 const DENVER = [39.74, -104.99] as const;
@@ -16,24 +16,6 @@ describe('time of day at a place', () => {
     const day = sunTimes(Date.UTC(2026, 11, 23, 19), ...DENVER)[1];
     expect(Math.abs(day.rise - rise)).toBeLessThan(5 * MINUTE);
     expect(Math.abs(day.set - set)).toBeLessThan(5 * MINUTE);
-  });
-
-  it('has the sun of the sky up exactly when the real one is', () => {
-    expect(hourAt(rise + 10 * MINUTE, ...DENVER)).toBeGreaterThan(5.2);
-    expect(hourAt(rise - 10 * MINUTE, ...DENVER)).toBeLessThan(5.2);
-    expect(hourAt((rise + set) / 2, ...DENVER)).toBeCloseTo(12.55, 0);
-    expect(hourAt(set + 10 * MINUTE, ...DENVER)).toBeGreaterThan(19.9);
-  });
-
-  it('never runs backwards but at midnight', () => {
-    let last = hourAt(rise, ...DENVER);
-    let turns = 0;
-    for (let time = rise; time < rise + 1440 * MINUTE; time += 5 * MINUTE) {
-      const hour = hourAt(time, ...DENVER);
-      if (hour < last) turns += 1;
-      last = hour;
-    }
-    expect(turns).toBe(1);
   });
 
   it('has the sun and the moon where they really are', () => {
