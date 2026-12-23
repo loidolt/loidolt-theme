@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
 import { createTerrain } from '../src/lib/terrain.js';
@@ -15,28 +15,32 @@ const layers = createTerrain({
   detail: 48,
   spread: 0.37,
 }).layers.map((path) => readLoops(path));
-const kinds: WorldPlace['kind'][] = ['project', 'project', 'cabin', 'mailbox', 'flag', 'map'];
-const places = kinds.map((kind) => ({ kind }));
+const places: Pick<WorldPlace, 'kind' | 'items'>[] = [
+  { kind: 'workshop', items: [{ id: 'lamp', label: 'Lamp', href: '#' }] },
+  { kind: 'cabin' },
+  { kind: 'post' },
+  { kind: 'lighthouse' },
+  { kind: 'observatory' },
+];
 
 describe('findSpots', () => {
-  const { spots, spare } = findSpots(layers, places, 20);
+  const { spots, spare } = findSpots(layers, places, 20, 30);
 
-  it('puts every place on land, apart from the others', () => {
+  it('puts every building on land, apart from the others', () => {
     for (const [index, spot] of spots.entries()) {
-      expect(isInside(layers[0], spot.x, spot.z)).toBe(true);
+      expect(isInside(layers[0], (spot.x / 30) * 20, (spot.z / 30) * 20)).toBe(true);
       for (const other of spots.slice(index + 1)) {
         expect(Math.hypot(spot.x - other.x, spot.z - other.z)).toBeGreaterThan(2);
       }
     }
   });
 
-  it('flies the flag highest and keeps the mailbox lowest', () => {
-    const levels = spots.map(({ level }) => level);
-    expect(levels[4]).toBe(Math.max(...levels));
-    expect(levels[3]).toBe(Math.min(...levels));
+  it('puts the post by the near shore', () => {
+    expect(spots[2].z).toBeGreaterThan(0);
+    expect(spots[2].level).toBeLessThanOrEqual(2);
   });
 
-  it('leaves room around places for trees', () => {
+  it('leaves room around buildings for trees', () => {
     expect(spare.length).toBeGreaterThan(0);
     for (const tree of spare) {
       for (const spot of spots) {
@@ -45,51 +49,79 @@ describe('findSpots', () => {
     }
   });
 
+  it('leaves the ground free that it is told to', () => {
+    const [{ x, z }] = spots;
+    const [moved] = findSpots(layers, places, 0, 30, [[x, z]]).spots;
+    expect(Math.hypot(moved.x - x, moved.z - z)).toBeGreaterThan(1);
+  });
+
   it('is the same every time', () => {
-    expect(findSpots(layers, places, 20)).toEqual({ spots, spare });
+    expect(findSpots(layers, places, 20, 30)).toEqual({ spots, spare });
   });
 });
 
-describe('IslandWorld', () => {
+/** jsdom has no 3D, so this is what people get whose browser can't show the islands. */
+describe('IslandWorld without 3D', () => {
   const islands: WorldIsland[] = [
-    { id: 'home', name: 'Home', visitHref: '?visit=home', places: [] },
+    { id: 'home', name: 'Home', places: [] },
     {
       id: 'ann',
       name: 'Ann',
-      visitHref: '?visit=ann',
       href: 'https://ann.example.com/',
       external: true,
       places: [
-        { id: 'about', label: 'About', href: 'https://ann.example.com/about', kind: 'cabin' },
+        {
+          id: 'shop',
+          label: 'Woodworking',
+          href: 'https://ann.example.com/shop',
+          kind: 'sawmill',
+          items: [{ id: 'lamp', label: 'Reading lamp', href: 'https://ann.example.com/lamp' }],
+        },
       ],
     },
   ];
-  const props = { islands, title: 'Family', homeHref: '/' };
+  const props = {
+    islands,
+    title: 'Family',
+    hrefFor: (path: string | null) => (path ? `?visit=${path}` : '/'),
+  };
 
-  it('lists the islands as links', () => {
+  it('says so, and lists everything as links', async () => {
     render(IslandWorld, props);
-    const list = within(screen.getByRole('navigation', { name: 'Islands' }));
-    expect(list.getByRole('link', { name: 'Ann' })).toHaveAttribute('href', '?visit=ann');
+    expect(await screen.findByText(/3D islands can't be shown/)).toBeInTheDocument();
+    const list = within(screen.getByRole('navigation', { name: 'Everything on the islands' }));
+    for (const [name, href] of [
+      ['Ann', 'https://ann.example.com/'],
+      ['Woodworking', 'https://ann.example.com/shop'],
+      ['Reading lamp', 'https://ann.example.com/lamp'],
+    ]) {
+      const link = list.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('data-sveltekit-reload');
+    }
+    expect(list.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('lists the places of the island being visited, and moves on to its name', async () => {
-    const { rerender } = render(IslandWorld, props);
-    await rerender({ visiting: 'ann' });
-    const about = screen.getByRole('link', { name: 'About' });
-    expect(about).toHaveAttribute('href', 'https://ann.example.com/about');
-    expect(about).toHaveAttribute('data-sveltekit-reload');
-    expect(screen.getByRole('link', { name: 'All islands' })).toHaveAttribute('href', '/');
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Ann' })).toHaveFocus());
+  it('shows what is being visited, with the way back out of it', () => {
+    render(IslandWorld, { ...props, visiting: 'ann/shop/lamp' });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Reading lamp');
+    expect(screen.getByRole('link', { name: 'Read about it: Reading lamp' })).toHaveAttribute(
+      'href',
+      'https://ann.example.com/lamp'
+    );
+    const trail = within(screen.getByRole('navigation', { name: 'Where you are' }));
+    expect(trail.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/',
+      '?visit=ann',
+      '?visit=ann/shop',
+    ]);
   });
 
-  it('shows all islands for an unknown one', () => {
-    render(IslandWorld, { ...props, visiting: 'nobody' });
+  it('shows what is around something unknown', async () => {
+    const { rerender } = render(IslandWorld, { ...props, visiting: 'nobody' });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Family');
-  });
-
-  it('says so when there is no 3D, and keeps the list', async () => {
-    render(IslandWorld, props);
-    expect(await screen.findByText(/3D view can't be shown/)).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Ann' })).toHaveLength(1);
+    await rerender({ visiting: 'ann/gone' });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ann');
   });
 });

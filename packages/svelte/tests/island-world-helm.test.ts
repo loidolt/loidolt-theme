@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
+import type { BoatReading, PlaneReading } from '../src/lib/world-pilot.js';
 import type { WorldStage } from '../src/lib/world-stage.js';
 
 /** jsdom cannot draw the sea, so these tests stand in for it. */
@@ -11,38 +12,155 @@ const { stage, sea } = vi.hoisted(() => ({
     turn: vi.fn(),
     zoom: vi.fn(),
     reset: vi.fn(),
-    setInset: vi.fn(),
+    setMargins: vi.fn(),
+    setCalm: vi.fn(),
     recolor: vi.fn(),
     drive: vi.fn(),
     steer: vi.fn(),
-    reading: vi.fn(() => null),
-    log: vi.fn(() => null),
+    reading: vi.fn((): PlaneReading | null => null),
+    log: vi.fn((): BoatReading | null => null),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
     live: vi.fn(),
     setWeather: vi.fn(),
     destroy: vi.fn(),
   } satisfies WorldStage,
-  sea: { onnear: (_island: string | null) => {} },
+  sea: {
+    onnear: (_island: string | null) => {},
+    onpick: (_path: string | null) => {},
+    ondrift: (_path: string | null) => {},
+  },
 }));
 vi.mock('../src/lib/world-stage.js', () => ({
   createWorldStage: async (_: HTMLElement, options: typeof sea) => {
-    sea.onnear = options.onnear;
+    Object.assign(sea, options);
     return stage;
   },
 }));
 
-beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+/** jsdom doesn't follow links, so this is where the last one would have led. */
+let followed: string | null = null;
+const follow = (event: MouseEvent) => {
+  const link = (event.target as Element).closest('a');
+  if (!link || event.defaultPrevented) return;
+  event.preventDefault();
+  followed = link.getAttribute('href');
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  followed = null;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  window.addEventListener('click', follow);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.removeEventListener('click', follow);
+});
 
 const props = {
   islands: [
-    { id: 'home', name: 'Home', visitHref: '?visit=home', places: [] },
-    { id: 'ann', name: 'Ann', visitHref: '?visit=ann', places: [] },
+    { id: 'home', name: 'Home', places: [] },
+    {
+      id: 'ann',
+      name: 'Ann',
+      places: [
+        {
+          id: 'shop',
+          label: 'Woodworking',
+          href: '/shop',
+          kind: 'sawmill' as const,
+          items: [{ id: 'lamp', label: 'Reading lamp', href: '/lamp' }],
+        },
+        { id: 'about', label: 'About', href: '/about', kind: 'cabin' as const },
+      ],
+    },
   ],
   title: 'Family',
-  homeHref: '/',
+  hrefFor: (path: string | null) => (path ? `?visit=${path}` : '/'),
 };
+const label = (name: string) => screen.findByRole('link', { name });
+
+describe('getting around IslandWorld', () => {
+  it('names what lies ahead, and what is beside it', async () => {
+    const { rerender } = render(IslandWorld, props);
+    const islands = within(await screen.findByRole('navigation', { name: 'Islands' }));
+    expect(islands.getAllByRole('link').map((link) => link.textContent)).toEqual(['Home', 'Ann']);
+    await rerender({ visiting: 'ann' });
+    const inside = within(screen.getByRole('navigation', { name: 'In Ann' }));
+    expect(inside.getByRole('link', { name: 'Woodworking' })).toHaveAttribute(
+      'href',
+      '?visit=ann/shop'
+    );
+    const others = within(screen.getByRole('navigation', { name: 'Other islands' }));
+    expect(others.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '?visit=home');
+  });
+
+  it('goes to what is pressed in the picture, and reads on from its name', async () => {
+    const { rerender } = render(IslandWorld, props);
+    await label('Ann');
+    sea.onpick('ann/shop');
+    expect(followed).toBe('?visit=ann/shop');
+    await rerender({ visiting: 'ann/shop' });
+    expect(stage.visit).toHaveBeenLastCalledWith('ann/shop');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Woodworking' })).toHaveFocus());
+  });
+
+  it('leaves the focus alone when someone only moved the view, but says where they are', async () => {
+    const { rerender } = render(IslandWorld, props);
+    const zoom = await screen.findByRole('button', { name: 'Zoom in' });
+    zoom.focus();
+    sea.ondrift('ann');
+    expect(followed).toBe('?visit=ann');
+    await rerender({ visiting: 'ann' });
+    expect(zoom).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((each) => each.textContent)).toContain('Ann')
+    );
+  });
+
+  it('goes one step out on Escape', async () => {
+    render(IslandWorld, { ...props, visiting: 'ann/shop' });
+    await label('Reading lamp');
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(followed).toBe('?visit=ann');
+  });
+
+  it('leads from one to the next', async () => {
+    render(IslandWorld, { ...props, visiting: 'ann/about' });
+    for (const name of ['Previous: Woodworking', 'Next: Woodworking']) {
+      expect(await label(name)).toHaveAttribute('href', '?visit=ann/shop');
+    }
+  });
+
+  it('marks what has the pointer or the focus', async () => {
+    render(IslandWorld, props);
+    const ann = await label('Ann');
+    await fireEvent.pointerEnter(ann);
+    expect(stage.highlight).toHaveBeenLastCalledWith('ann');
+    await fireEvent.pointerLeave(ann);
+    expect(stage.highlight).toHaveBeenLastCalledWith(null);
+    await fireEvent.focus(ann);
+    expect(stage.highlight).toHaveBeenLastCalledWith('ann');
+  });
+
+  it('can be told to keep still', async () => {
+    render(IslandWorld, props);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Pause motion' }));
+    expect(stage.setCalm).toHaveBeenLastCalledWith(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Play motion' }));
+    expect(stage.setCalm).toHaveBeenLastCalledWith(false);
+  });
+});
+
 const takeHelm = async (name = 'Sail the boat') => {
   render(IslandWorld, props);
   await fireEvent.click(await screen.findByRole('button', { name }));
@@ -81,6 +199,96 @@ describe('the helm of IslandWorld', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Dock at Ann' }));
     await fireEvent.keyDown(helm, { key: 'Enter', code: 'Enter' });
     expect(stage.sailTo.mock.calls).toEqual([['ann'], ['ann']]);
+  });
+
+  it('sends the vehicle to an island whose name is pressed', async () => {
+    await takeHelm();
+    await fireEvent.click(await label('Ann'));
+    expect(stage.sailTo).toHaveBeenLastCalledWith('ann');
+    expect(followed).toBeNull();
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((each) => each.textContent)).toContain(
+        'Sailing to Ann'
+      )
+    );
+  });
+
+  it('steers on after a press on a button, but leaves the keyboard where it is', async () => {
+    const helm = await takeHelm();
+    const zoom = screen.getByRole('button', { name: 'Zoom in' });
+    zoom.focus();
+    await fireEvent.click(zoom, { detail: 0 });
+    expect(zoom).toHaveFocus();
+    await fireEvent.click(zoom, { detail: 1 });
+    await waitFor(() => expect(helm).toHaveFocus());
+  });
+
+  it('stops on Escape from anywhere in it', async () => {
+    await takeHelm();
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Zoom in' }), { key: 'Escape' });
+    expect(stage.drive).toHaveBeenLastCalledWith(null);
+  });
+
+  it('flies with power, rudder and yoke', async () => {
+    const helm = await takeHelm('Fly the Cessna');
+    await fireEvent.keyDown(helm, { key: 'w', code: 'KeyW' });
+    await fireEvent.keyDown(helm, { key: 'a', code: 'KeyA' });
+    await fireEvent.keyDown(helm, { key: 'ArrowRight', code: 'ArrowRight' });
+    const flown = { turn: 1, push: 0, power: 1, rudder: -1, throttle: undefined };
+    expect(stage.steer).toHaveBeenLastCalledWith(flown);
+    await fireEvent.keyUp(helm, { key: 'w', code: 'KeyW' });
+    await fireEvent.keyUp(helm, { key: 'a', code: 'KeyA' });
+    expect(stage.steer).toHaveBeenLastCalledWith({ ...flown, power: 0, rudder: undefined });
+  });
+
+  it('has a power lever that is only sent while someone holds it', async () => {
+    await takeHelm('Fly the Cessna');
+    const lever = screen.getByRole('slider', { name: 'Power' });
+    await fireEvent.pointerDown(lever);
+    await fireEvent.input(lever, { target: { value: '0.6' } });
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.6 }));
+    await fireEvent.pointerUp(lever);
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }));
+    // With the keyboard there is nothing to let go of.
+    await fireEvent.input(lever, { target: { value: '0.7' } });
+    expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: 0.7 }));
+    await waitFor(() =>
+      expect(stage.steer).toHaveBeenLastCalledWith(expect.objectContaining({ throttle: undefined }))
+    );
+  });
+
+  it('gives a plane its real controls, and remembers that', async () => {
+    const helm = await takeHelm('Fly the Cessna');
+    await fireEvent.click(screen.getByRole('switch', { name: 'Real controls' }));
+    await fireEvent.keyDown(helm, { key: 'ArrowDown', code: 'ArrowDown' });
+    for (const shiftKey of [false, false, true]) {
+      await fireEvent.keyDown(helm, { key: 'f', code: 'KeyF', shiftKey });
+    }
+    expect(stage.steer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ real: true, push: -1, flaps: 0.5 })
+    );
+    cleanup();
+    await takeHelm('Fly the Cessna');
+    expect(screen.getByRole('switch', { name: 'Real controls' })).toBeChecked();
+  });
+
+  it('shows the instruments', async () => {
+    stage.reading.mockReturnValue({
+      airspeed: 71.6,
+      altitude: 212,
+      climb: 480,
+      heading: 7,
+      throttle: 1,
+      flaps: 0,
+      slip: 0,
+      stall: false,
+      mishap: false,
+    } as PlaneReading);
+    await takeHelm('Fly the Cessna');
+    expect(await screen.findByText('Airspeed')).toBeInTheDocument();
+    expect(screen.getByText('72')).toBeInTheDocument();
+    expect(screen.getByText('210')).toBeInTheDocument();
+    stage.reading.mockReturnValue(null);
   });
 
   it('moves on to the next time of day', async () => {

@@ -1,12 +1,13 @@
 import { createTerrain } from './terrain.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
-import type { WorldIsland, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
+import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
 import { BOAT } from './world-boat.js';
 import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
 import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
 import { buildPine, buildRock, rise, shapeLand, type Cover } from './world-land.js';
 import {
+  angleTo,
   clamp,
   createPilot,
   groundAt,
@@ -16,9 +17,18 @@ import {
   type Helm,
   type Pilot,
   type BoatReading,
-  PlaneReading,
+  type PlaneReading,
   type Rock,
 } from './world-pilot.js';
+import {
+  buildPlace,
+  ITEM_SIZE,
+  MOST_ITEMS,
+  placeRadius,
+  showItem,
+  type BuiltPlace,
+  type PlaceKit,
+} from './world-places.js';
 import { createFloat, type Hull } from './world-float.js';
 import { createSea } from './world-sea.js';
 import { shoreMap } from './world-shore.js';
@@ -27,21 +37,24 @@ import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
+import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
 import { buildBuoy, buildDock, buildPlane, buildSock, buildStreamer } from './world-vehicles.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
 import { createWind } from './world-wind.js';
 
 export interface WorldStageOptions {
   islands: WorldIsland[];
-  /** Holds one element per `data-label`: an island's id, or `island/place`. */
+  /** Holds one element per `data-label`, which is the path of what it names. */
   labels: () => HTMLElement | null;
   /** Cuts between views instead of flying, and stills the water. */
   calm: boolean;
   /** Whose time of day it is. Without one, time passes as someone travels. */
   location?: WorldLocation | null;
-  /** Someone picked an island, or a place on the island they are visiting. */
-  onpick: (island: string, place: string | null) => void;
-  onhover: (island: string | null, place: string | null) => void;
+  /** Someone picked something, or the space around it, which leads back out. */
+  onpick: (path: string | null) => void;
+  /** Someone moved the view until it was of something else. It is there already. */
+  ondrift: (path: string | null) => void;
+  onhover: (path: string | null) => void;
   /** Someone pressed the boat or the plane. */
   onboard: (vehicle: WorldVehicle) => void;
   /** The island whose dock the vehicle is close to has changed. */
@@ -50,12 +63,23 @@ export interface WorldStageOptions {
   ondock: (island: string) => void;
 }
 
+/** What covers the picture, in pixels from its edges. */
+export interface Margins {
+  left: number;
+  top: number;
+  bottom: number;
+  /** Boxes that labels keep clear of: left, top, right and bottom. */
+  taken: Array<[number, number, number, number]>;
+}
+
 export interface WorldStage {
-  /** Goes to an island, one place on it, or back out to the whole sea. */
-  visit(island: string | null, place?: string | null): void;
-  highlight(island: string | null, place?: string | null): void;
-  /** Pixels on the left that something else covers, so the view centres in what is left. */
-  setInset(pixels: number): void;
+  /** Goes to `island`, `island/place` or `island/place/item`, or back out to the whole sea. */
+  visit(path: string | null): void;
+  highlight(path: string | null): void;
+  /** So that the view centres in what is left. */
+  setMargins(margins: Margins): void;
+  /** Stills everything that moves by itself, or lets it go on. */
+  setCalm(calm: boolean): void;
   turn(radians: number): void;
   zoom(factor: number): void;
   reset(): void;
@@ -82,8 +106,11 @@ type Point = [number, number];
 /** The contour drawing's own units, and how many world units a small island's square covers. */
 const DRAWING = 1000;
 const SPAN = 20;
-/** An island grows with what stands on it, so its places never crowd each other. */
-const spanFor = (places: number) => Math.min(32, 17 + places * 0.65);
+/** An island grows with what stands on it, so its buildings never crowd each other. */
+const spanFor = (places: WorldPlace[]) =>
+  Math.min(38, 14 + places.reduce((sum, place) => sum + radiusOf(place), 0));
+const radiusOf = ({ kind, items }: Pick<WorldPlace, 'kind' | 'items'>) =>
+  placeRadius(kind, Math.min(MOST_ITEMS, items?.length ?? 0));
 /** Height of one layer. */
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
@@ -169,10 +196,8 @@ const area = (loop: Point[]) =>
 export interface Spot {
   x: number;
   z: number;
-  /** Layers under it. */
+  /** Layers under it, on average. */
   level: number;
-  /** Lowest layer under its edge: what a base has to reach down to. */
-  foot: number;
 }
 
 /**
@@ -210,106 +235,78 @@ function levelMap(layers: Point[][][], span: number): (x: number, z: number) => 
 }
 
 /**
- * Finds a spot for each place: level ground, apart from the others, and where its kind belongs —
- * a flag at the summit, a mailbox by the shore. Always the same for the same island and places.
+ * Finds a spot for each place: level ground, apart from the others, and where its kind belongs.
+ * Always the same for the same island and places.
  */
 export function findSpots(
   layers: Point[][][],
-  places: Pick<WorldPlace, 'kind'>[],
+  places: Pick<WorldPlace, 'kind' | 'items'>[],
   extra = 0,
   span = SPAN,
   /** Ground to leave free, such as where a dock comes ashore. */
   free: Point[] = []
 ): { spots: Spot[]; spare: Spot[] } {
   const levelAt = levelMap(layers, span);
-  const candidates: Array<Spot & { flat: boolean; here: number }> = [];
+  const taken = free.map(([x, z]) => ({ x, z, radius: 1 }));
+  const candidates: Array<{ x: number; z: number; here: number }> = [];
   for (let index = 0; index < 900; index += 1) {
     const radius = (Math.sqrt(index / 900) * span) / 2;
     const angle = index * 2.399963;
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
-    const level = levelAt(x, z);
-    if (level === 0) continue;
-    let foot = level;
-    let top = level;
-    for (let step = 0; step < 6; step += 1) {
-      const edge = levelAt(x + Math.cos(step * 1.047) * 0.8, z + Math.sin(step * 1.047) * 0.8);
-      foot = Math.min(foot, edge);
-      top = Math.max(top, edge);
-    }
-    if (foot === 0) continue;
-    candidates.push({ x, z, level: top, foot, flat: top === foot, here: level });
+    const [x, z] = [Math.cos(angle) * radius, Math.sin(angle) * radius];
+    const here = levelAt(x, z);
+    if (here > 0) candidates.push({ x, z, here });
   }
 
-  const taken: Spot[] = free.map(([x, z]) => ({ x, z, level: 0, foot: 0 }));
-  const clearance = (spot: Spot) =>
-    taken.reduce(
-      (least, other) => Math.min(least, Math.hypot(spot.x - other.x, spot.z - other.z)),
-      9
-    );
-  const pick = (score: (spot: (typeof candidates)[number]) => number): Spot => {
-    let best = candidates[0];
+  function pick(kind: WorldPlace['kind'], radius: number): Spot {
+    let best: Spot = { x: 0, z: 0, level: 1 };
     let most = -Infinity;
-    for (const candidate of candidates) {
-      const value = score(candidate) - (clearance(candidate) < 2.4 ? 100 : 0);
-      if (value > most) [best, most] = [candidate, value];
+    for (const { x, z, here } of candidates) {
+      const around = Array.from({ length: 8 }, (_, step) =>
+        levelAt(x + Math.cos(step * 0.785) * radius, z + Math.sin(step * 0.785) * radius)
+      );
+      const level = Math.round((around.reduce((sum, each) => sum + each, here) / 9) * 2) / 2;
+      const steep = Math.max(...around, here) - Math.min(...around, here);
+      const wet = around.filter((each) => each === 0).length;
+      const crowded = taken.reduce(
+        (sum, each) => sum + Math.max(0, radius + each.radius - Math.hypot(x - each.x, z - each.z)),
+        0
+      );
+      let score = -steep - wet * 3 - crowded * 40 + z * 0.12;
+      // By the near shore, where whoever arrives sees it first.
+      if (kind === 'post') score += z * 0.5 - level;
+      // Out on a point.
+      if (kind === 'lighthouse') score += Math.hypot(x, z) * 0.5;
+      if (score > most) [best, most] = [{ x, z, level: Math.max(1, level) }, score];
     }
-    const spot = {
-      x: best?.x ?? 0,
-      z: best?.z ?? 0,
-      level: best?.level ?? 0,
-      foot: best?.foot ?? 0,
-    };
-    taken.push(spot);
-    return spot;
-  };
+    taken.push({ x: best.x, z: best.z, radius });
+    return best;
+  }
 
   const spots: Spot[] = new Array(places.length);
-  // Those with a place of their own choose first.
+  // The largest choose first: they are the hardest to find room for.
   const order = places
-    .map((place, index) => ({ kind: place.kind, index }))
-    .sort((a, b) => rank(a.kind) - rank(b.kind) || a.index - b.index);
-  for (const { kind, index } of order) {
-    spots[index] = pick((spot) => {
-      const level = Number(spot.flat) * 2 - (spot.level - spot.foot);
-      if (kind === 'flag') return spot.level * 3 + level;
-      // The near shore, where whoever arrives sees it first.
-      if (kind === 'mailbox') return -spot.level * 3 + level + spot.z * 0.8;
-      return level + Math.min(clearance(spot), 4.5) + spot.z * 0.12;
-    });
-  }
+    .map((place, index) => ({ kind: place.kind, radius: radiusOf(place), index }))
+    .sort((a, b) => b.radius - a.radius || a.index - b.index);
+  for (const { kind, radius, index } of order) spots[index] = pick(kind, radius);
+
   const spare: Spot[] = [];
   for (let index = 0; index < extra; index += 1) {
     const open = candidates.filter(
-      (spot) =>
-        spot.level > 1 &&
-        spot.level < layers.length &&
+      ({ x, z, here }) =>
+        here > 1 &&
+        here < layers.length &&
         [0, 1.57, 3.14, 4.71].every(
-          (turn) =>
-            levelAt(spot.x + Math.cos(turn) * 0.3, spot.z + Math.sin(turn) * 0.3) === spot.here
+          (turn) => levelAt(x + Math.cos(turn) * 0.3, z + Math.sin(turn) * 0.3) === here
         ) &&
-        taken.every((other) => Math.hypot(spot.x - other.x, spot.z - other.z) > 1.6) &&
-        spare.every((other) => Math.hypot(spot.x - other.x, spot.z - other.z) > 0.5)
+        taken.every((other) => Math.hypot(x - other.x, z - other.z) > other.radius + 0.7) &&
+        spare.every((other) => Math.hypot(x - other.x, z - other.z) > 0.5)
     );
     if (open.length === 0) break;
     const { x, z, here } = open[(index * 37) % open.length];
-    spare.push({ x, z, level: here, foot: here });
+    spare.push({ x, z, level: here });
   }
   return { spots, spare };
 }
-
-/** Where a label hangs above each kind. */
-const HEIGHTS: Record<WorldPlace['kind'], number> = {
-  project: 2.3,
-  cabin: 2.1,
-  workshop: 1.8,
-  lighthouse: 3,
-  flag: 3.1,
-  map: 2.6,
-  mailbox: 2,
-};
-
-const rank = (kind: WorldPlace['kind']) => (kind === 'flag' ? 0 : kind === 'mailbox' ? 1 : 2);
 
 /**
  * Paints the scene uses, as CSS, so presets reach into the world too. The base colours rather than
@@ -357,7 +354,8 @@ export async function createWorldStage(
   options: WorldStageOptions
 ): Promise<WorldStage> {
   const { THREE, GLTFLoader, RoomEnvironment } = await loadThree();
-  const { islands, labels, calm } = options;
+  const { islands, labels } = options;
+  let { calm } = options;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
   let quality = guessQuality();
@@ -376,7 +374,6 @@ export async function createWorldStage(
   renderer.shadowMap.autoUpdate = false;
   container.append(renderer.domElement);
   const canvas: HTMLCanvasElement = renderer.domElement;
-  canvas.style.touchAction = 'pan-y';
 
   const scene = new THREE.Scene();
   /** Something for metal to mirror. Only models have any, so nothing else pays for it. */
@@ -410,8 +407,8 @@ export async function createWorldStage(
   const foam = new THREE.Color();
 
   const { cover, amount: covered } = createCover(THREE);
-  function material(css: string, palette?: string, grained = false) {
-    const key = `${palette ?? ''}|${css}|${grained}`;
+  function material(css: string, palette?: string, grained = false, indoors = false) {
+    const key = `${palette ?? ''}|${css}|${grained}|${indoors}`;
     if (!cache.has(key)) {
       const made = new THREE.MeshStandardMaterial({
         roughness: 0.95,
@@ -419,13 +416,13 @@ export async function createWorldStage(
         flatShading: true,
         vertexColors: grained,
       });
-      cover(made);
+      if (!indoors) cover(made);
       cache.set(key, made);
       painted.push({ material: made, css, palette });
     }
     return cache.get(key);
   }
-  const paint = (name: Paint) => material(PAINTS[name]);
+  const paint = (name: Paint, indoors = false) => material(PAINTS[name], undefined, false, indoors);
 
   // Of their own, because the wind moves everything that is made of them.
   const needle = sway(material(PAINTS.leaf, 'needle'), wind);
@@ -511,31 +508,11 @@ export async function createWorldStage(
     made.receiveShadow = true;
     return made;
   };
-  const box = (w: number, h: number, d: number, name: Paint, x = 0, y = 0, z = 0) =>
-    mesh(new THREE.BoxGeometry(w, h, d), paint(name), x, y + h / 2, z);
-  const rod = (radius: number, h: number, name: Paint, x = 0, y = 0, z = 0) =>
-    mesh(new THREE.CylinderGeometry(radius, radius, h, 12), paint(name), x, y + h / 2, z);
 
   const lamps = createLamps(THREE, sky);
   const { lamp, glow } = lamps;
   /** Where smoke comes out. */
   const mouths: any[] = [];
-
-  function roof(width: number, height: number, depth: number, name: Paint, y: number) {
-    const gable = new THREE.Shape([
-      new THREE.Vector2(-width / 2, 0),
-      new THREE.Vector2(width / 2, 0),
-      new THREE.Vector2(0, height),
-    ]);
-    const made = mesh(
-      new THREE.ExtrudeGeometry(gable, { depth, bevelEnabled: false }),
-      paint(name),
-      0,
-      y,
-      -depth / 2
-    );
-    return made;
-  }
 
   function chart(seed: string, levels: number, span: number, detail: number) {
     const terrain = createTerrain({
@@ -593,138 +570,26 @@ export async function createWorldStage(
     });
   }
 
-  function build(place: WorldPlace, slot: Slot) {
-    const group = new THREE.Group();
-    const add = (...parts: any[]) => group.add(...parts);
-    if (place.kind === 'cabin') {
-      add(box(1.5, 0.9, 1.1, 'wood'), roof(1.8, 0.75, 1.35, 'accent', 0.9));
-      add(
-        box(0.28, 0.75, 0.24, 'paper', 0.42, 1.05, -0.2),
-        box(0.3, 0.58, 0.05, 'ink', -0.35, 0, 0.56)
-      );
-      add(mesh(new THREE.BoxGeometry(0.36, 0.32, 0.05), lamp(), 0.3, 0.5, 0.56));
-      add(mesh(new THREE.BoxGeometry(0.05, 0.32, 0.36), lamp(), 0.76, 0.5, 0));
-      glow(group, 0.3, 0.5, 0.75, 1.5, 1.8);
-      const mouth = new THREE.Object3D();
-      mouth.position.set(0.42, 1.8, -0.2);
-      add(mouth);
-      mouths.push(mouth);
-    } else if (place.kind === 'flag') {
-      add(rod(0.05, 2.7, 'paper'));
-      const sheet = new THREE.PlaneGeometry(1.15, 0.7, 12, 2);
-      sheet.translate(0.575, 0, 0);
-      const banner = mesh(sheet, fabric, 0, 2.3);
-      // Its shadow would stay where it is while the flag flies.
-      banner.castShadow = false;
-      vanes.push(banner);
-      add(banner, mesh(new THREE.SphereGeometry(0.1, 12, 8), paint('wood'), 0, 2.75));
-    } else if (place.kind === 'map') {
-      const head = mesh(new THREE.SphereGeometry(0.55, 24, 16), paint('accent'), 0, 1.75);
-      const tip = mesh(new THREE.ConeGeometry(0.47, 1.35, 24), paint('accent'), 0, 0.78);
-      tip.rotation.x = Math.PI;
-      add(head, tip, mesh(new THREE.SphereGeometry(0.24, 16, 12), paint('paper'), 0, 1.78, 0.4));
-    } else if (place.kind === 'mailbox') {
-      add(rod(0.07, 0.95, 'bark'), box(0.62, 0.32, 0.9, 'accent', 0, 0.95));
-      const lid = mesh(
-        new THREE.CylinderGeometry(0.31, 0.31, 0.9, 16, 1, false, 0, Math.PI),
-        paint('accent'),
-        0,
-        1.27
-      );
-      lid.rotation.set(Math.PI / 2, -Math.PI / 2, 0, 'XYZ');
-      lid.rotation.set(-Math.PI / 2, 0, 0);
-      lid.rotateY(-Math.PI / 2);
-      add(
-        lid,
-        box(0.04, 0.42, 0.06, 'paper', 0.34, 1.15, 0.1),
-        box(0.04, 0.16, 0.24, 'paper', 0.34, 1.5, 0.18)
-      );
-    } else if (place.kind === 'workshop') {
-      add(box(1.8, 0.95, 1.2, 'slate'));
-      for (const x of [-0.6, 0, 0.6]) {
-        const tooth = new THREE.Shape([
-          new THREE.Vector2(-0.3, 0),
-          new THREE.Vector2(0.3, 0),
-          new THREE.Vector2(-0.3, 0.45),
-        ]);
-        add(
-          mesh(
-            new THREE.ExtrudeGeometry(tooth, { depth: 1.2, bevelEnabled: false }),
-            paint('paper'),
-            x,
-            0.95,
-            -0.6
-          )
-        );
-      }
-      add(
-        mesh(new THREE.BoxGeometry(0.8, 0.55, 0.05), lamp(), -0.3, 0.42, 0.61),
-        box(0.36, 0.7, 0.05, 'ink', 0.5, 0, 0.61)
-      );
-    } else if (place.kind === 'lighthouse') {
-      add(mesh(new THREE.CylinderGeometry(0.3, 0.48, 1.9, 20), paint('paper'), 0, 0.95));
-      add(mesh(new THREE.CylinderGeometry(0.375, 0.42, 0.45, 20), paint('accent'), 0, 1.05));
-      add(
-        rod(0.42, 0.08, 'ink', 0, 1.9),
-        mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 16), lamp(0xffe2a0), 0, 2.18)
-      );
-      add(mesh(new THREE.ConeGeometry(0.36, 0.36, 10), paint('accent'), 0, 2.55));
-      glow(group, 0, 2.18, 0, 5.5, 5);
-      add(lamps.sweep(2.18));
-    } else {
-      // Something someone made, on a stand like in a museum.
-      add(mesh(new THREE.CylinderGeometry(1, 1.06, 0.2, 9), paint('wood'), 0, 0.1));
-      const stand = new THREE.Group();
-      stand.position.y = 0.2;
-      add(stand);
-      slot.stand = stand;
-      if (place.model && place.poster) {
-        // From afar a still of the model does; the model itself comes when someone visits.
-        picture(place.poster, (map) => {
-          if (slot.furnished) return map.dispose();
-          const still = new THREE.Sprite(new THREE.SpriteMaterial({ map }));
-          still.scale.set(3.1, (3.1 * map.image.height) / map.image.width, 1);
-          still.position.y = 0.95;
-          stand.add(still);
-        });
-      } else if (place.image) {
-        stand.add(
-          box(1.7, 1.3, 0.08, 'wood', 0, 0.12),
-          box(0.08, 0.2, 0.3, 'bark', -0.6),
-          box(0.08, 0.2, 0.3, 'bark', 0.6)
-        );
-        picture(place.image, (map) => {
-          const ratio = map.image.width / map.image.height / (1.54 / 1.14);
-          map.repeat.set(Math.min(1, 1 / ratio), Math.min(1, ratio));
-          map.offset.set((1 - map.repeat.x) / 2, (1 - map.repeat.y) / 2);
-          const print = new THREE.MeshStandardMaterial({ map, roughness: 0.7 });
-          // On both sides, because a place at the back is looked at from there.
-          for (const side of [1, -1]) {
-            const face = mesh(new THREE.PlaneGeometry(1.54, 1.14), print, 0, 0.77, side * 0.045);
-            if (side < 0) face.rotation.y = Math.PI;
-            stand.add(face);
-          }
-          sky.dress(print);
-        });
-      } else {
-        stand.add(stack(place.seed ?? place.id, place.palette ?? 'warm', 6, 2.3, 26));
-      }
-    }
-    return group;
-  }
-
-  interface Slot {
-    island: string;
-    place: WorldPlace;
+  /** Something on show in a place. */
+  interface Stand {
+    item: WorldItem;
+    path: string;
     group: any;
-    /** Where the camera looks, and where the label hangs. */
-    centre: any;
-    stand?: any;
     /** Its model is on the way, or there. */
     loaded?: boolean;
-    furnished?: boolean;
-    size: number;
-    height: number;
+    furnished?: any;
+  }
+  interface Slot {
+    island: string;
+    path: string;
+    place: WorldPlace;
+    built: BuiltPlace;
+    stands: Stand[];
+    /** Its things on show are there, or on the way. */
+    stocked: boolean;
+    /** How far open it is, and how warm its windows are: 0 to 1. */
+    open: number;
+    warmth: number;
   }
   interface Home {
     island: WorldIsland;
@@ -733,9 +598,24 @@ export async function createWorldStage(
     top: number;
     /** Points that have to be in view to see all of it. */
     reach: any[];
+    /** How far from its middle the land goes. */
+    radius: number;
   }
 
-  const kit = { THREE, mesh, paint, lamp, glow };
+  const kit: PlaceKit & { mesh: any; paint: any } = {
+    THREE,
+    mesh,
+    paint,
+    lamp,
+    glow,
+    picture,
+    relief: stack,
+    fabric,
+    vanes,
+    mouths,
+    sweep: lamps.sweep,
+    dress: sky.dress,
+  };
   let destroyed = false;
   let dirty = true;
   /** The islands' shadows have to be worked out anew. */
@@ -744,10 +624,10 @@ export async function createWorldStage(
   const harbours: Harbour[] = [];
   const outer = Math.max(1, islands.length - 1);
   // Far enough out to keep clear of the middle one and of each other.
-  const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places.length)), 0);
+  const widest = Math.max(...islands.slice(1).map(({ places }) => spanFor(places)), 0);
   // And with open water between them, or there would be nowhere to sail, take off and land.
   const ring = Math.max(
-    (spanFor(islands[0]?.places.length ?? 0) + widest) * 1.08 + CHANNEL,
+    (spanFor(islands[0]?.places ?? []) + widest) * 1.08 + CHANNEL,
     outer > 1 ? (widest * 1.2 + CHANNEL) / (2 * Math.sin(Math.PI / outer)) : 0
   );
   const pine = buildPine(THREE);
@@ -804,7 +684,7 @@ export async function createWorldStage(
 
   islands.forEach((island, index) => {
     const palette = island.palette ?? 'warm';
-    const span = spanFor(island.places.length);
+    const span = spanFor(island.places);
     const layers = chart(island.seed ?? island.id, 7, span, 48);
     const group = new THREE.Group();
     const step = (STEP * span) / SPAN;
@@ -830,7 +710,12 @@ export async function createWorldStage(
       span,
       step,
       [
-        ...spots.map(({ x, z, level }) => ({ x, z, level, radius: 1.2 })),
+        ...spots.map(({ x, z, level }, at) => ({
+          x,
+          z,
+          level,
+          radius: radiusOf(island.places[at]),
+        })),
         { x: outX * (shore - 0.9), z: outZ * (shore - 0.9), level: 1.1, radius: 0.8 },
       ],
       random
@@ -864,29 +749,54 @@ export async function createWorldStage(
 
     const slots = island.places.map((place, at): Slot => {
       const spot = spots[at];
-      const slot = { island: island.id, place, size: 1 } as Slot;
-      const made = build(place, slot);
+      const path = `${island.id}/${place.id}`;
+      const built = buildPlace(kit, place);
+      const made = built.group;
       made.position.set(spot.x, rise(spot.level, step), spot.z);
-      // Buildings turn a little toward the middle; stands face the visitor.
-      if (place.kind !== 'project') made.rotation.y = (random() - 0.5) * 0.9;
-      const reach = mesh(
-        new THREE.CylinderGeometry(1.15, 1.15, 2.4, 12),
+      // They look out to sea, and those in front a little more to whoever arrives.
+      const out = Math.atan2(spot.x, spot.z);
+      made.rotation.y = out * (Math.abs(out) > 1.9 ? 1 : 0.7);
+      const area = mesh(
+        new THREE.CylinderGeometry(built.radius * 0.8, built.radius * 0.8, built.height, 12),
         new THREE.MeshBasicMaterial(),
         0,
-        1.2
+        built.height / 2
       );
-      reach.visible = false;
-      reach.castShadow = false;
-      made.add(reach);
+      area.visible = false;
+      area.castShadow = false;
+      area.userData = { area: true };
+      made.add(area);
       made.userData = { island: island.id, place: place.id };
       group.add(made);
-      slot.group = made;
-      slot.centre = new THREE.Vector3(spot.x, rise(spot.level, step) + 1, spot.z).add(
-        group.position
-      );
-      const low = place.kind === 'project' && !place.image && !(place.model && place.poster);
-      slot.height = low ? 1.4 : HEIGHTS[place.kind];
-      return slot;
+      const stands = (place.items ?? []).slice(0, built.stands.length).map((item, index): Stand => {
+        const stand = built.stands[index];
+        stand.userData = { item: item.id };
+        const reach = mesh(
+          new THREE.BoxGeometry(ITEM_SIZE * 1.2, ITEM_SIZE * 1.3, ITEM_SIZE * 1.2),
+          new THREE.MeshBasicMaterial(),
+          0,
+          ITEM_SIZE * 0.6
+        );
+        reach.visible = false;
+        reach.castShadow = false;
+        // Next to the stand, whose contents change.
+        const holder = new THREE.Group();
+        holder.position.copy(stand.position);
+        holder.userData = { item: item.id };
+        holder.add(reach);
+        stand.parent.add(holder);
+        return { item, path: `${path}/${item.id}`, group: stand };
+      });
+      return {
+        island: island.id,
+        path,
+        place,
+        built,
+        stands,
+        stocked: false,
+        open: 0,
+        warmth: 0,
+      };
     });
 
     plant(
@@ -905,7 +815,14 @@ export async function createWorldStage(
       .filter((_, at) => at % 6 === 0)
       .map(([x, z]) => new THREE.Vector3(x * 1.05, 0, z * 1.05).add(group.position));
     reach.push(new THREE.Vector3(0, top + 3.4, 0).add(group.position));
-    homes.push({ island, group, slots, top, reach });
+    homes.push({
+      island,
+      group,
+      slots,
+      top,
+      reach,
+      radius: Math.max(...coast.map(([x, z]) => Math.hypot(x, z))),
+    });
   });
 
   const bounds = new THREE.Box3();
@@ -1031,7 +948,8 @@ export async function createWorldStage(
   const smoke = createSmoke(THREE, wind, sky.uniforms.time, scene.fog, smoking);
   if (smoking.length > 0) scene.add(smoke.smoke);
   const mist = createMist(THREE, wind, quality);
-  if (!calm) scene.add(mist.mist);
+  mist.mist.visible = !calm;
+  scene.add(mist.mist);
 
   // Gulls.
   const wing = new THREE.BufferGeometry();
@@ -1042,8 +960,9 @@ export async function createWorldStage(
   wing.computeVertexNormals();
   const feather = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   painted.push({ material: feather, css: PAINTS.foam });
-  const gulls = Array.from({ length: calm ? 0 : 7 }, (_, index) => {
+  const gulls = Array.from({ length: 7 }, (_, index) => {
     const made = new THREE.Group();
+    made.visible = false;
     const left = new THREE.Mesh(wing, feather);
     const right = new THREE.Mesh(wing, feather);
     right.scale.z = -1;
@@ -1086,18 +1005,30 @@ export async function createWorldStage(
   buoy.visible = false;
   scene.add(buoy);
 
+  // A lamp for whichever building is open. It is always there, because a scene that gains a light
+  // has to compile all its materials anew.
+  const roomLight = new THREE.PointLight(0xffd3a0, 0, 7, 1.4);
+  scene.add(roomLight);
+  const underfoot = new THREE.Mesh(
+    new THREE.RingGeometry(ITEM_SIZE * 0.56, ITEM_SIZE * 0.63, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffc46b })
+  );
+  underfoot.geometry.rotateX(-Math.PI / 2);
+  underfoot.visible = false;
+  scene.add(underfoot);
+
   Object.assign(sun.shadow.camera, { near: 1, far: 420 });
   const shaded = { x: NaN, z: NaN, reach: 0 };
   /** Keeps the shadows sharp by casting them only around what is being looked at. */
   function shadow() {
-    const close = driving() || visiting !== null;
+    const local = driving() || visiting !== null;
     // As far as the view goes, in steps, so that moving closer doesn't draw them all the time.
     const wide = driving() ? now.distance * 2.8 : visiting ? now.distance * 1.1 : world + 6;
-    const reach = close
+    const reach = local
       ? Math.min(60, Math.max(4, 1.3 ** Math.ceil(Math.log(wide) / Math.log(1.3))))
       : wide;
-    const x = close ? now.x : middle.x;
-    const z = close ? now.z : middle.z;
+    const x = local ? now.x : middle.x;
+    const z = local ? now.z : middle.z;
     const moved = Math.hypot(x - shaded.x, z - shaded.z) > reach * 0.12;
     if (!shadows && !moved && reach === shaded.reach) return;
     shadows = false;
@@ -1150,8 +1081,6 @@ export async function createWorldStage(
   /** The boat goes about by itself until someone has steered it. */
   let adrift = true;
   let helm: Helm = { turn: 0, push: 0 };
-  /** Steering by dragging, which counts next to the keys. */
-  let pull: Helm = { turn: 0, push: 0 };
   let close: string | null = null;
   const driving = () => vehicle !== null && visiting === null;
 
@@ -1195,7 +1124,7 @@ export async function createWorldStage(
       const pilot = pilots[vehicle];
       const docked = pilot.step(
         seconds,
-        { ...helm, turn: helm.turn || pull.turn, push: helm.push || pull.push },
+        helm,
         calm && vehicle === 'plane' ? undefined : wind.airAt(pilot.craft.x, pilot.craft.z)
       );
       const next = docked ? null : pilot.near();
@@ -1362,25 +1291,41 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
-  const goal = { x: 0, y: 0, z: 0, ...START, distance: 60, field: FIELD_OF_VIEW };
+  const goal: View & { field: number } = {
+    ...{ x: 0, y: 0, z: 0, ...START, distance: 60 },
+    field: FIELD_OF_VIEW,
+  };
   const now = { ...goal };
   /** How closely the camera keeps to the plane, 0 to 1, and how far it leans with it. */
   let [tied, banked] = [0, 0];
-  let inset = 0;
-  /** How far the picture has moved aside for it. */
-  let shift = NaN;
+  let margins: Margins = { left: 0, top: 0, bottom: 0, taken: [] };
+  /** How far the picture has moved aside for them. */
+  let shift = { x: NaN, y: NaN };
   let width = 1;
   let height = 1;
   let closeness = 1;
+  /** The island, the place on it and the item in that. */
   let visiting: string | null = null;
   let selected: string | null = null;
+  let chosen: string | null = null;
   let hovered: string | null = null;
+  /** Someone has moved the view themselves since they came here. */
+  let roaming = false;
+  const here = () => [visiting, selected, chosen].filter(Boolean).join('/') || null;
+  function settleIn(path: string | null) {
+    [visiting = null, selected = null, chosen = null] = path?.split('/') ?? [];
+  }
+  const slotAt = (path: string | null) => {
+    const wanted = path?.split('/').slice(0, 2).join('/');
+    return homes.flatMap(({ slots }) => slots).find((slot) => slot.path === wanted);
+  };
 
-  /** Closest view, from the direction in `goal`, that has all points in it with some air. */
-  function frameAll(points: any[]) {
-    const tall = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2)) * 0.9;
-    const wide = (tall * Math.max(120, width - inset)) / height;
-    const back = new THREE.Vector3().setFromSphericalCoords(1, goal.phi, goal.theta);
+  const HALF = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
+  /** Closest view from a direction that has all points in it with some air. */
+  function frameAll(points: any[], { theta, phi }: Pick<View, 'theta' | 'phi'>): View {
+    const tall = (HALF * 0.9 * Math.max(120, height - margins.top - margins.bottom)) / height;
+    const wide = (HALF * 0.9 * Math.max(120, width - margins.left)) / height;
+    const back = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
     /** Where the camera has to be along one axis of the picture, and how far back at least. */
@@ -1392,28 +1337,90 @@ export async function createWorldStage(
       }
       return { at: (low + high) / 2, depth: (low - high) / 2 / slope };
     };
-    const [x, y] = [fit(right, wide), fit(up, tall)];
-    const depth = Math.max(x.depth, y.depth);
+    const [across, along] = [fit(right, wide), fit(up, tall)];
+    const depth = Math.max(across.depth, along.depth);
     const middle = points.reduce((sum, point) => sum + point.dot(back), 0) / points.length;
     const centre = new THREE.Vector3()
-      .addScaledVector(right, x.at)
-      .addScaledVector(up, y.at)
+      .addScaledVector(right, across.at)
+      .addScaledVector(up, along.at)
       .addScaledVector(back, middle);
-    return { centre, distance: depth - middle };
+    return { x: centre.x, y: centre.y, z: centre.z, theta, phi, distance: depth - middle };
   }
 
-  /** Looks at a place from its side of the island, so that the summit is never in the way. */
-  function outside(slot: Slot, home: Home) {
-    const x = slot.centre.x - home.group.position.x;
-    const z = slot.centre.z - home.group.position.z;
-    return Math.hypot(x, z) < 3 ? START.theta : Math.atan2(x, z);
+  /** The view that shows the whole of something, from the side it is best seen from. */
+  function viewOf(path: string | null): View {
+    const home = homes.find(({ island }) => island.id === path?.split('/')[0]);
+    if (!home) {
+      // All of them, with the sky they stand against.
+      const points = homes.flatMap(({ reach, group, top }) => [
+        ...reach,
+        group.position.clone().setY(top + 11),
+      ]);
+      return frameAll(points, { theta: widestTheta(), phi: START.phi });
+    }
+    const slot = slotAt(path);
+    if (!slot) return frameAll(home.reach, { theta: START.theta, phi: 1.02 });
+    const { group, room, radius, height: top } = slot.built;
+    group.updateWorldMatrix(true, true);
+    const theta = group.rotation.y;
+    const stand = slot.stands.find((each) => each.path === path);
+    if (stand) {
+      const middle = stand.group.getWorldPosition(new THREE.Vector3());
+      const half = ITEM_SIZE * 1.15;
+      return frameAll(
+        [-1, 1].flatMap((x) =>
+          [-0.75, 1.4].map((y) => {
+            const point = new THREE.Vector3(x * half, y * ITEM_SIZE, 0);
+            return point.applyAxisAngle(new THREE.Vector3(0, 1, 0), theta).add(middle);
+          })
+        ),
+        { theta: theta + 0.12, phi: 1.02 }
+      );
+    }
+    const corners = room
+      ? [-1, 1].flatMap((x) =>
+          [-1, 1].flatMap((z) =>
+            [0, 1].map((y) => [
+              room.x + x * (room.width / 2 + 0.2),
+              room.y + y * room.height,
+              room.z + z * (room.depth / 2 + 0.1),
+            ])
+          )
+        )
+      : [
+          [-radius, 0, 0],
+          [radius, 0, 0],
+          [0, 0, radius],
+          [0, top, 0],
+        ];
+    return frameAll(
+      corners.map(([x, y, z]) => group.localToWorld(new THREE.Vector3(x, y, z))),
+      { theta, phi: room ? 0.8 : 1.12 }
+    );
   }
 
-  /** Whether one island stands in front of another, seen from where `frameAll` puts the camera. */
-  function crowded({ centre, distance }: { centre: any; distance: number }) {
-    const back = new THREE.Vector3().setFromSphericalCoords(1, goal.phi, goal.theta);
+  /** What someone can reach by moving the view, worked out once for each size of the picture. */
+  let regions: Region[] | null = null;
+  function map(): Region[] {
+    return (regions ??= homes.flatMap(({ island, slots, radius }) => [
+      { path: island.id, view: viewOf(island.id), radius, open: true },
+      ...slots.flatMap(({ path, stands }) => [
+        { path, view: viewOf(path), radius: 2.4, open: true },
+        ...stands.map((stand) => ({
+          path: stand.path,
+          view: viewOf(stand.path),
+          radius: 0.5,
+          open: false,
+        })),
+      ]),
+    ]));
+  }
+
+  /** Whether one island stands in front of another in a view of all of them. */
+  function crowded({ x, y, z, theta, phi, distance }: View) {
+    const back = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
-    const eye = centre.clone().addScaledVector(back, distance);
+    const eye = new THREE.Vector3(x, y, z).addScaledVector(back, distance);
     const seen = homes.map(({ group, reach }) => {
       const offset = group.position.clone().sub(eye);
       const away = Math.max(1, -offset.dot(back));
@@ -1435,49 +1442,115 @@ export async function createWorldStage(
     const points = homes.flatMap(({ reach }) => reach);
     let [best, nearest] = [START.theta, Infinity];
     for (let theta = -1.2; theta <= 1.2; theta += 0.1) {
-      goal.theta = theta;
-      const framed = frameAll(points);
+      const framed = frameAll(points, { theta, phi: START.phi });
       const cost = framed.distance * (crowded(framed) ? 4 : 1);
       if (cost < nearest) [best, nearest] = [theta, cost];
     }
     return best;
   }
 
-  function aim(turned = false) {
-    // A drag steers at the helm; otherwise an upward one still scrolls the page.
-    canvas.style.touchAction = driving() ? 'none' : 'pan-y';
+  /** The short way round. */
+  const nearestTurn = (theta: number) =>
+    theta + Math.round((now.theta - theta) / (2 * Math.PI)) * 2 * Math.PI;
+
+  /** Shows what someone is visiting. */
+  function aim() {
+    dirty = true;
+    if (driving()) return;
+    roaming = false;
+    const view = viewOf(here());
+    Object.assign(goal, view, { theta: nearestTurn(view.theta), field: FIELD_OF_VIEW });
+    if (calm) Object.assign(now, goal);
+  }
+
+  /** After someone has moved the view: keeps it over the sea, and finds out where they are. */
+  function roam(towards: { x: number; z: number } = goal) {
+    dirty = true;
+    roaming = true;
+    const out = Math.hypot(goal.x - waters.x, goal.z - waters.z) / world;
+    if (out > 1) {
+      goal.x = waters.x + (goal.x - waters.x) / out;
+      goal.z = waters.z + (goal.z - waters.z) / out;
+    }
+    const before = here();
+    const { distance } = goal;
+    const next = whereIs({ x: towards.x, z: towards.z, distance }, before, map());
+    if (next === before) return;
+    settleIn(next);
+    const view = viewOf(next);
+    if (next && parentOf(next) === before) {
+      // From here on it is about all of this, best seen from the front.
+      aim();
+    } else {
+      goal.y = view.y;
+      if (next?.length !== before?.length) goal.phi = view.phi;
+    }
+    void furnish();
+    options.ondrift(next);
+  }
+  const unitsPerPixel = () => (2 * HALF * goal.distance) / height;
+  function pan(right: number, down: number) {
+    const { x, z } = panBy(goal, right, down, unitsPerPixel());
+    goal.x += x;
+    goal.z += z;
+    now.x += x;
+    now.z += z;
+    roam();
+  }
+  /** Comes closer to a point of the picture, or goes away from it. */
+  function zoomBy(factor: number, at?: { x: number; y: number }) {
     if (driving()) {
-      dirty = true;
+      closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
       return;
     }
-    const home = homes.find(({ island }) => island.id === visiting);
-    const slot = home?.slots.find(({ place }) => place.id === selected);
-    goal.field = FIELD_OF_VIEW;
-    if (turned) {
-      goal.phi = slot ? 1.2 : home ? 1.06 : START.phi;
-      goal.theta = slot && home ? outside(slot, home) : home ? START.theta : widestTheta();
-      // The short way round.
-      const turns = Math.round((now.theta - goal.theta) / (2 * Math.PI));
-      goal.theta += turns * 2 * Math.PI;
+    const all = viewOf(null);
+    const before = goal.distance;
+    // Out at sea there is nothing to see from any closer than an island needs.
+    const islands = map().filter(({ path }) => parentOf(path) === null);
+    const least = visiting ? 1.2 : 0.6 * Math.min(...islands.map(({ view }) => view.distance));
+    goal.distance = Math.min(all.distance * 1.15, Math.max(least, before / factor));
+    const left = goal.distance / before;
+    if (factor < 1) {
+      // Out at sea, going back leads to the view with everything in sight.
+      if (!visiting) {
+        const rest = all.distance - before;
+        const part = goal.distance < all.distance ? (goal.distance - before) / rest : 1;
+        goal.theta += (nearestTurn(all.theta) - goal.theta) * part;
+        goal.x += (all.x - goal.x) * part;
+        goal.z += (all.z - goal.z) * part;
+      }
+      return roam();
     }
-    if (slot) {
-      const half = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
-      const across = half * Math.min(1, Math.max(120, width - inset) / height);
-      Object.assign(goal, { x: slot.centre.x, y: slot.centre.y, z: slot.centre.z });
-      goal.distance = 3.6 / across / closeness;
-    } else {
-      // All of them, with the sky they stand against.
-      const points = home
-        ? home.reach
-        : homes.flatMap(({ reach, group, top }) => [
-            ...reach,
-            group.position.clone().setY(top + 11),
-          ]);
-      const { centre, distance } = frameAll(points);
-      Object.assign(goal, { x: centre.x, y: centre.y, z: centre.z });
-      goal.distance = distance / closeness;
-    }
-    if (calm) Object.assign(now, goal);
+    const towards = at ? pointAt(at) : ahead();
+    goal.x = towards.x + (goal.x - towards.x) * left;
+    goal.y = towards.y + (goal.y - towards.y) * left;
+    goal.z = towards.z + (goal.z - towards.z) * left;
+    roam(towards);
+  }
+  /** What someone comes closer to without pointing at it: from the sea, the nearest island. */
+  function ahead(): { x: number; y: number; z: number } {
+    if (visiting || homes.length === 0) return goal;
+    const off = ({ group }: Home) =>
+      Math.hypot(group.position.x - goal.x, group.position.z - goal.z);
+    const [{ group }] = [...homes].sort((a, b) => off(a) - off(b));
+    return group.position;
+  }
+  /** What lies at a point of the picture: land, or else the sea. */
+  function pointAt({ x, y }: { x: number; y: number }): { x: number; y: number; z: number } {
+    caster.setFromCamera(new THREE.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
+    const [hit] = caster.intersectObjects(
+      homes.map(({ group }) => group),
+      true
+    );
+    if (hit) return hit.point;
+    const { origin, direction } = caster.ray;
+    if (direction.y > -0.02) return goal;
+    return caster.ray.at(-origin.y / direction.y, new THREE.Vector3());
+  }
+  function turnBy(radians: number, tilt = 0) {
+    goal.theta += radians;
+    goal.phi = Math.min(1.45, Math.max(0.3, goal.phi + tilt));
+    roaming = true;
     dirty = true;
   }
 
@@ -1487,31 +1560,40 @@ export async function createWorldStage(
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    shift = NaN;
-    aim();
+    shift = { x: NaN, y: NaN };
+    regions = null;
+    if (!roaming) aim();
     // Resizing empties the canvas, and the next frame can be a while off in a hidden tab.
     frame(last);
   }
 
-  // ---------- Models, only for the island someone visits ----------
+  // ---------- Things on show, only where someone visits ----------
   const saving = Boolean((navigator as any).connection?.saveData);
 
-  async function furnish(home: Home) {
-    const wanted = home.slots.filter(
-      ({ place, loaded }) =>
-        place.model && !loaded && (place.id === selected || (quality !== 'low' && !saving))
-    );
-    wanted.sort((a, b) => Number(b.place.id === selected) - Number(a.place.id === selected));
-    for (const slot of wanted) {
-      if (destroyed || visiting !== slot.island) return;
-      if (slot.loaded) continue;
-      slot.loaded = true;
+  /** Puts out the things on show, and then their models: first of what someone looks at. */
+  async function furnish() {
+    const home = homes.find(({ island }) => island.id === visiting);
+    const slot = slotAt(here());
+    for (const each of home?.slots ?? []) {
+      if (each.stocked || (each !== slot && (quality === 'low' || saving))) continue;
+      each.stocked = true;
+      for (const { item, group } of each.stands) showItem(kit, item, group);
+    }
+    if (!slot) return;
+    const wanted = slot.stands
+      .filter(({ item, loaded }) => item.model && !loaded)
+      .filter(({ path }) => path === here() || (quality !== 'low' && !saving))
+      .sort((a, b) => Number(b.path === here()) - Number(a.path === here()));
+    for (const stand of wanted) {
+      if (destroyed || slot.path !== slotAt(here())?.path) return;
+      if (stand.loaded) continue;
+      stand.loaded = true;
       try {
-        const { scene: model } = await new GLTFLoader().loadAsync(slot.place.model!);
+        const { scene: model } = await new GLTFLoader().loadAsync(stand.item.model!);
         if (destroyed) return dispose(model);
         const size = new THREE.Box3().setFromObject(model);
         const extent = size.getSize(new THREE.Vector3());
-        const scale = 1.75 / Math.max(extent.x, extent.y, extent.z, 1e-6);
+        const scale = ITEM_SIZE / Math.max(extent.x, extent.y, extent.z, 1e-6);
         const centre = size.getCenter(new THREE.Vector3());
         model.position.set(-centre.x * scale, -size.min.y * scale, -centre.z * scale);
         model.scale.multiplyScalar(scale);
@@ -1524,12 +1606,16 @@ export async function createWorldStage(
               surface.roughness = 0.62;
             }
             surface.side = THREE.DoubleSide;
+            // Pure white would burn out in the sun, and lose its shape with it.
+            const { r = 0, g = 0, b = 0 } = surface.map ? {} : (surface.color ?? {});
+            const glare = Math.max(r, g, b) / 0.5;
             // Bare CAD shapes take the accent, as in ModelViewer.
             surface.envMap = mirror();
             mirrors.push(surface);
             const bare =
               !surface.name && !surface.map && surface.color?.getHexString() === 'ffffff';
-            return bare ? paint('accent') : surface;
+            if (glare > 1) surface.color.multiplyScalar(1 / glare);
+            return bare ? paint('accent', true) : surface;
           });
           if (part.material.length === 1) part.material = part.material[0];
         });
@@ -1537,13 +1623,12 @@ export async function createWorldStage(
         const turned = new THREE.Group();
         turned.rotation.y = 0.6;
         turned.add(model);
-        // Compiled before it is shown, so that the flight there doesn't stutter.
+        // Compiled before it is shown, so that the way there doesn't stutter.
         await renderer.compileAsync(turned, camera, scene);
         if (destroyed) return dispose(model);
-        for (const still of [...slot.stand.children]) slot.stand.remove(still);
-        slot.stand.add(turned);
-        slot.furnished = true;
-        lamps.obstruct(turned);
+        for (const still of [...stand.group.children]) stand.group.remove(still);
+        stand.group.add(turned);
+        stand.furnished = turned;
         shadows = true;
         dirty = true;
       } catch {
@@ -1574,26 +1659,44 @@ export async function createWorldStage(
       camera
     );
   }
+  /**
+   * What someone points at, as a path: from the sea a whole island, on it a building, and in that
+   * something on show. `ground` is land around the buildings.
+   */
   function under(event: PointerEvent): {
-    island: string;
-    place: string | null;
+    path: string | null;
+    ground?: boolean;
     vehicle?: WorldVehicle;
   } | null {
     point(event);
     const groups = [...homes.map(({ group }) => group), boat, plane];
-    for (const { object } of caster.intersectObjects(groups, true)) {
-      let island: string | undefined;
-      let place: string | undefined;
-      for (let node = object; node; node = node.parent) {
-        if (node.userData?.vehicle) {
-          return { island: '', place: null, vehicle: node.userData.vehicle };
+    const hits = caster
+      .intersectObjects(groups, true)
+      .map(({ object }: { object: any }) => {
+        let island: string | undefined;
+        let place: string | undefined;
+        let item: string | undefined;
+        let around = false;
+        for (let node = object; node; node = node.parent) {
+          if (node.userData?.vehicle) return { vehicle: node.userData.vehicle as WorldVehicle };
+          around ||= Boolean(node.userData?.area);
+          item ??= node.userData?.item;
+          place ??= node.userData?.place;
+          island ??= node.userData?.island;
         }
-        place ??= node.userData?.place;
-        island ??= node.userData?.island;
-      }
-      if (island) return { island, place: island === visiting ? (place ?? null) : null };
-    }
-    return null;
+        return { island, place, item, around };
+      })
+      .filter((hit: any) => hit.vehicle || hit.island);
+    // The space around the open building someone is in must not hide what is in it.
+    const inside = hits.find(
+      (hit: any) => selected && hit.island === visiting && hit.place === selected && hit.item
+    );
+    if (inside) return { path: `${visiting}/${selected}/${inside.item}` };
+    const [hit] = hits;
+    if (!hit) return null;
+    if ('vehicle' in hit) return { path: null, vehicle: hit.vehicle };
+    if (hit.island !== visiting) return { path: hit.island! };
+    return hit.place ? { path: `${hit.island}/${hit.place}` } : { path: hit.island!, ground: true };
   }
 
   /** Where the pointer meets the water. */
@@ -1605,52 +1708,69 @@ export async function createWorldStage(
     return { x: origin.x + direction.x * far, z: origin.z + direction.z * far };
   }
 
-  let drag: { x: number; y: number; moved: boolean } | null = null;
+  /** Fingers and buttons that are down. */
+  const pointers = new Map<number, { x: number; y: number }>();
+  let drag: { moved: boolean; turning: boolean } | null = null;
   function onpointerdown(event: PointerEvent) {
-    drag = { x: event.clientX, y: event.clientY, moved: false };
+    // The middle button opens tabs and scrolls, but never here.
+    if (event.button === 1) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    // Two fingers are never a press.
+    drag = {
+      moved: pointers.size > 1,
+      turning: event.button === 2 || event.shiftKey || event.ctrlKey,
+    };
     canvas.setPointerCapture(event.pointerId);
   }
   function onpointermove(event: PointerEvent) {
-    if (drag) {
-      const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
-      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-      if (driving() && event.pointerType === 'mouse') {
-        Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
-        glance.theta -= dx * 0.006;
-        glance.phi -= dy * 0.004;
-        glance.since = 0;
-        dirty = true;
-        return;
-      }
-      if (driving()) {
-        // Like a joystick, held from where the press began.
-        drag.moved = true;
-        const tilt = (by: number) => (Math.abs(by) < 10 ? 0 : Math.min(1, Math.max(-1, by / 60)));
-        pull = { turn: tilt(dx), push: tilt(-dy) };
-        dirty = true;
-        return;
-      }
-      Object.assign(drag, { x: event.clientX, y: event.clientY, moved: true });
-      goal.theta -= dx * 0.006;
-      goal.phi = Math.min(1.45, Math.max(0.4, goal.phi - dy * 0.004));
+    const from = pointers.get(event.pointerId);
+    if (!from || !drag) {
+      if (event.pointerType !== 'mouse') return;
+      const hit = under(event);
+      const active = hit && !hit.ground && (hit.vehicle || hit.path !== here());
+      canvas.style.cursor = active || driving() ? 'pointer' : 'grab';
+      options.onhover(active ? hit.path : null);
+      return;
+    }
+    const [dx, dy] = [event.clientX - from.x, event.clientY - from.y];
+    if (!drag.moved && Math.hypot(dx, dy) < (event.pointerType === 'mouse' ? 5 : 9)) return;
+    drag.moved = true;
+    const others = [...pointers].filter(([id]) => id !== event.pointerId).map(([, at]) => at);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (driving()) {
+      glance.theta -= dx * 0.006;
+      glance.phi -= dy * 0.004;
+      glance.since = 0;
+      dirty = true;
+    } else if (others.length > 0) {
+      // Two fingers move the view, spread to come closer and twist to turn it.
+      const [other] = others;
+      const [ax, ay] = [from.x - other.x, from.y - other.y];
+      const [bx, by] = [event.clientX - other.x, event.clientY - other.y];
+      const box = canvas.getBoundingClientRect();
+      const at = {
+        x: (event.clientX + other.x) / 2 - box.left,
+        y: (event.clientY + other.y) / 2 - box.top,
+      };
+      turnBy(angleTo(Math.atan2(ay, ax), Math.atan2(by, bx)));
+      now.theta = goal.theta;
+      pan(dx / 2, dy / 2);
+      zoomBy(Math.hypot(bx, by) / Math.max(1, Math.hypot(ax, ay)), at);
+    } else if (drag.turning) {
+      turnBy(-dx * 0.006, -dy * 0.004);
       now.theta = goal.theta;
       now.phi = goal.phi;
-      dirty = true;
-    } else if (event.pointerType === 'mouse') {
-      const hit = under(event);
-      const active = hit && (hit.vehicle || hit.place || hit.island !== visiting);
-      canvas.style.cursor = active || driving() ? 'pointer' : 'grab';
-      options.onhover(hit?.island || null, hit?.place ?? null);
-    }
+    } else pan(dx, dy);
   }
   function onpointerup(event: PointerEvent) {
-    const click = drag && !drag.moved;
+    pointers.delete(event.pointerId);
+    const click = drag && !drag.moved && !drag.turning;
+    if (pointers.size > 0) return;
     drag = null;
-    pull = { turn: 0, push: 0 };
     if (!click) return;
     const hit = under(event);
     if (driving()) {
-      if (hit?.island) sailTo(hit.island);
+      if (hit?.path) sailTo(hit.path);
       else if (hit?.vehicle !== vehicle) {
         const spot = onWater(event);
         if (spot && Math.hypot(spot.x - waters.x, spot.z - waters.z) < waters.radius) head(spot);
@@ -1658,67 +1778,163 @@ export async function createWorldStage(
       return;
     }
     if (hit?.vehicle) return options.onboard(hit.vehicle);
-    if (hit && (hit.place || hit.island !== visiting)) options.onpick(hit.island, hit.place);
+    if (hit && !hit.ground) {
+      if (hit.path !== here()) options.onpick(hit.path);
+      return;
+    }
+    // Beside everything there is: one step back out. On the ground of an island, back to it.
+    if (visiting && (selected || !hit)) options.onpick(parentOf(here()));
   }
-  const oncancel = () => {
-    drag = null;
-    pull = { turn: 0, push: 0 };
+  const oncancel = (event: PointerEvent) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size === 0) drag = null;
   };
-  const onleave = () => options.onhover(null, null);
-  canvas.addEventListener('pointerdown', onpointerdown);
-  canvas.addEventListener('pointermove', onpointermove);
-  canvas.addEventListener('pointerup', onpointerup);
-  canvas.addEventListener('pointercancel', oncancel);
-  canvas.addEventListener('pointerleave', onleave);
+  const onleave = () => options.onhover(null);
+  /** So little height, as when everything is enlarged, that the page itself has to scroll. */
+  const scrolls = window.matchMedia?.('(max-height: 18rem)');
+  function onwheel(event: WheelEvent) {
+    if (scrolls?.matches && !event.ctrlKey) return;
+    event.preventDefault();
+    const lines = event.deltaMode === 1 ? 16 : 1;
+    // Pinching on a trackpad comes as a wheel with small steps.
+    const strength = event.ctrlKey ? 0.01 : 0.0016;
+    const step = Math.max(-120, Math.min(120, event.deltaY * lines));
+    zoomBy(Math.exp(-step * strength), { x: event.offsetX, y: event.offsetY });
+  }
+  const onmenu = (event: Event) => event.preventDefault();
+  const listeners: Array<[string, (event: any) => void]> = [
+    ['pointerdown', onpointerdown],
+    ['pointermove', onpointermove],
+    ['pointerup', onpointerup],
+    ['pointercancel', oncancel],
+    ['pointerleave', onleave],
+    ['wheel', onwheel],
+    ['contextmenu', onmenu],
+  ];
+  for (const [name, listener] of listeners) {
+    canvas.addEventListener(name, listener, { passive: false });
+  }
 
   // ---------- Frames ----------
   function letter() {
-    // An island's name does not float over the haze that hides the island from whoever is out there.
+    // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
-    const placed: Array<[number, number, number, number]> = [];
-    const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].map(
+    const placed = [...margins.taken];
+    if (vehicle) {
+      // Nothing is in the way of what someone steers.
+      const { x, y, z } = pilots[vehicle].craft;
+      spot.set(x, y + 0.6, z);
+      const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const size = height / (2 * half * spot.distanceTo(camera.position));
+      spot.project(camera);
+      const [left, top] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
+      placed.push([left - size * 1.5, top - size, left + size * 1.5, top + size]);
+    }
+    const entries = [...(labels()?.querySelectorAll<HTMLElement>('[data-label]') ?? [])].flatMap(
       (element) => {
-        const [island, place] = element.dataset.label!.split('/');
-        const home = homes.find((each) => each.island.id === island);
-        const slot = home?.slots.find((each) => each.place.id === place);
-        if (slot) spot.copy(slot.centre).setY(slot.centre.y - 1 + slot.height);
+        const path = element.dataset.label!;
+        const home = homes.find(({ island }) => island.id === path.split('/')[0]);
+        const slot = slotAt(path);
+        const stand = slot?.stands.find((each) => each.path === path);
+        if (stand) stand.group.getWorldPosition(spot).setY(spot.y + ITEM_SIZE * 1.15);
+        else if (slot) slot.built.group.getWorldPosition(spot).setY(spot.y + slot.built.height);
         else if (home) spot.copy(home.group.position).setY(home.top + 3);
+        else return [];
         const away = spot.distanceTo(camera.position);
+        const focused = element === document.activeElement;
+        // Behind the camera, everything comes out upside down.
+        const behind = spot.clone().sub(camera.position).dot(camera.getWorldDirection(facing)) < 0;
         spot.project(camera);
-        const first =
-          element.dataset.label === `${visiting}/${selected}` || element.dataset.label === hovered;
+        const flip = behind ? -1 : 1;
         return {
           element,
-          away: first ? 0 : away,
+          focused,
+          // Shown at the edge when it is out of view: the focus, and the way to other islands.
+          kept: focused || element.dataset.keep !== undefined,
+          rank: focused || path === hovered ? 0 : away,
           hazy: away > seen,
-          x: ((spot.x + 1) / 2) * width,
-          y: ((1 - spot.y) / 2) * height,
+          behind,
+          x: ((spot.x * flip + 1) / 2) * width,
+          y: behind ? height : ((1 - spot.y) / 2) * height,
         };
       }
     );
     // Near ones first: a label that would cover another one steps back until there is room.
-    entries.sort((a, b) => a.away - b.away);
-    for (const { element, x, y, hazy } of entries) {
+    entries.sort((a, b) => a.rank - b.rank);
+    for (const { element, focused, kept, x, y, hazy, behind } of entries) {
       const [w, h] = [element.offsetWidth, element.offsetHeight];
-      const frame: [number, number, number, number] = [x - w / 2, y - h, x + w / 2, y];
-      const tucked =
-        hazy ||
-        frame[0] < inset ||
-        frame[2] > width ||
-        frame[1] < 0 ||
-        y > height ||
+      const edge = 8;
+      let [left, top] = [x - w / 2, y - h];
+      const bottom = height - margins.bottom;
+      const off = behind || x < 0 || x > width || y < margins.top || y > bottom;
+      if (hazy && !off) {
+        left = Math.min(width - w - edge, Math.max(edge, left));
+        top = margins.top + edge;
+        for (const box of margins.taken) {
+          const beside = left > box[2] || left + w < box[0];
+          if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
+        }
+      } else if (!off || kept) {
+        left = Math.min(width - w - edge, Math.max(edge, left));
+        top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
+      }
+      const covered = (dx: number, dy: number) =>
         placed.some(
           (other) =>
-            frame[0] < other[2] + 4 &&
-            frame[2] > other[0] - 4 &&
-            frame[1] < other[3] + 4 &&
-            frame[3] > other[1] - 4
+            left + dx < other[2] + 4 &&
+            left + dx + w > other[0] - 4 &&
+            top + dy < other[3] + 4 &&
+            top + dy + h > other[1] - 4
         );
+      // Another name in its place: a little to the side or up is still near enough.
+      const fits = ([dx, dy]: number[]) =>
+        !covered(dx, dy) &&
+        left + dx >= edge &&
+        left + dx + w <= width - edge &&
+        top + dy >= margins.top &&
+        top + dy + h <= bottom;
+      let aside = [
+        [0, 0],
+        [0, -h - 5],
+        [w * 0.55, 0],
+        [-w * 0.55, 0],
+        [0, h + 5],
+        [0, -2 * h - 10],
+        [0, 2 * h + 10],
+      ].find(fits);
+      if (!aside && kept) {
+        // Whoever moves through the names by keyboard always sees the one they are at, and an
+        // island can always be found.
+        const free: number[][] = [];
+        for (let down = margins.top + edge; down + h < bottom; down += 12) {
+          for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
+            free.push([right - left, down - top]);
+          }
+        }
+        free.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+        aside = free.find(fits);
+      }
+      if (aside) [left, top] = [left + aside[0], top + aside[1]];
+      const frame: [number, number, number, number] = [left, top, left + w, top + h];
+      const tucked = !focused && ((off && !kept) || !aside);
       element.toggleAttribute('data-tucked', tucked);
-      element.style.translate = `${Math.round(frame[0])}px ${Math.round(frame[1])}px`;
+      if (hazy && !off) element.dataset.edge = 'ahead';
+      else if (off && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
+      else delete element.dataset.edge;
+      // A line to what it names, for a name that had to move aside.
+      const [toX, toY] = [x - (left + w / 2), y - (top + h / 2)];
+      const inside = Math.min(w / 2 / Math.abs(toX || 1e-6), h / 2 / Math.abs(toY || 1e-6));
+      const line = off || hazy ? 0 : Math.hypot(toX, toY) * (1 - inside);
+      element.toggleAttribute('data-aside', line > 4);
+      element.style.setProperty('--line', `${Math.max(0, line).toFixed(1)}px`);
+      element.style.setProperty('--line-x', `${(toX * inside + w / 2).toFixed(1)}px`);
+      element.style.setProperty('--line-y', `${(toY * inside + h / 2).toFixed(1)}px`);
+      element.style.setProperty('--line-turn', `${Math.atan2(toY, toX).toFixed(3)}rad`);
+      element.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
       if (!tucked) placed.push(frame);
     }
   }
+  const facing = new THREE.Vector3();
 
   /** Seconds until the lightning is over. */
   let bolt = 3;
@@ -1726,7 +1942,7 @@ export async function createWorldStage(
   function surround(seconds: number) {
     const { x, z } = camera.position;
     sky.dome.position.copy(camera.position);
-    sky.uniforms.time.value = calm ? 0 : clock;
+    sky.uniforms.time.value = clock;
     sea.look(camera.position, { x: now.x - x, z: now.z - z });
     // As much fog as there is at this hour, but never between the view and what it is of.
     const clear = now.distance * (0.95 - weather.fog * 0.45);
@@ -1801,6 +2017,45 @@ export async function createWorldStage(
     dirty = true;
   });
 
+  /** Opens the building someone is in, and lights the windows of what they point at. */
+  function liven(seconds: number) {
+    const inside = slotAt(here());
+    for (const { slots } of homes) {
+      for (const slot of slots) {
+        const open = slot === inside && slot.built.room ? 1 : 0;
+        if (slot.open !== open) {
+          const by = calm ? 1 : seconds / 0.9;
+          slot.open = Math.min(1, Math.max(0, slot.open + (open ? by : -by)));
+          slot.built.open(slot.open);
+          shadows = dirty = true;
+        }
+        const pointed = hovered === slot.path || hovered === slot.island;
+        const warmth = slot !== inside && pointed ? 1 : 0;
+        if (slot.warmth !== warmth) {
+          const left = warmth - slot.warmth;
+          slot.warmth = calm || Math.abs(left) < 0.01 ? warmth : slot.warmth + left * 0.2;
+          slot.built.warm(slot.warmth);
+          dirty = true;
+        }
+      }
+    }
+    if (inside?.built.room) {
+      const { x, y, z, height: high } = inside.built.room;
+      inside.built.group.localToWorld(roomLight.position.set(x, y + high + 0.7, z + 0.4));
+    }
+    roomLight.intensity = inside?.built.room ? inside.open * (1.2 + sky.now.lamps * 3.5) : 0;
+    const pointed = slotAt(hovered)?.stands.find(({ path }) => path === hovered);
+    const stand = pointed ?? inside?.stands.find(({ path }) => path === here());
+    underfoot.visible = Boolean(stand && inside);
+    if (stand) stand.group.getWorldPosition(underfoot.position).y += 0.012;
+    // Whatever someone looks at closely turns, to be seen from all sides.
+    const turning = inside?.stands.find(({ path }) => path === here())?.furnished;
+    if (turning && !calm) {
+      turning.rotation.y += seconds * 0.5;
+      shadows = true;
+    }
+  }
+
   let last = 0;
   let clock = 0;
   function frame(time: number) {
@@ -1810,7 +2065,7 @@ export async function createWorldStage(
     last = time;
     if (calm && !dirty && !driving()) return;
     dirty = false;
-    clock += seconds;
+    if (!calm) clock += seconds;
     wind.update(seconds, camera.position);
     const { rain } = weather;
     const { x: nearX, z: nearZ } = pilots[driving() ? vehicle! : 'boat'].craft;
@@ -1844,28 +2099,30 @@ export async function createWorldStage(
       .add(spot.set(now.x, now.y, now.z));
     camera.position.y = Math.max(
       camera.position.y,
-      groundAt(harbours, camera.position.x, camera.position.z) + 1.2
+      groundAt(harbours, camera.position.x, camera.position.z) + Math.min(1.2, now.distance * 0.12)
     );
     camera.lookAt(now.x, now.y, now.z);
     if (Math.abs(banked) > 1e-4) camera.rotateZ(-banked);
     camera.updateMatrixWorld();
-    if (shift !== inset) {
-      const still = calm || Number.isNaN(shift) || Math.abs(inset - shift) < 1;
-      shift = still ? inset : shift + (inset - shift) * step;
+    const near = Math.min(0.5, Math.max(0.05, now.distance * 0.06));
+    if (Math.abs(near - camera.near) > camera.near * 0.1) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+    const aside = { x: margins.left, y: margins.bottom - margins.top };
+    if (shift.x !== aside.x || shift.y !== aside.y) {
+      const left = Math.abs(aside.x - shift.x) + Math.abs(aside.y - shift.y);
+      const still = calm || Number.isNaN(left) || left < 1;
+      shift = still
+        ? aside
+        : { x: shift.x + (aside.x - shift.x) * step, y: shift.y + (aside.y - shift.y) * step };
       dirty = true;
-      camera.setViewOffset(width, height, -shift / 2, 0, width, height);
+      camera.setViewOffset(width, height, -shift.x / 2, shift.y / 2, width, height);
     }
     surround(seconds);
     shadow();
 
-    for (const { slots } of homes) {
-      for (const slot of slots) {
-        const id = `${slot.island}/${slot.place.id}`;
-        const wanted = id === hovered || id === `${visiting}/${selected}` ? 1.16 : 1;
-        slot.size += (wanted - slot.size) * (calm ? 1 : smooth(10, seconds));
-        slot.group.scale.setScalar(slot.size);
-      }
-    }
+    liven(seconds);
     renderer.render(scene, camera);
     letter();
   }
@@ -1876,7 +2133,7 @@ export async function createWorldStage(
   // Beside the page rather than in its way: the first frame would wait for every shader.
   await renderer.compileAsync(scene, camera);
   resize();
-  aim(true);
+  aim();
   Object.assign(now, goal);
   if (!calm) now.distance *= 1.35;
   const sizes = new ResizeObserver(resize);
@@ -1889,46 +2146,50 @@ export async function createWorldStage(
   frame(last);
 
   return {
-    visit(island, place = null) {
-      if (island !== visiting) closeness = 1;
-      const same = island === visiting && place === selected;
+    visit(path) {
+      if (path === here()) return;
+      const before = visiting;
       // Ready to leave, even if it was still being turned round.
-      if (!island && visiting && vehicle) pilots[vehicle].moor(visiting);
-      visiting = island;
-      selected = place;
-      if (island && vehicle) {
+      if (!path && visiting && vehicle) pilots[vehicle].moor(visiting);
+      settleIn(path);
+      if (visiting && vehicle && visiting !== before) {
         // However someone got here, what they came with is at the dock.
-        pilots[vehicle].moor(island, !calm);
+        pilots[vehicle].moor(visiting, !calm);
         close = null;
         options.onnear(null);
       }
-      if (!same) aim(true);
-      const home = homes.find((each) => each.island.id === island);
-      if (home) void furnish(home);
+      closeness = 1;
+      aim();
+      void furnish();
       letter();
     },
-    highlight(island, place = null) {
-      hovered = island && (place ? `${island}/${place}` : island);
+    highlight(path) {
+      hovered = path;
       dirty = true;
     },
-    setInset(pixels) {
-      if (pixels === inset) return;
-      const first = Number.isNaN(shift);
-      inset = pixels;
-      aim(true);
+    setMargins(next) {
+      const { left, top, bottom } = margins;
+      margins = next;
+      dirty = true;
+      if (left === next.left && top === next.top && bottom === next.bottom) return;
+      regions = null;
+      const first = Number.isNaN(shift.x);
+      if (!roaming) aim();
       if (first) Object.assign(now, goal);
     },
-    turn(radians) {
-      goal.theta += radians;
+    setCalm(next) {
+      calm = next;
+      wind.setCalm(next);
+      sea.setCalm(next);
+      // Whatever began still has none of these yet.
+      if (!next) mist.mist.visible = true;
       dirty = true;
     },
-    zoom(factor) {
-      closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
-      aim();
-    },
+    turn: turnBy,
+    zoom: zoomBy,
     reset() {
       closeness = 1;
-      aim(true);
+      aim();
     },
     drive(next) {
       if (next === vehicle) return;
@@ -1943,11 +2204,10 @@ export async function createWorldStage(
       if (next === 'boat') adrift = false;
       if (next && visiting) pilots[next].moor(visiting);
       helm = { turn: 0, push: 0 };
-      pull = { turn: 0, push: 0 };
       close = null;
       options.onnear(null);
       closeness = 1;
-      aim(true);
+      aim();
     },
     steer(next) {
       helm = next;
@@ -1982,11 +2242,7 @@ export async function createWorldStage(
       sizes.disconnect();
       sight.disconnect();
       renderer.setAnimationLoop(null);
-      canvas.removeEventListener('pointerdown', onpointerdown);
-      canvas.removeEventListener('pointermove', onpointermove);
-      canvas.removeEventListener('pointerup', onpointerup);
-      canvas.removeEventListener('pointercancel', oncancel);
-      canvas.removeEventListener('pointerleave', onleave);
+      for (const [name, listener] of listeners) canvas.removeEventListener(name, listener);
       dispose(scene);
       lamps.dispose();
       sea.dispose();
