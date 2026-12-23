@@ -4,7 +4,7 @@ import { createRipples, type Ripples } from './world-ripples.js';
 import { drawRuffle } from './world-ruffle.js';
 import type { Shores } from './world-shore.js';
 import type { Sky } from './world-sky.js';
-import { createWaves, WAVES, type Breeze } from './world-waves.js';
+import { between, createWaves, WAVES, type Breeze } from './world-waves.js';
 import { WIND } from './world-wind.js';
 
 /** What each level draws: corners of the sea, the living water around a boat, and the extras. */
@@ -100,6 +100,9 @@ export function createSea(THREE: any, options: SeaOptions) {
     ruffle: { value: ruffle },
     /** How far the small water has drifted, once for each time it is drawn. */
     drift: { value: new THREE.Vector2() },
+    /** The way the small water lies, the way it will lie next, and how far it is on to that. */
+    grain: { value: new THREE.Vector4(1, 0, 1, 0) },
+    veer: { value: 0 },
     pond: { value: null as any },
     /** Middle of the living water, its size, and half of what of it is used. */
     pondAt: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -155,6 +158,8 @@ export function createSea(THREE: any, options: SeaOptions) {
       uniform float rain;
       uniform vec4 hulls[2];
       uniform vec2 drift;
+      uniform vec4 grain;
+      uniform float veer;
       uniform sampler2D ruffle;
       varying vec3 world;
       varying vec2 rest;
@@ -172,6 +177,19 @@ export function createSea(THREE: any, options: SeaOptions) {
         #include <shadowmap_pars_fragment>
         #include <shadowmask_pars_fragment>
       #endif
+      // The drawing of small water, laid along a direction. Returns how it slopes.
+      vec2 smallWater(vec2 way, out vec4 broad, out vec4 small) {
+        vec2 aside = vec2(-way.y, way.x);
+        vec2 lie = vec2(dot(rest, way), dot(rest, aside));
+        broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
+        small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
+        vec2 tiny = (broad.xy * 2.0 - 1.0) * 0.2 + (small.xy * 2.0 - 1.0) * 0.17;
+        return way * tiny.x + aside * tiny.y;
+      }
+      float streaked(vec2 way) {
+        vec2 lie = vec2(dot(rest, way), dot(rest, vec2(-way.y, way.x)));
+        return texture2D(ruffle, lie * vec2(0.022, 0.12) - vec2(drift.x * 0.3, 0.0)).b;
+      }
       // Foam is solid where there is much of it, and only lace where there is little.
       float laced(float much, float lace) {
         return smoothstep(lace * 0.92 + 0.03, lace * 0.92 + 0.15, much);
@@ -192,10 +210,14 @@ export function createSea(THREE: any, options: SeaOptions) {
         float fine = 1.0 - smoothstep(50.0, 170.0, away);
 
         // Small water, drawn twice at two sizes that drift with the wind.
-        vec2 aside = vec2(-windFlow.y, windFlow.x);
-        vec2 lie = vec2(dot(rest, windFlow.xy), dot(rest, aside));
-        vec4 broad = texture2D(ruffle, lie / ${TILES[0].toFixed(2)} - vec2(drift.x, 0.0));
-        vec4 small = texture2D(ruffle, vec2(lie.x * 0.94 - lie.y * 0.34, lie.x * 0.34 + lie.y * 0.94) / ${TILES[1].toFixed(2)} - vec2(drift.y, drift.y * 0.21));
+        vec4 broad, small;
+        vec2 tiny = smallWater(grain.xy, broad, small);
+        if (veer > 0.0) {
+          vec4 broadNext, smallNext;
+          tiny = mix(tiny, smallWater(grain.zw, broadNext, smallNext), veer);
+          broad = mix(broad, broadNext, veer);
+          small = mix(small, smallNext, veer);
+        }
         vec4 living = pondWater(p);
         slope += living.yz;
         // Foam is looked up a little aside, so that the squares it is worked out in never show. The
@@ -204,8 +226,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         float gust = lean.w;
         // Behind land the water lies smooth; under a gust it turns rough and dark.
         float ruffled = (0.3 + min(windFlow.z, 16.0) * 0.055 + gust * 0.5) * (1.0 - shore.w * 0.7);
-        vec2 tiny = (broad.xy * 2.0 - 1.0) * 0.2 + (small.xy * 2.0 - 1.0) * 0.17;
-        tiny = (windFlow.xy * tiny.x + aside * tiny.y) * ruffled;
+        tiny *= ruffled;
         vec3 normal = normalize(vec3(-slope.x * 1.5 - tiny.x, 1.0, -slope.y * 1.5 - tiny.y));
 
         // What of the sun gets here, past the clouds and the islands.
@@ -256,7 +277,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         float caps = smoothstep(0.2, 0.5, pinch + (broad.a - 0.5) * 0.22 + gust * 0.05) * fine;
         if (windFlow.z > 8.0) {
           // Strong wind pulls the foam into long streaks.
-          float streaks = texture2D(ruffle, lie * vec2(0.022, 0.12) - vec2(drift.x * 0.3, 0.0)).b;
+          float streaks = streaked(grain.xy);
+          if (veer > 0.0) streaks = mix(streaks, streaked(grain.zw), veer);
           caps = max(caps, fall(0.05, 0.3, streaks) * smoothstep(8.0, 18.0, windFlow.z) * (0.22 + gust * 0.35) * fine);
         }
         // Just behind a crest there is most of it, and it thins out until the next one.
@@ -340,6 +362,23 @@ export function createSea(THREE: any, options: SeaOptions) {
   setQuality(options.quality);
 
   let sheltered = shores.turns;
+  /** The way the small water lies. NaN before there was any wind. */
+  let lies = NaN;
+  let next = 0;
+  /** Lets small water that lies along the new wind take the place of the old. */
+  function turn(seconds: number, { x, z, to = Math.atan2(z, x) }: Breeze) {
+    const { grain, veer } = uniforms;
+    if (Number.isNaN(lies) || calm) lies = next = to;
+    else if (veer.value > 0 || Math.abs(between(to, lies)) > 0.1) {
+      if (veer.value === 0) next = to;
+      veer.value += seconds / 4;
+      if (veer.value >= 1) {
+        lies = next;
+        veer.value = 0;
+      }
+    }
+    grain.value.set(Math.cos(lies), Math.sin(lies), Math.cos(next), Math.sin(next));
+  }
   /**
    * Moves on. `near` is what the living water stays around, and `eye` the camera, with the way it
    * looks along x and z.
@@ -349,7 +388,8 @@ export function createSea(THREE: any, options: SeaOptions) {
     { wind: breeze, rain }: { wind: Breeze; rain: number },
     near: { x: number; z: number }
   ) {
-    waves.update(calm ? 0 : seconds, breeze, near);
+    waves.update(calm ? 0 : seconds, breeze);
+    turn(seconds, breeze);
     if (sheltered !== shores.turns) {
       sheltered = shores.turns;
       coast.needsUpdate = true;

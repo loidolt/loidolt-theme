@@ -118,7 +118,7 @@ const radiusOf = ({ kind, items }: Pick<WorldPlace, 'kind' | 'items'>) =>
 const STEP = 0.64;
 const FIELD_OF_VIEW = 34;
 /** Extra water between neighbouring islands. */
-const CHANNEL = 55;
+const CHANNEL = 90;
 /** How far the way out from a dock is free of rocks: what the plane needs to take off and climb out. */
 const LANE = 150;
 /** What passes for each unit of the world someone travels nowhere. Nothing does while they rest. */

@@ -5,6 +5,8 @@ export interface Breeze {
   x: number;
   z: number;
   speed: number;
+  /** The angle it is turning to, if that is known before it gets there. */
+  to?: number;
 }
 
 /**
@@ -27,6 +29,13 @@ const PEAK = 1.45;
 /** The surf: length of its waves, and their pace. */
 const SURF = { wave: (2 * Math.PI) / 3.4, pace: 1.75, height: 0.15 };
 
+/** Seconds for a wave to die down when the wind has turned, and for its successor to build. */
+const FADE = { out: 3, in: 4 };
+/** Big ones and small ones take turns at that, two at a time, so that the sea never lies flat. */
+const ORDER = [0, 3, 1, 4, 2, 5];
+/** What a wave puts up with before that: how far off the wind it is, and off its length. */
+const LOOSE = { turn: 0.12, length: 0.05 };
+
 /** How much bigger the waves are than in a light breeze. Never too big for a small boat. */
 export const strengthOf = (speed: number) => Math.min(2.3, 0.45 + Math.max(0, speed) / 8);
 
@@ -35,16 +44,20 @@ const smoothstep = (from: number, to: number, value: number) => {
   return along * along * (3 - 2 * along);
 };
 
+/** The shortest way from one angle to another. */
+export const between = (to: number, from: number) =>
+  Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
 export interface Waves {
-  /** Lets the wind work on the water. The waves stay as they are at `near` when it turns. */
-  update(seconds: number, wind: Breeze, near: { x: number; z: number }): void;
+  /** Lets the wind work on the water. */
+  update(seconds: number, wind: Breeze): void;
   /** Height of the water, the same as in the shader. */
   heightAt(x: number, z: number): number;
   /** Direction along x and z and height of each wave, and where in its turn it is. */
   readonly trains: Float32Array<ArrayBuffer>;
   readonly strength: number;
   readonly surf: number;
-  /** Direction the waves run in. */
+  /** Direction the wind has worked in of late. */
   readonly heading: number;
 }
 
@@ -56,35 +69,49 @@ export function createWaves(shores: Shores): Waves {
   let sheltered = NaN;
   let surf = 0;
   let started = false;
+  /** How each wave was born, and how much there is of it now, 0–1. */
+  const lives = TRAINS.map(() => ({ heading: 0, stretch: 1, much: 1, leaving: false }));
 
-  function update(seconds: number, wind: Breeze, near: { x: number; z: number }) {
+  function update(seconds: number, wind: Breeze) {
     const blows = Math.hypot(wind.x, wind.z) > 0.01;
     const wanted = strengthOf(wind.speed);
+    const now = Math.atan2(wind.z, wind.x);
     if (!started) {
       strength = wanted;
-      if (blows) heading = Math.atan2(wind.z, wind.x);
+      if (blows) heading = now;
     }
     // Waves take a while to build, and longer to turn.
     strength += (wanted - strength) * (1 - Math.exp(-seconds / 5));
-    if (blows) {
-      const off = Math.atan2(wind.z, wind.x) - heading;
-      const way = Math.atan2(Math.sin(off), Math.cos(off));
-      heading += way * (1 - Math.exp(-seconds / 9));
-    }
-    const stretch = 0.84 + strength * 0.16;
-    TRAINS.forEach((train, index) => {
+    if (blows) heading += between(now, heading) * (1 - Math.exp(-seconds / 9));
+
+    // A wave keeps its direction and its length for as long as it lives. Turned or stretched in one
+    // piece, the far parts of it would race over the sea.
+    const toward = blows ? (wind.to ?? now) : heading;
+    const stretch = 0.84 + wanted * 0.16;
+    let away = lives.filter(({ much }) => much < 1).length;
+    for (const index of ORDER) {
+      const life = lives[index];
+      const stale =
+        Math.abs(between(toward, life.heading)) > LOOSE.turn ||
+        Math.abs(stretch / life.stretch - 1) > LOOSE.length;
+      if (stale && life.much === 1 && away < 2) {
+        life.leaving = true;
+        away += 1;
+      }
+      if (life.leaving) life.much = Math.max(0, life.much - seconds / FADE.out);
+      else life.much = Math.min(1, life.much + seconds / FADE.in);
+      if (!started || (life.leaving && life.much === 0)) {
+        Object.assign(life, { heading: toward, stretch, leaving: false });
+      }
+      const { length, height, turn } = TRAINS[index];
       const at = index * 4;
-      const wave = (2 * Math.PI) / (train.length * stretch);
-      const x = Math.cos(heading + train.turn) * wave;
-      const z = Math.sin(heading + train.turn) * wave;
-      let turn = trains[at + 3] + Math.sqrt(GRAVITY * wave) * seconds;
-      if (started) turn += (x - trains[at]) * near.x + (z - trains[at + 1]) * near.z;
-      else turn = index * 2.1;
-      trains[at] = x;
-      trains[at + 1] = z;
-      trains[at + 2] = train.height * strength;
-      trains[at + 3] = turn % (2 * Math.PI);
-    });
+      const wave = (2 * Math.PI) / (length * life.stretch);
+      trains[at] = Math.cos(life.heading + turn) * wave;
+      trains[at + 1] = Math.sin(life.heading + turn) * wave;
+      trains[at + 2] = height * strength * smoothstep(0, 1, life.much);
+      const phase = started ? trains[at + 3] + Math.sqrt(GRAVITY * wave) * seconds : index * 2.1;
+      trains[at + 3] = phase % (2 * Math.PI);
+    }
     surf = (surf + SURF.pace * seconds) % (2 * Math.PI);
     started = true;
     if (!(Math.abs(heading - sheltered) < 0.09)) {
