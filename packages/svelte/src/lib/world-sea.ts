@@ -387,8 +387,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         }
         // Just behind a crest there is most of it, and it thins out until the next one.
         float since = fract((run.w - 1.2) / 6.2832);
-        float beach = fall(0.8, 5.2, shore.x + (broad.a - 0.5) * 2.0) * (1.0 - shore.w * 0.6);
-        float broken = pow(1.0 - since, 2.6) * beach * min(1.1, 0.45 + strength * 0.4);
+        float beach = fall(0.5, 3.4, shore.x + (broad.a - 0.5) * 1.6) * (1.0 - shore.w * 0.6);
+        float broken = pow(1.0 - since, 2.6) * beach * min(0.95, 0.22 + strength * 0.34);
         float edge = fall(0.28, 0.75, shore.x + (small.a - 0.5) * 0.7 - run.z * 0.45);
         float much = max(max(caps * 0.85, broken), max(edge * 1.2, living.w * 0.88));
         float white = laced(much, lace) * mix(0.8, 1.0, tone);

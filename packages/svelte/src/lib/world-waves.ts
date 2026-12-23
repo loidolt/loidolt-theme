@@ -10,16 +10,17 @@ export interface Breeze {
 }
 
 /**
- * Length and height of each wave in a light breeze, and how far it runs off the wind. Few, so a
+ * Length and height of each wave in a light breeze, and how far it runs off the wind. The water is
+ * a mountain lake: the wind has no long way over it, so waves stay low and short. Few, so a
  * boat rides them well; no two lengths fit into each other, so they never repeat.
  */
 const TRAINS = [
-  { length: 23, height: 0.155, turn: -0.42 },
-  { length: 14.3, height: 0.11, turn: 0.55 },
-  { length: 8.7, height: 0.066, turn: -0.12 },
-  { length: 5.6, height: 0.038, turn: 0.85 },
-  { length: 3.7, height: 0.021, turn: -0.7 },
-  { length: 2.4, height: 0.011, turn: 0.3 },
+  { length: 16.4, height: 0.082, turn: -0.42 },
+  { length: 10.3, height: 0.06, turn: 0.55 },
+  { length: 6.4, height: 0.038, turn: -0.12 },
+  { length: 4.3, height: 0.024, turn: 0.85 },
+  { length: 2.9, height: 0.014, turn: -0.7 },
+  { length: 2, height: 0.008, turn: 0.3 },
 ];
 export const COUNT = TRAINS.length;
 /** Gravity in world units: the boat is 2.8 of them long, and would be ten metres. */
@@ -27,7 +28,7 @@ const GRAVITY = 2.8;
 /** How far water moves sideways towards a crest, which is what makes crests narrow. */
 const PEAK = 1.45;
 /** The surf: length of its waves, and their pace. */
-const SURF = { wave: (2 * Math.PI) / 3.4, pace: 1.75, height: 0.15 };
+const SURF = { wave: (2 * Math.PI) / 2.6, pace: 1.6, height: 0.075 };
 
 /** Seconds for a wave to die down when the wind has turned, and for its successor to build. */
 const FADE = { out: 3, in: 4 };
