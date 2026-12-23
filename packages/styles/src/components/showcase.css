@@ -517,7 +517,7 @@
   display: inline-block;
   padding-block: var(--loidolt-space-1);
 }
-.ldt-world svg:not(.ldt-world__fallback *) {
+.ldt-world svg:not(.ldt-world__fallback *, .ldt-world__reading *) {
   width: 1.15rem;
   height: 1.15rem;
   fill: none;
@@ -532,7 +532,7 @@
 
 @media (scripting: enabled) {
   /* Whatever height the header takes, such as on two lines, the rest is for the islands. */
-  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'], [data-reading])) {
     height: 100dvh;
 
     > main {
@@ -543,7 +543,7 @@
     }
   }
   /* It fills the screen below the header of an `AppShell`. */
-  .ldt-world:not([data-status='error']) {
+  .ldt-world:not([data-status='error'], [data-reading]) {
     height: calc(100dvh - var(--loidolt-size-topbar));
     min-height: 14rem;
     container: ldt-world / size;
@@ -617,6 +617,94 @@
 }
 .ldt-world__canvas > canvas:active {
   cursor: grabbing;
+}
+
+/* ---- A page that is open beside the islands ---- */
+/* The page scrolls as any other, and the islands stay where they are behind it. */
+.ldt-world__overlay[hidden] {
+  display: none;
+}
+.ldt-world[data-reading] {
+  display: flow-root;
+  min-height: calc(100dvh - var(--loidolt-size-topbar));
+  background: var(--ldt-water);
+}
+@media (scripting: enabled) {
+  .ldt-world[data-reading]:not([data-status='error']) {
+    .ldt-world__fallback,
+    .ldt-world__canvas {
+      /* Not dvh: the picture would be drawn anew while a phone's address bar slides away. */
+      --height: calc(100svh - var(--loidolt-size-topbar));
+
+      display: block;
+      position: sticky;
+      inset-block-start: var(--loidolt-size-topbar);
+      height: var(--height);
+      margin-block-end: calc(-1 * var(--height));
+    }
+  }
+}
+.ldt-world__strip {
+  display: none;
+}
+.ldt-world__page {
+  container: ldt-world-page / inline-size;
+  position: relative;
+  /* Leaves room for the island, and lines of a good length. */
+  width: min(100% - 2 * var(--loidolt-space-3), max(58%, 34rem), 54rem);
+  min-height: calc(100dvh - var(--loidolt-size-topbar) - 2 * var(--loidolt-space-3));
+  margin: var(--loidolt-space-3) var(--loidolt-space-3) var(--loidolt-space-3) auto;
+  border-block-start: var(--loidolt-space-1) solid var(--loidolt-accent);
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--loidolt-background);
+  box-shadow: var(--loidolt-shadow-popover);
+}
+.ldt-world__bar {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: var(--loidolt-size-topbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loidolt-space-3);
+  padding: var(--loidolt-space-1) var(--loidolt-space-2) var(--loidolt-space-1)
+    var(--loidolt-space-4);
+  border-block-end: var(--loidolt-border-width) solid var(--loidolt-border-soft);
+  background: var(--loidolt-surface);
+}
+.ldt-world__bar .ldt-world__trail ol {
+  margin: 0;
+}
+.ldt-world__bar .ldt-world__trail li:last-child::after {
+  content: none;
+}
+/* It takes the focus only so that reading goes on from there. */
+.ldt-world__page h1:focus {
+  outline-color: transparent;
+}
+@media (max-width: 760px) {
+  .ldt-world__strip {
+    display: block;
+    height: 34svh;
+    pointer-events: none;
+  }
+  .ldt-world__page {
+    width: 100%;
+    margin: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-world__page {
+    animation: ldt-world-page 420ms var(--loidolt-motion-easing) backwards;
+  }
+}
+@keyframes ldt-world-page {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+  }
 }
 
 /* Names of things, where they are. The stage puts them there. */
@@ -1082,7 +1170,7 @@
 }
 /* Enlarged so far that a screen holds a few lines: the page scrolls, from the sea to the text. */
 @media (max-height: 18rem) and (scripting: enabled) {
-  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'], [data-reading])) {
     height: auto;
 
     > main > .ldt-world {
