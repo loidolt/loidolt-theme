@@ -8,27 +8,29 @@
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import IconButton from './IconButton.svelte';
+  import IslandWorldHelm from './IslandWorldHelm.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
     /** The islands. The first lies in the middle, the others around it. */
     islands: WorldIsland[];
-    /** Id of the island being visited; nothing shows all of them. Keep it in the address. */
+    /**
+     * What is being visited: `island`, `island/place` or `island/place/item`. Nothing shows all
+     * islands. Keep it in the address.
+     */
     visiting?: string | null;
     title: string;
     description?: string;
-    /** Address of the view of all islands. */
-    homeHref: string;
+    /** Address of a visit. Null is the view of all islands. */
+    hrefFor: (path: string | null) => string;
     /** Lets people steer a boat or a small plane between the islands. */
     vehicles?: boolean;
     /** Whose time of day it is on the islands. Without one, time passes as people travel. */
     location?: WorldLocation | null;
     /** The weather on the islands. It can change at any time. */
     weather?: WorldWeather | null;
-    /** Shown behind the islands until they are there, and instead of them if they cannot be. */
+    /** Shown behind the islands until they are there. */
     fallback?: Snippet;
-    /** Under the guide, such as a link to a page without 3D. */
-    actions?: Snippet;
     class?: string;
     ref?: HTMLElement | null;
   }
@@ -38,12 +40,11 @@
     visiting = null,
     title,
     description,
-    homeHref,
+    hrefFor,
     vehicles = true,
     location = null,
     weather = null,
     fallback,
-    actions,
     class: className,
     ref = $bindable(null),
     ...rest
@@ -55,24 +56,85 @@
   let status = $state<'loading' | 'ready' | 'error'>('loading');
   let stage = $state.raw<WorldStage | null>(null);
   let labels = $state<HTMLElement | null>(null);
-  /** Tells the stage how much of it the guide covers. */
-  let measure = $state.raw<(() => void) | null>(null);
-  let guide = $state<HTMLElement | null>(null);
+  let overlay = $state<HTMLElement | null>(null);
   let heading = $state<HTMLElement | null>(null);
-  let selected = $state<string | null>(null);
-  /** `island` or `island/place` under the pointer. */
+  /** Takes people to where they pressed in the picture, like any other link. */
+  let guide = $state<HTMLAnchorElement | null>(null);
+  let helm = $state<IslandWorldHelm | null>(null);
+  /** Path of what is under the pointer or has the focus. */
   let hovered = $state<string | null>(null);
-  /** What someone is steering. They keep it while they look around an island. */
   let vehicle = $state<WorldVehicle | null>(null);
   /** The island whose dock is close. */
   let near = $state<string | null>(null);
-  let helm = $state<HTMLElement | null>(null);
-  let home = $state<HTMLElement | null>(null);
+  let paused = $state(false);
+  let announced = $state('');
 
-  const island = $derived(islands.find(({ id }) => id === visiting) ?? null);
-  const driving = $derived(vehicle !== null && !island);
+  interface Stop {
+    path: string;
+    name: string;
+    description?: string;
+  }
+  /** What is being visited, from the island inwards. Anything unknown leads to what is around it. */
+  const found = $derived.by(() => {
+    const [islandId, placeId, itemId] = visiting?.split('/') ?? [];
+    const island = islands.find(({ id }) => id === islandId);
+    const place = island?.places.find(({ id }) => id === placeId);
+    const item = place?.items?.find(({ id }) => id === itemId);
+    return { island, place, item };
+  });
+  const island = $derived(found.island);
+  const islandStops = $derived(
+    islands.map(({ id, name, description }): Stop => ({ path: id, name, description }))
+  );
+  const placeStops = $derived(
+    (island?.places ?? []).map(({ id, label, description }): Stop => ({
+      path: `${island!.id}/${id}`,
+      name: label,
+      description,
+    }))
+  );
+  const itemStops = $derived(
+    (found.place?.items ?? []).map(({ id, label, description }): Stop => ({
+      path: `${island!.id}/${found.place!.id}/${id}`,
+      name: label,
+      description,
+    }))
+  );
+  const path = $derived(
+    [found.island?.id, found.place?.id, found.item?.id].filter(Boolean).join('/') || null
+  );
+  const parent = $derived(path?.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null);
+  /** Everything on the same level as what is being visited. */
+  const siblings = $derived(found.item ? itemStops : found.place ? placeStops : islandStops);
+  const at = $derived(siblings.findIndex((each) => each.path === path));
+  const current = $derived(path ? siblings[at] : { path: '', name: title, description });
+  const trail = $derived(
+    [
+      { path: null, name: title },
+      islandStops.find((each) => each.path === found.island?.id),
+      placeStops.find((each) => each.path === `${found.island?.id}/${found.place?.id}`),
+    ].slice(0, path?.split('/').length ?? 0) as Array<{ path: string | null; name: string }>
+  );
+  /** Labels in the picture: what lies ahead first, then what is beside it. */
+  const ahead = $derived(!path ? islandStops : found.place ? itemStops : placeStops);
+  const beside = $derived(
+    (found.place ? placeStops : island ? islandStops : []).filter(
+      (each) => each.path !== path && !path?.startsWith(`${each.path}/`)
+    )
+  );
+  const action = $derived.by(() => {
+    if (found.item) return { href: found.item.href, text: 'Read about it', of: found.item.label };
+    if (found.place) {
+      const { href, label, action = `Open ${label}` } = found.place;
+      return { href, text: action, of: '' };
+    }
+    if (island?.href) return { href: island.href, text: `Open ${island.name}'s site`, of: '' };
+    return null;
+  });
+  const reload = $derived(island?.external ? '' : undefined);
+
+  const driving = $derived(vehicle !== null && !path);
   const nearby = $derived(islands.find(({ id }) => id === near) ?? null);
-  const verb = $derived(vehicle === 'plane' ? 'Land' : 'Dock');
 
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
   const content = $derived(JSON.stringify([islands, location]));
@@ -85,28 +147,19 @@
     let closed = false;
     let created: WorldStage | undefined;
     let unobserve: (() => void) | undefined;
-    let sizes: ResizeObserver | undefined;
     status = 'loading';
+    paused = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     createWorldStage(node, {
       islands,
       labels: () => labels,
       location,
-      calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-      onpick(id, place) {
-        if (place) {
-          selected = place;
-          // Only within the guide: below the picture, this would scroll the picture away.
-          if (beside()) entry(place)?.scrollIntoView({ block: 'nearest' });
-        } else {
-          visit(id);
-        }
-      },
+      calm: paused,
+      onpick: (next) => go(next),
+      ondrift: (next) => go(next, true),
       onboard: (next) => vehicles && drive(next),
       onnear: (id) => (near = id),
-      ondock: visit,
-      onhover(id, place) {
-        hovered = id && id !== visiting ? id : place ? `${id}/${place}` : null;
-      },
+      ondock: (id) => go(id),
+      onhover: (next) => (hovered = next),
     })
       .then((next) => {
         if (closed) return next.destroy();
@@ -114,82 +167,76 @@
         stage = next;
         status = 'ready';
         unobserve = observeColorScheme(() => next.recolor());
-        measure = () =>
-          next.setInset(beside() && !driving ? guide!.offsetLeft + guide!.offsetWidth : 0);
-        sizes = new ResizeObserver(() => measure?.());
-        sizes.observe(node);
       })
       .catch(() => {
         if (!closed) status = 'error';
       });
     return () => {
       closed = true;
-      sizes?.disconnect();
       unobserve?.();
       created?.destroy();
       stage = null;
-      measure = null;
     };
   }
 
-  /** Follows the link on an island's label, so whatever routes the page handles this as well. */
-  function visit(id: string) {
-    docking = true;
-    labels?.querySelector<HTMLElement>(`[data-label="${CSS.escape(id)}"]`)?.click();
-    docking = false;
+  /** Where the view already is, while the page catches up with it. */
+  let drifted: string | null | undefined;
+  /** Follows a link, so that whatever routes the page handles this as well. */
+  function go(next: string | null, drifting = false) {
+    if (!guide) return;
+    drifted = drifting ? next : undefined;
+    guide.href = hrefFor(next);
+    // Moving the view is not worth a step back in the browser.
+    guide.toggleAttribute('data-sveltekit-replacestate', drifting);
+    guide.click();
   }
-  let docking = false;
 
-  function drive(next: WorldVehicle | null) {
-    const before = vehicle;
-    vehicle = next;
-    held = {};
-    stage?.drive(next);
-    if (next && island) home?.click();
-    else if (next) void tick().then(() => helm?.focus({ preventScroll: true }));
-    else if (before) void tick().then(() => starters[before]?.focus({ preventScroll: true }));
-  }
+  let pressed = { x: 0, y: 0 };
+
+  let shown: string | null | undefined;
+  $effect(() => {
+    const next = path;
+    if (!stage) return;
+    if (drifted !== undefined && drifted !== next) return;
+    const drifting = drifted !== undefined;
+    drifted = undefined;
+    const first = shown === undefined;
+    if (shown === next && !first) return;
+    shown = next;
+    hovered = null;
+    stage.visit(next);
+    if (vehicle && next) {
+      // Ashore. The boat or the plane waits at the dock.
+      vehicle = null;
+      stage.drive(null);
+    }
+    if (first) return;
+    if (drifting) announced = untrack(() => current.name);
+    else if (untrack(() => driving)) helm?.focus();
+    // The link that was followed is gone; carry on reading from the new heading.
+    else void tick().then(() => heading?.focus({ preventScroll: true }));
+  });
+  $effect(() => stage?.highlight(hovered));
+
   const starters = $state<Record<WorldVehicle, HTMLButtonElement | HTMLAnchorElement | null>>({
     boat: null,
     plane: null,
   });
+  function drive(next: WorldVehicle | null) {
+    const before = vehicle;
+    vehicle = next;
+    stage?.drive(next);
+    if (next && path) go(null);
+    else if (next) void tick().then(() => helm?.focus());
+    else if (before) void tick().then(() => starters[before]?.focus({ preventScroll: true }));
+  }
 
-  /** Keys that are down, by where they push. */
-  let held: Record<string, boolean> = {};
-  const KEYS: Record<string, string> = {
-    ArrowUp: 'ahead',
-    ArrowDown: 'back',
-    ArrowLeft: 'left',
-    ArrowRight: 'right',
-    KeyW: 'ahead',
-    KeyS: 'back',
-    KeyA: 'left',
-    KeyD: 'right',
-  };
-  function steer() {
-    const on = (name: string) => Number(held[name] ?? false);
-    stage?.steer({ turn: on('right') - on('left'), push: on('ahead') - on('back') });
-  }
   function onkeydown(event: KeyboardEvent) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const way = KEYS[event.code];
-    if (way) {
-      held[way] = true;
-      steer();
-    } else if (event.key === 'Escape') drive(null);
-    else if ((event.key === 'Enter' || event.code === 'KeyE') && near) stage?.sailTo(near);
-    else return;
-    event.preventDefault();
-  }
-  function onkeyup(event: KeyboardEvent) {
-    const way = KEYS[event.code];
-    if (!way) return;
-    held[way] = false;
-    steer();
-  }
-  function letGo() {
-    held = {};
-    steer();
+    if (event.key !== 'Escape' || event.defaultPrevented || driving || !path) return;
+    const { target } = event;
+    // Not while something else on the page has the keyboard, such as an open menu.
+    if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
+    go(parent);
   }
 
   /** What someone tries out instead of the real time and weather. */
@@ -227,6 +274,42 @@
     return () => clearInterval(ticking);
   });
 
+  /** Tells the stage what covers the picture, so that it centres things in the rest of it. */
+  const measure = (node: HTMLElement) => {
+    const drawn = stage;
+    if (!drawn) return;
+    const read = () => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].map((each) => {
+        const box = each.getBoundingClientRect();
+        return { each, box: [box.left - left, box.top - top, box.right - left, box.bottom - top] };
+      });
+      const of = (name: string) => boxes.find(({ each }) => each.dataset.covers === name)?.box;
+      const card = of('card');
+      const wide = !card || card[2] - card[0] < width * 0.6;
+      drawn.setMargins({
+        left: card && wide ? card[2] : 0,
+        top: of('top')?.[3] ?? 0,
+        bottom: card && !wide ? height - card[1] : 0,
+        taken: boxes.map(({ box }) => box as [number, number, number, number]),
+      });
+    };
+    const sizes = new ResizeObserver(read);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(node);
+      for (const each of node.querySelectorAll('[data-covers]')) sizes.observe(each);
+      read();
+    };
+    watch();
+    const parts = new MutationObserver(watch);
+    parts.observe(node, { childList: true });
+    return () => {
+      sizes.disconnect();
+      parts.disconnect();
+    };
+  };
+
   /** Whether the last thing someone used was the keyboard, so that the focus has to be seen. */
   let keys = $state(false);
   const watch = (node: HTMLElement) => {
@@ -239,166 +322,295 @@
       node.removeEventListener('pointerdown', onpointer, true);
     };
   };
-
-  /** Next to the picture on a wide screen, below it on a narrow one. */
-  const beside = () => guide !== null && getComputedStyle(guide).position === 'absolute';
-  const entry = (place: string) =>
-    guide?.querySelector<HTMLElement>(`[data-place="${CSS.escape(place)}"]`);
-
-  let shown: string | null | undefined;
-  $effect(() => {
-    const next = visiting;
-    if (shown === undefined || shown === next) {
-      shown = next;
-      return;
-    }
-    shown = next;
-    selected = null;
-    hovered = null;
-    // The link that was followed is gone; carry on reading from the new heading.
-    const back = vehicle !== null && !next;
-    void tick().then(() => (back ? helm : heading)?.focus({ preventScroll: true }));
-  });
-  $effect(() => {
-    void driving;
-    measure?.();
-  });
-  $effect(() => stage?.visit(island?.id ?? null, selected));
-  $effect(() => {
-    const [on, place] = hovered?.split('/') ?? [];
-    stage?.highlight(on ?? null, place ?? null);
-  });
 </script>
+
+<svelte:window {onkeydown} />
+
+{#snippet icon(d: string)}
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>
+{/snippet}
+
+{#snippet label(each: Stop, quiet = false)}
+  <li>
+    <a
+      class="ldt-world__label"
+      data-label={each.path}
+      data-island={each.path.includes('/') ? undefined : ''}
+      data-quiet={quiet ? '' : undefined}
+      data-keep={quiet && !each.path.includes('/') ? '' : undefined}
+      data-active={hovered === each.path ? '' : undefined}
+      data-sveltekit-noscroll
+      data-sveltekit-keepfocus
+      href={hrefFor(each.path)}
+      onclick={(event) => {
+        drifted = undefined;
+        if (!driving || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        helm?.letGo();
+        stage?.sailTo(each.path);
+      }}
+      onpointerenter={() => (hovered = each.path)}
+      onpointerleave={() => (hovered = null)}
+      onfocus={() => (hovered = each.path)}
+      onblur={() => (hovered = null)}>{each.name}</a
+    >
+  </li>
+{/snippet}
+
+{#snippet step(to: Stop | undefined, words: string, d: string)}
+  {#if to}
+    <a
+      class="ldt-button ldt-button--ghost ldt-button--sm ldt-icon-button"
+      aria-label={`${words}: ${to.name}`}
+      title={to.name}
+      data-sveltekit-noscroll
+      data-sveltekit-keepfocus
+      href={hrefFor(to.path)}
+      onclick={() => (drifted = undefined)}>{@render icon(d)}</a
+    >
+  {/if}
+{/snippet}
 
 <section
   bind:this={ref}
   class={cx('ldt-world', className)}
   aria-labelledby={`${uid}-title`}
   data-status={status}
-  data-driving={driving || undefined}
   {@attach watch}
   {...rest}
 >
-  <div class="ldt-world__stage">
-    {#if fallback}<div class="ldt-world__fallback">{@render fallback()}</div>{/if}
-    <!-- Everything in the picture is also in the guide, as links. -->
-    <!-- Pressing it leaves the focus at the helm, so that the keys go on working. -->
+  {#if fallback && status !== 'error'}
+    <div class="ldt-world__fallback">{@render fallback()}</div>
+  {/if}
+  <!-- Everything in the picture is also a link in `labels` or on the card. -->
+  <!-- Pressing it leaves the focus at the helm, so that the keys go on working. -->
+  {#if status !== 'error'}
     <div
       class="ldt-world__canvas"
       aria-hidden="true"
       onmousedown={(event) => {
         if (!driving) return;
         event.preventDefault();
-        helm?.focus({ preventScroll: true });
+        helm?.focus();
+        pressed = { x: event.clientX, y: event.clientY };
+      }}
+      onclick={({ clientX, clientY }) => {
+        // Not after a drag, which only looks around.
+        if (driving && Math.hypot(clientX - pressed.x, clientY - pressed.y) < 5) helm?.letGo();
       }}
       {@attach mount}
     ></div>
-    <div class="ldt-world__labels" aria-hidden="true" bind:this={labels}>
-      {#each islands as each (each.id)}
-        {#if each.id !== visiting}
-          <a
-            class="ldt-world__label ldt-world__label--island"
-            data-label={each.id}
-            data-sveltekit-noscroll
-            data-quiet={island ? '' : undefined}
-            href={each.visitHref}
-            onclick={(event) => {
-              if (!driving || docking || event.metaKey || event.ctrlKey) return;
-              event.preventDefault();
-              stage?.sailTo(each.id);
-            }}
-            tabindex="-1">{each.name}</a
+  {/if}
+  <a
+    bind:this={guide}
+    hidden
+    href={hrefFor(null)}
+    data-sveltekit-noscroll
+    data-sveltekit-keepfocus
+    tabindex="-1"
+    aria-hidden="true">{title}</a
+  >
+
+  <div class="ldt-world__overlay" bind:this={overlay} {@attach measure}>
+    <div
+      class="ldt-world__card"
+      data-covers={driving ? undefined : 'card'}
+      data-driving={driving || undefined}
+    >
+      {#if trail.length > 0}
+        <nav class="ldt-world__trail" aria-label="Where you are">
+          <ol>
+            {#each trail as each (each.path)}
+              <li>
+                <a
+                  data-sveltekit-noscroll
+                  data-sveltekit-keepfocus
+                  href={hrefFor(each.path)}
+                  onclick={() => (drifted = undefined)}>{each.name}</a
+                >
+              </li>
+            {/each}
+          </ol>
+        </nav>
+      {/if}
+      <h1
+        id={`${uid}-title`}
+        class="ldt-world__title"
+        tabindex="-1"
+        data-quiet={keys ? undefined : ''}
+        bind:this={heading}
+      >
+        {current.name}
+      </h1>
+      {#if current.description}
+        <p class="ldt-world__description">{current.description}</p>
+      {/if}
+      {#if status === 'error'}
+        <p class="ldt-world__description" role="status">
+          The 3D islands can't be shown here, so this is all of it as a list.
+        </p>
+      {:else if status === 'ready' && !path}
+        <p class="ldt-world__description">
+          <span class="ldt-world__mouse"
+            >Drag to move, scroll to come closer, and press anything to go there.</span
           >
-        {/if}
-      {/each}
-      {#each island?.places ?? [] as place (place.id)}
-        <a
-          class="ldt-world__label"
-          data-label={`${island!.id}/${place.id}`}
-          data-sveltekit-reload={island!.external ? '' : undefined}
-          data-active={selected === place.id || hovered === `${island!.id}/${place.id}`
-            ? ''
-            : undefined}
-          href={place.href}
-          tabindex="-1">{place.label}</a
-        >
-      {/each}
-    </div>
-    {#if status === 'loading'}
-      <div class="ldt-world__message"><Spinner label="Loading the islands" /></div>
-    {:else if status === 'error'}
-      <p class="ldt-world__message" role="status">
-        The 3D view can't be shown here. The list has all the same places.
-      </p>
-    {:else}
-      {#if driving}
-        <!-- An `application`, because the arrow keys steer instead of moving the reader. -->
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div
-          class="ldt-world__helm"
-          role="application"
-          aria-label={vehicle === 'plane' ? 'Flying the Cessna' : 'Sailing the boat'}
-          aria-describedby={`${uid}-keys`}
-          tabindex="0"
-          {onkeydown}
-          {onkeyup}
-          onblur={letGo}
-          bind:this={helm}
-        >
-          <p id={`${uid}-keys`} class="ldt-world__hint">
-            <span class="ldt-world__keys"
-              >{vehicle === 'plane'
-                ? 'Arrow keys or WASD turn and climb.'
-                : 'Arrow keys or WASD steer.'}</span
+          <span class="ldt-world__touch"
+            >Drag to move, pinch to come closer, and tap anything to go there.</span
+          >
+        </p>
+      {/if}
+      {#if action || (path && siblings.length > 1 && status === 'ready')}
+        <div class="ldt-world__actions">
+          {#if action}
+            <Button
+              variant="primary"
+              href={action.href}
+              aria-label={action.of ? `${action.text}: ${action.of}` : undefined}
+              data-sveltekit-reload={reload}
             >
-            <span class="ldt-world__mouse">Drag to look around, or press where you want to go.</span
-            >
-            <span class="ldt-world__touch">Drag to steer, or press where you want to go.</span>
-            <span class="ldt-sr-only">Enter docks when an island is close, Escape stops.</span>
-          </p>
-        </div>
-        <div class="ldt-world__call" aria-live="polite">
-          {#if nearby}
-            <Button variant="primary" onclick={() => stage?.sailTo(nearby.id)}>
-              {verb} at {nearby.name}
+              {action.text}
             </Button>
+          {/if}
+          {#if path && siblings.length > 1 && status === 'ready'}
+            <nav class="ldt-world__steps" aria-label="One by one">
+              {@render step(
+                siblings[(at + siblings.length - 1) % siblings.length],
+                'Previous',
+                'M15 5l-7 7 7 7'
+              )}
+              <span><span class="ldt-sr-only">Number</span> {at + 1} of {siblings.length}</span>
+              {@render step(siblings[(at + 1) % siblings.length], 'Next', 'M9 5l7 7-7 7')}
+            </nav>
           {/if}
         </div>
       {/if}
-      <div class="ldt-world__tools" role="group" aria-label="3D view">
-        <div class="ldt-world__group">
-          {#if driving}
-            <Button size="sm" variant="ghost" onclick={() => drive(null)}>
-              {vehicle === 'plane' ? 'Stop flying' : 'Stop sailing'}
-            </Button>
-          {:else if vehicles}
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Sail the boat"
-              onclick={() => drive('boat')}
-              bind:ref={starters.boat}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M3 15h18l-2.5 5h-13zM7 15v-5h6l2 5M10 10V4" /></svg
-              >
-              Sail
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Fly the Cessna"
-              onclick={() => drive('plane')}
-              bind:ref={starters.plane}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M12 3v18M3 11l9-3 9 3M8 20l4-2 4 2" /></svg
-              >
-              Fly
-            </Button>
-          {/if}
+      {#if status !== 'ready'}
+        <!-- Without scripts or 3D, this is the page. -->
+        <nav class="ldt-world__plain" aria-label="Everything on the islands">
+          <ul>
+            {#each islands as each (each.id)}
+              {@const reload = each.external ? '' : undefined}
+              <li>
+                <h2>
+                  {#if each.href}<a href={each.href} data-sveltekit-reload={reload}>{each.name}</a
+                    >{:else}{each.name}{/if}
+                </h2>
+                {#if each.description}<p>{each.description}</p>{/if}
+                <ul>
+                  {#each each.places as place (place.id)}
+                    <li>
+                      <a href={place.href} data-sveltekit-reload={reload}>{place.label}</a>
+                      {#if place.items?.length}
+                        <ul>
+                          {#each place.items as item (item.id)}
+                            <li>
+                              <a href={item.href} data-sveltekit-reload={reload}>{item.label}</a>
+                            </li>
+                          {/each}
+                        </ul>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </li>
+            {/each}
+          </ul>
+        </nav>
+      {/if}
+    </div>
+
+    {#if status === 'loading'}
+      <div class="ldt-world__loading"><Spinner label="Loading the islands" /></div>
+    {:else if status === 'ready'}
+      <div class="ldt-world__labels" bind:this={labels}>
+        {#if ahead.length > 0}
+          <nav aria-label={path ? `In ${current.name}` : 'Islands'}>
+            <ul>
+              {#each ahead as each (each.path)}
+                {#if each.path !== path}{@render label(each)}{/if}
+              {/each}
+            </ul>
+          </nav>
+        {/if}
+        {#if beside.length > 0}
+          <nav aria-label={found.place ? `Also on ${island!.name}` : 'Other islands'}>
+            <ul>
+              {#each beside as each (each.path)}{@render label(each, true)}{/each}
+            </ul>
+          </nav>
+        {/if}
+      </div>
+
+      {#if driving && vehicle && stage}
+        <IslandWorldHelm
+          bind:this={helm}
+          {stage}
+          {vehicle}
+          near={nearby}
+          onstop={() => drive(null)}
+        />
+      {:else if vehicles}
+        <div class="ldt-world__start" data-covers="start" role="group" aria-label="Travel">
+          <Button
+            variant="ghost"
+            aria-label="Sail the boat"
+            onclick={() => drive('boat')}
+            bind:ref={starters.boat}
+          >
+            {@render icon('M3 15h18l-2.5 5h-13zM7 15v-5h6l2 5M10 10V4')} Sail
+          </Button>
+          <Button
+            variant="ghost"
+            aria-label="Fly the Cessna"
+            onclick={() => drive('plane')}
+            bind:ref={starters.plane}
+          >
+            {@render icon('M12 3v18M3 11l9-3 9 3M8 20l4-2 4 2')} Fly
+          </Button>
         </div>
-        <div class="ldt-world__group">
+      {/if}
+
+      <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
+        {#if !driving}
+          <IconButton label="Turn left" onclick={() => stage?.turn(-TURN)}>
+            {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+          </IconButton>
+          <IconButton label="Turn right" onclick={() => stage?.turn(TURN)}>
+            {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+          </IconButton>
+        {/if}
+        <IconButton label="Zoom in" onclick={() => stage?.zoom(1.35)}>
+          {@render icon('M5 12h14M12 5v14')}
+        </IconButton>
+        <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
+          {@render icon('M5 12h14')}
+        </IconButton>
+        {#if !driving}
+          <IconButton label="Reset the view" onclick={() => stage?.reset()}>
+            {@render icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5')}
+          </IconButton>
+        {/if}
+      </div>
+
+      <!-- The conditions, and everything that has to do with them. -->
+      <div class="ldt-world__conditions" data-covers="top">
+        {#if location || weather || trying}
+          <p>
+            <span role="status"
+              >{#if trying}Preview: {trying}{/if}</span
+            >
+            {#if !trying}
+              {#if location}{location.name}{#if time}, {time}{/if}.{/if}
+              {#if weather}
+                {weather.summary}.
+                {#if weather.source}
+                  <a href={weather.source.href}>Weather by {weather.source.name}</a>
+                {/if}
+              {/if}
+            {/if}
+          </p>
+        {/if}
+        <div class="ldt-world__buttons">
           {#if trying}
             <Button size="sm" variant="ghost" onclick={live}>
               {location || weather ? 'Back to live' : 'Back'}
@@ -410,9 +622,7 @@
             onclick={() => (trial = { ...trial, time: stage?.pass() })}
             bind:ref={later}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"
-              ><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10" /></svg
-            >
+            {@render icon('M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10')}
           </IconButton>
           <IconButton
             label="Next weather"
@@ -420,140 +630,23 @@
             onclick={() =>
               (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"
-              ><path
-                d="M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2"
-              /></svg
-            >
+            {@render icon(
+              'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
+            )}
           </IconButton>
-          {#if !driving}
-            <IconButton label="Turn left" size="sm" onclick={() => stage?.turn(-TURN)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8" /></svg
-              >
-            </IconButton>
-            <IconButton label="Turn right" size="sm" onclick={() => stage?.turn(TURN)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8" /></svg
-              >
-            </IconButton>
-          {/if}
-          <IconButton label="Zoom in" size="sm" onclick={() => stage?.zoom(1.25)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
+          <IconButton
+            label={paused ? 'Play motion' : 'Pause motion'}
+            size="sm"
+            onclick={() => {
+              paused = !paused;
+              stage?.setCalm(paused);
+            }}
+          >
+            {@render icon(paused ? 'M8 5v14l11-7z' : 'M9 5v14M15 5v14')}
           </IconButton>
-          <IconButton label="Zoom out" size="sm" onclick={() => stage?.zoom(1 / 1.25)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
-          </IconButton>
-          {#if !driving}
-            <IconButton
-              label="Reset the view"
-              size="sm"
-              onclick={() => {
-                selected = null;
-                stage?.reset();
-              }}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg
-              >
-            </IconButton>
-          {/if}
         </div>
       </div>
     {/if}
   </div>
-
-  <div class="ldt-world__guide" bind:this={guide}>
-    {#if island}
-      <a class="ldt-world__back" href={homeHref} data-sveltekit-noscroll bind:this={home}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-        {vehicle === 'boat' ? 'Sail on' : vehicle === 'plane' ? 'Fly on' : 'All islands'}
-      </a>
-    {/if}
-    <h1
-      id={`${uid}-title`}
-      class="ldt-world__title"
-      tabindex="-1"
-      data-quiet={keys ? undefined : ''}
-      bind:this={heading}
-    >
-      {island?.name ?? title}
-    </h1>
-    {#if island ? island.description : description}
-      <p class="ldt-world__description">{island ? island.description : description}</p>
-    {/if}
-    {#if location || weather || trying}
-      <p class="ldt-world__weather">
-        <span role="status"
-          >{#if trying}Preview: {trying}{/if}</span
-        >
-        {#if !trying}
-          {#if location}{location.name}{#if time}, {time}{/if}.{/if}
-          {#if weather}
-            {weather.summary}.
-            {#if weather.source}
-              <a href={weather.source.href}>Weather by {weather.source.name}</a>
-            {/if}
-          {/if}
-        {/if}
-      </p>
-    {/if}
-    {#if island?.href}
-      <Button
-        class="ldt-world__enter"
-        variant="primary"
-        href={island.href}
-        data-sveltekit-reload={island.external ? '' : undefined}
-      >
-        Open {island.name}'s site
-      </Button>
-    {/if}
-    <nav aria-label={island ? `On ${island.name}'s island` : 'Islands'}>
-      <ul class="ldt-world__list">
-        {#if island}
-          {#each island.places as place (place.id)}
-            {@const id = `${island.id}/${place.id}`}
-            <li>
-              <a
-                class="ldt-world__entry"
-                data-place={place.id}
-                data-active={selected === place.id || hovered === id ? '' : undefined}
-                data-sveltekit-reload={island.external ? '' : undefined}
-                href={place.href}
-                onpointerenter={() => (hovered = id)}
-                onpointerleave={() => (hovered = null)}
-                onfocus={(event) => {
-                  if (event.currentTarget.matches(':focus-visible')) selected = place.id;
-                }}
-              >
-                <span class="ldt-world__name">{place.label}</span>
-                {#if place.description}
-                  <span class="ldt-world__note">{place.description}</span>
-                {/if}
-              </a>
-            </li>
-          {/each}
-        {:else}
-          {#each islands as each (each.id)}
-            <li>
-              <a
-                class="ldt-world__entry"
-                data-active={hovered === each.id ? '' : undefined}
-                data-sveltekit-noscroll
-                href={each.visitHref}
-                onpointerenter={() => (hovered = each.id)}
-                onpointerleave={() => (hovered = null)}
-                onfocus={() => (hovered = each.id)}
-                onblur={() => (hovered = null)}
-              >
-                <span class="ldt-world__name">{each.name}</span>
-                {#if each.description}<span class="ldt-world__note">{each.description}</span>{/if}
-              </a>
-            </li>
-          {/each}
-        {/if}
-      </ul>
-    </nav>
-    {#if actions}<div class="ldt-world__actions">{@render actions()}</div>{/if}
-  </div>
+  <p class="ldt-sr-only" role="status">{announced}</p>
 </section>

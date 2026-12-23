@@ -1984,7 +1984,7 @@ export async function createWorldStage(
       settleIn(path);
       if (visiting && vehicle && visiting !== before) {
         // However someone got here, what they came with is at the dock.
-        pilots[vehicle].moor(visiting);
+        pilots[vehicle].moor(visiting, !calm);
         close = null;
         options.onnear(null);
       }
