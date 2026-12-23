@@ -21,8 +21,12 @@ export interface PlaceKit {
   picture(src: string, ready: (texture: any) => void): void;
   /** A small island of cut sheets. */
   relief(seed: string, palette: string, levels: number, span: number, detail: number): any;
-  /** Groups that turn on their pole with the wind. */
-  flags: any[];
+  /** What flags are made of. The wind moves all of it, from x = 0 along x. */
+  fabric: any;
+  /** Collects what turns to point down the wind. */
+  vanes: any[];
+  /** Collects where smoke comes out. */
+  mouths: any[];
   /** Groups that go round with a lighthouse's light, and what their rays are made of. */
   beams: any[];
   shaft: any;
@@ -280,6 +284,10 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     yard.box(paint('stone'), [0.38, 1.6, 0.5], x, -0.4, -0.5);
     yard.box(paint('stone'), [0.28, 1, 0.34], x, 1.2, -0.5);
     yard.box(paint('ink'), [0.36, 0.08, 0.42], x, 2.16, -0.5);
+    const mouth = new THREE.Object3D();
+    mouth.position.set(x, 2.3, -0.5);
+    yard.parent.add(mouth);
+    kit.mouths.push(mouth);
     for (const [at, up] of [
       [0, 0],
       [0.2, 0],
@@ -468,27 +476,12 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     const [px, pz] = [-side - 0.3, -0.3];
     yard.rod(paint('paper'), [0.045, 0.035, 3.1, 8], px, -0.2, pz);
     yard.add(paint('accent'), new THREE.SphereGeometry(0.075, 10, 8), px, 2.94, pz);
-    const cloth = new THREE.PlaneGeometry(0.95, 0.56, 8, 1);
-    const points = cloth.attributes.position;
-    for (let index = 0; index < points.count; index += 1) {
-      const x = points.getX(index);
-      points.setZ(index, Math.sin(x * 6) * 0.07 * (x + 0.5));
-    }
-    cloth.computeVertexNormals();
-    // Seen from both sides without a material of its own.
-    const reverse = cloth.clone();
-    const corners = reverse.index.array;
-    for (let index = 0; index < corners.length; index += 3) {
-      [corners[index], corners[index + 1]] = [corners[index + 1], corners[index]];
-    }
-    const pole = new THREE.Group();
-    pole.position.set(px, 2.58, pz);
-    yard.parent.add(pole);
-    const banner = joiner(kit, pole);
-    banner.add(paint('accent'), cloth, 0.5);
-    banner.add(paint('accent'), reverse, 0.5, 0, -0.004);
-    banner.done();
-    kit.flags.push(pole);
+    const cloth = new THREE.PlaneGeometry(0.95, 0.56, 10, 2).translate(0.475, 0, 0);
+    const banner = kit.mesh(cloth, kit.fabric, px, 2.58, pz);
+    // Its shadow would stay where it is while the flag flies.
+    banner.castShadow = false;
+    yard.parent.add(banner);
+    kit.vanes.push(banner);
   } else {
     flat(kit, lid, width, 'stone');
     lid.rod(paint('paper'), [0.96, 0.96, 0.22, 16], 0, 0.14, half);

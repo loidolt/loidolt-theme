@@ -280,3 +280,30 @@ export function buildDock({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   glow(dock, 2.85, 1.62, 0.45, 2.6, 3);
   return dock;
 }
+
+/** A wind sock on a pole, for the dock's lantern side. Its sleeve streams along x. */
+export function buildSock({ THREE, mesh, paint }: WorldKit, fabric: any) {
+  const sock = new THREE.Group();
+  sock.position.set(0.3, 0, -0.45);
+  const sleeve = new THREE.CylinderGeometry(0.07, 0.15, 0.95, 8, 6, true);
+  sleeve.rotateZ(-Math.PI / 2);
+  sleeve.translate(0.52, 0, 0);
+  const made = mesh(sleeve, fabric, 0, 2.3);
+  made.castShadow = false;
+  sock.add(mesh(new THREE.CylinderGeometry(0.03, 0.04, 2.1, 6), paint('bark'), 0, 1.4), made);
+  return sock;
+}
+
+/** The streamer at the boat's masthead, which shows whoever steers where the wind is. */
+export function buildStreamer({ THREE, mesh }: WorldKit, fabric: any) {
+  const shape = new THREE.PlaneGeometry(0.85, 0.24, 10, 1);
+  shape.translate(0.425, 0, 0);
+  const points = shape.attributes.position;
+  // Narrow at its end.
+  for (let index = 0; index < points.count; index += 1) {
+    points.setY(index, points.getY(index) * (1 - points.getX(index)));
+  }
+  const streamer = mesh(shape, fabric, -0.32, 2.5);
+  streamer.castShadow = false;
+  return streamer;
+}

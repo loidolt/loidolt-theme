@@ -27,7 +27,9 @@ const createKit = (): PlaceKit => ({
   glow: () => {},
   picture: () => {},
   relief: () => new THREE.Group(),
-  flags: [],
+  fabric: new THREE.MeshBasicMaterial(),
+  vanes: [],
+  mouths: [],
   beams: [],
   shaft: new THREE.MeshBasicMaterial(),
 });
