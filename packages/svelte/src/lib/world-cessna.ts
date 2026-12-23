@@ -13,7 +13,12 @@ const METRES = 2.16;
 /** Quarter chord of the mean wing chord, about where the airplane balances. */
 const BALANCE = 1.98;
 /** How deep the floats lie in the water at rest, and how the body sits on them. */
-export const CESSNA = { draught: 0.46 / METRES, rigging: 0.087 };
+export const CESSNA = {
+  draught: 0.46 / METRES,
+  rigging: 0.087,
+  /** Where its landing lights are, how far to either side, and how much they shine down. */
+  lights: { x: (BALANCE - 1.58) / METRES, y: 2.66 / METRES, z: 3.2 / METRES, slope: -0.12 },
+};
 
 const SPAN = 11.02;
 const LEADING = 1.52;
@@ -98,7 +103,7 @@ function wingAt(x: number, z: number, side: 0 | 1, out = 0): Point {
   return [LEADING + x * level + y * steep, WING_TOP + y * level - x * steep, z];
 }
 
-export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
+export function buildCessna({ THREE, mesh, paint, lamp, signal }: WorldKit) {
   const glass = lamp();
 
   /** Something that is one mesh for each paint, however many pieces it has. */
@@ -194,116 +199,62 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
     return { triangle, sheet, cap, shape, bar, plate, finish };
   }
 
-  const range = (from: number, to: number, steps: number) =>
-    Array.from({ length: steps + 1 }, (_, step) => from + ((to - from) * step) / steps);
   const mirrored = (points: Point[]): Point[] => points.map(([s, y, z]) => [s, y, -z]);
   const airframe = part();
 
   // ---------- Body ----------
-  const around = range(0, Math.PI, 9);
-  /** Lies on the skin on both sides, from one height to another along the body. */
-  const patch = (name: Paint, stops: number[], from: Edge, to: Edge, rows = 3, out = 0.012) => {
-    // Bent wherever the body is, so that it never dips under it.
-    const bends = BODY.map(([s]) => s).filter((s) => s > stops[0] && s < stops.at(-1)!);
-    const lines = [...new Set([...stops, ...bends])]
-      .sort((a, b) => a - b)
-      .map((s) => {
-        const [high, low] = [angle(from, s), angle(to, s)];
-        return range(high, low, rows).map((turn) => skin(s, turn, out));
-      });
-    airframe.sheet(name, lines, true);
-    airframe.sheet(name, lines.map(mirrored));
-  };
-  /** Heights along the body, or the angles themselves. */
-  type Edge = number[][] | ((s: number) => number);
-  const angle = (edge: Edge, s: number) => {
-    if (typeof edge === 'function') return edge(s);
-    const [, y] = between(edge, s);
-    return angleAt(s, y);
-  };
-  const ribs = BODY.map(([s]) => around.map((turn) => skin(s, turn)));
-  airframe.sheet('paper', ribs, true);
-  airframe.sheet('paper', ribs.map(mirrored));
-
-  // The colour over the nose, which runs out in a stripe under the windows.
-  const nose = [0.7, 0.95, 1.2, 1.24, 1.28, 1.33, 1.38, 1.44, 1.6, 2, 2.6, 3.3, 4.2, 5.2, 6.2, 7.3];
-  const sill: Edge = [
-    [1.38, 2.27],
-    [1.6, 2.17],
-    [2, 2.1],
-    [2.6, 2.05],
-    [3.3, 2.02],
-    [4.2, 2.03],
-    [7.3, 2.05],
+  // Its facets end where its colours do, so that nothing has to be laid over them.
+  const LINES = [
+    // s, top and bottom of the windows, top and bottom of the stripe.
+    [0.7, 2.44, 2.32, 2.24, 2],
+    [1.38, 2.46, 2.31, 2.24, 1.96],
+    [1.6, 2.47, 2.25, 2.17, 1.95],
+    [2.3, 2.46, 2.16, 2.08, 1.92],
+    [3.3, 2.32, 2.11, 2.02, 1.92],
+    [4.4, 2.24, 2.1, 2.03, 1.94],
+    [5.8, 2.17, 2.1, 2.05, 1.98],
+    [7.4, 2.1, 2.05, 2.02, 2],
+    [8.1, 2.06, 2.05, 2.04, 2.03],
   ];
-  /** How far round the windshield goes, and where it meets the cowl from its middle to its end. */
-  const wrap = angleAt(1.4, 2.3);
-  const base = (part: number) => 1.22 + 0.16 * part ** 2;
-  const over = (s: number) => {
-    if (s > 1.38) return angle(sill, s);
-    return s > 1.22 ? Math.max(0, Math.sqrt((s - 1.22) / 0.16) - 0.12) * wrap : 0;
+  /** Half a ring round the body, from the top to the bottom. */
+  const ring = (stop: number | number[]) => {
+    const at = (row: number) => (typeof stop === 'number' ? stop : stop[Math.min(row, 3)]);
+    const line = (row: number) => angleAt(at(row), between(LINES, at(row))[row - 1]);
+    const [top, low] = [line(2), line(5)];
+    const turns = [0, top * 0.55, top, line(3), line(4), low, (low + Math.PI) / 2, Math.PI];
+    return turns.map((turn, row) => skin(at(row), turn));
   };
-  const under = [
-    [0.7, 2.0],
-    [1.4, 1.96],
-    [2.6, 1.92],
-    [3.3, 1.92],
-    [4.2, 1.95],
-    [7.3, 2.03],
+  /** The glass wraps round the front of the cabin: further back at its sides, and it leans. */
+  const [sill, brow] = [
+    [1.18, 1.22, 1.32, 1.4],
+    [1.56, 1.54, 1.48, 1.44],
   ];
-  patch('accent', nose, over, under, 7);
-  const thread = (drop: number): Edge => under.map(([s, y]) => [s, y - drop]);
-  patch('accent', nose.slice(7), thread(0.045), thread(0.075), 1);
-
-  // Windshield: it wraps round the cabin, from the cowl to the wing.
-  const panes = range(0.04, 1, 5);
-  const post = (part: number) => 1.56 - 0.13 * part ** 2;
-  const screen = panes.map((part) => {
-    return range(base(part), post(part), 3).map((s) => skin(s, wrap * part, 0.024));
-  });
-  airframe.sheet('glass', screen);
-  airframe.sheet('glass', screen.map(mirrored), true);
-  // Four windows on each side; the last one ends round.
-  const windows: Array<[number, number, number][]> = [
-    [
-      [1.5, 2.25, 2.28],
-      [1.58, 2.23, 2.44],
-      [1.68, 2.22, 2.49],
-      [1.86, 2.21, 2.47],
-      [1.93, 2.31, 2.45],
-    ],
-    [
-      [1.98, 2.2, 2.27],
-      [2.03, 2.17, 2.37],
-      [2.1, 2.16, 2.43],
-      [2.4, 2.13, 2.42],
-      [2.5, 2.14, 2.2],
-    ],
-    [
-      [2.52, 2.33, 2.39],
-      [2.57, 2.21, 2.4],
-      [2.65, 2.11, 2.39],
-      [2.82, 2.1, 2.38],
-      [2.86, 2.13, 2.35],
-    ],
-    [
-      [2.9, 2.13, 2.33],
-      [2.95, 2.09, 2.35],
-      [3.1, 2.07, 2.34],
-      [3.24, 2.09, 2.29],
-      [3.33, 2.15, 2.21],
-    ],
+  const NOSE: Paint[] = ['accent', 'accent', 'accent', 'accent', 'accent', 'paper', 'paper'];
+  const SCREEN: Paint[] = ['glass', 'glass', 'glass', 'accent', 'accent', 'paper', 'paper'];
+  const CABIN: Paint[] = ['paper', 'paper', 'glass', 'paper', 'accent', 'paper', 'paper'];
+  const PLAIN: Paint[] = ['paper', 'paper', 'paper', 'paper', 'accent', 'paper', 'paper'];
+  const sections: Array<[number | number[], Paint[]]> = [
+    [0.7, NOSE],
+    [sill, SCREEN],
+    [brow, PLAIN],
+    [1.56, CABIN],
+    [2.04, PLAIN],
+    [2.13, CABIN],
+    [2.62, PLAIN],
+    [2.71, CABIN],
+    [3.3, PLAIN],
+    [4.4, PLAIN],
+    [5.8, PLAIN],
+    [7.4, Array(7).fill('paper')],
+    [8.1, []],
   ];
-  for (const pane of windows) {
-    const low: Edge = pane.map(([s, y]) => [s, y]);
-    const high: Edge = pane.map(([s, , y]) => [s, y]);
-    patch(
-      'glass',
-      pane.map(([s]) => s),
-      high,
-      low,
-      2
-    );
+  const rings = sections.map(([stop]) => ring(stop));
+  for (const [section, [, colours]] of sections.entries()) {
+    for (const [row, colour] of colours.entries()) {
+      const panel = [rings[section], rings[section + 1]].map((each) => each.slice(row, row + 2));
+      airframe.sheet(colour, panel, true);
+      airframe.sheet(colour, panel.map(mirrored));
+    }
   }
 
   // ---------- Engine ----------
@@ -311,14 +262,13 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   const [axisS, axisY] = [0.68, 2.015];
   const tilted = (made: any) => made.rotateZ(-CESSNA.rigging).translate(axisS, axisY, 0);
   const COWL = [
-    [0.34, 0.07],
-    [0.36, 0],
-    [0.45, 0.11],
-    [0.535, 0.34],
-    [0.57, 0.56],
-    [0.57, 0.65],
+    [0.33, 0.1],
+    [0.37, 0],
+    [0.5, 0.14],
+    [0.58, 0.42],
+    [0.58, 0.64],
   ];
-  const turned = (points: number[][], from = 0, to = 2 * Math.PI, sides = 20) => {
+  const turned = (points: number[][], from = 0, to = 2 * Math.PI, sides = 12) => {
     const made = new THREE.LatheGeometry(
       points.map(([radius, s]) => new THREE.Vector2(radius, s - axisS)),
       sides,
@@ -330,73 +280,40 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   };
   // White below, the colour of the nose above.
   const seam = Math.PI;
-  airframe.shape('accent', turned(COWL, seam, seam + Math.PI, 10));
-  airframe.shape('paper', turned(COWL, seam + Math.PI, seam + 2 * Math.PI, 10));
+  airframe.shape('accent', turned(COWL, seam, seam + Math.PI, 6));
+  airframe.shape('paper', turned(COWL, seam + Math.PI, seam + 2 * Math.PI, 6));
   airframe.shape(
     'ink',
     turned([
-      [0.57, 0.65],
-      [0.556, 0.66],
-      [0.568, 0.705],
-      [0.535, 0.76],
+      [0.58, 0.64],
+      [0.5, 0.78],
     ])
   );
   airframe.shape(
     'ink',
-    turned(
-      [
-        [0.001, 0.2],
-        [0.36, 0.2],
-        [0.34, 0.07],
-      ],
-      0,
-      2 * Math.PI,
-      14
-    )
+    turned([
+      [0.001, 0.2],
+      [0.36, 0.2],
+      [0.33, 0.1],
+    ])
   );
-  // The oil cooler's slot in its chin.
-  airframe.shape(
-    'ink',
-    turned(
-      [
-        [0.375, -0.006],
-        [0.42, 0.05],
-      ],
-      Math.PI / 2 - 0.38,
-      Math.PI / 2 + 0.38,
-      4
-    )
-  );
-  // The bumps over the rocker boxes, two for each of the seven cylinders.
-  for (let bump = 0; bump < 14; bump += 1) {
-    const turn = ((bump + 0.5) / 14) * 2 * Math.PI;
-    const made = new THREE.SphereGeometry(1, 6, 4).scale(0.1, 0.05, 0.05);
-    made.translate(0.32 - axisS, Math.cos(turn) * 0.53, Math.sin(turn) * 0.53);
-    airframe.shape(Math.cos(turn) > 0 ? 'accent' : 'paper', tilted(made));
-  }
   for (let cylinder = 0; cylinder < 7; cylinder += 1) {
-    const made = new THREE.CylinderGeometry(0.055, 0.065, 0.2, 6).translate(0, 0.23, 0);
-    made.rotateX((cylinder / 7) * 2 * Math.PI).translate(0.13 - axisS, 0, 0);
+    const made = new THREE.BoxGeometry(0.12, 0.24, 0.12).translate(0, 0.21, 0);
+    made.rotateX((cylinder / 7) * 2 * Math.PI).translate(0.14 - axisS, 0, 0);
     airframe.shape('stone', tilted(made));
   }
-  const crankcase = new THREE.CylinderGeometry(0.15, 0.07, 0.2, 9).rotateZ(-Math.PI / 2);
-  airframe.shape('slate', tilted(crankcase.translate(0.06 - axisS, 0, 0)));
-  // Exhaust, under the cowl.
-  airframe.bar('ink', [0.6, 1.47, 0.22], [0.95, 1.36, 0.24], 0.05);
 
   const hub: Point = [-0.1, axisY + 0.81 * Math.sin(CESSNA.rigging), 0];
   const spinning = part(hub);
   // Two blades that twist, with a painted tip.
   const BLADE = [
-    [0.08, 0.035, 0.03, 1.2],
-    [0.3, 0.075, 0.022, 0.85],
-    [0.65, 0.112, 0.014, 0.55],
-    [1.04, 0.1, 0.009, 0.36],
-    [1.15, 0.078, 0.007, 0.32],
-    [1.18, 0.03, 0.005, 0.3],
+    [0.05, 0.05, 0.04, 1.1],
+    [0.55, 0.125, 0.025, 0.6],
+    [0.98, 0.115, 0.018, 0.4],
+    [1.18, 0.07, 0.012, 0.32],
   ];
   for (const way of [1, -1]) {
-    const rings = BLADE.map(([out, wide, thick, twist]) =>
+    const blade = BLADE.map(([out, wide, thick, twist]) =>
       [0, 1, 2, 3, 4].map((corner): Point => {
         const turn = (corner * Math.PI) / 2;
         const [across, through] = [Math.cos(turn) * wide, Math.sin(turn) * thick];
@@ -408,16 +325,15 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
         ];
       })
     );
-    spinning.sheet('stone', rings.slice(0, 4));
-    spinning.sheet('accent', rings.slice(3));
-    spinning.cap('accent', rings[5].slice(0, 4), true);
+    spinning.sheet('stone', blade.slice(0, 3));
+    spinning.sheet('accent', blade.slice(2));
+    spinning.cap('accent', blade[3].slice(0, 4), true);
   }
-  const along = (made: any, s: number) => made.rotateZ(Math.PI / 2).translate(s, hub[1], 0);
-  spinning.shape('stone', along(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 8), hub[0]));
-  spinning.shape('stone', along(new THREE.CylinderGeometry(0.03, 0.075, 0.05, 8), hub[0] - 0.12));
+  const boss = new THREE.CylinderGeometry(0.05, 0.12, 0.28, 6).rotateZ(Math.PI / 2);
+  spinning.shape('stone', boss.translate(hub[0] - 0.005, hub[1], 0));
 
   // ---------- Wing ----------
-  const CUTS = [0, 0.03, 0.12, 0.35, 0.8, HINGE];
+  const CUTS = [0, 0.06, 0.45, HINGE];
   const slice = (z: number, stops: number[]) => {
     const [from, to] = chordAt(Math.abs(z));
     const at = stops.map((x) => Math.min(to, Math.max(from, from + x * ((to - from) / to))));
@@ -433,7 +349,7 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
     airframe.sheet('paper', [whole(0), whole(at(0.65)), whole(at(AILERON))], !flip);
     airframe.sheet('paper', [slice(at(AILERON), CUTS), slice(at(TIP), CUTS)], !flip);
     // The round tip.
-    const tip = [TIP, 4.98, 5.2, 5.38, 5.48, SPAN / 2].map((z) => whole(at(z)));
+    const tip = [TIP, 5.15, 5.4, SPAN / 2].map((z) => whole(at(z)));
     airframe.sheet('accent', tip, !flip);
     // What the aileron leaves open.
     airframe.sheet(
@@ -449,22 +365,6 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       const gap = [wingAt(HINGE, at(z), 0), wingAt(end, at(z), 0), wingAt(HINGE, at(z), 1)];
       airframe.cap('paper', gap, inner === flip);
     }
-    // A stripe along the leading edge.
-    airframe.sheet(
-      'accent',
-      [0.7, AILERON, TIP].map((z) =>
-        [
-          [0.12, 0],
-          [0.03, 0],
-          [0, 0],
-          [0.03, 1],
-        ].map(([x, face]) => {
-          const [s, y, across] = wingAt(x, at(z), face as 0 | 1, 0.008);
-          return [s - (x ? 0 : 0.008), y, across] as Point;
-        })
-      ),
-      !flip
-    );
   }
   const middle = (x: number, z: number): Point => {
     const [a, b] = [wingAt(x, z, 0), wingAt(x, z, 1)];
@@ -503,22 +403,13 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       return moving.finish();
     })
   );
-  // Pitot mast on the left wing, and the radio's whips on the cabin.
-  const [mast] = [wingAt(0.02, -2.25, 1)];
-  airframe.bar('stone', mast, [mast[0] - 0.5, mast[1] + 0.03, -2.25], 0.018, 5);
-  airframe.bar('ink', [2.2, 2.76, 0.2], [2.45, 3.14, 0.2], 0.009, 4);
-  airframe.bar('ink', [2.9, 2.68, -0.2], [3.15, 3.04, -0.2], 0.009, 4);
-
   // ---------- Tail ----------
   airframe.plate(
     'paper',
     [
-      [5.7, 2.24],
-      [6.05, 2.36],
-      [6.4, 2.46],
-      [6.66, 2.6],
-      [6.85, 2.8],
-      [7.02, 3.05],
+      [5.7, 2.22],
+      [6.5, 2.48],
+      [6.85, 2.78],
       [7.09, 3.155],
       [7.476, 3.155],
       [7.476, 2.1],
@@ -532,27 +423,13 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
     [7.48, 2.15],
     [7.48, 3.17],
     [7.1, 3.17],
-    [7.2, 3.26],
-    [7.34, 3.31],
-    [7.5, 3.32],
-    [7.66, 3.28],
-    [7.8, 3.17],
-    [7.95, 2.94],
-    [8.07, 2.68],
-    [8.13, 2.4],
-    [8.11, 2.15],
+    [7.28, 3.3],
+    [7.55, 3.32],
+    [7.85, 3.13],
+    [8.08, 2.66],
+    [8.13, 2.15],
   ];
   rudder.plate('accent', RUDDER, 0.06, 0);
-  // The beads pressed into its skin.
-  for (const y of range(2.27, 3.07, 6)) {
-    const end = between(
-      RUDDER.slice(7)
-        .map(([s, high]) => [high, s])
-        .reverse(),
-      y
-    )[1];
-    rudder.bar('accent', [7.52, y, 0], [end - 0.09, y, 0], 0.042, 4);
-  }
 
   const elevator = part([7.55, 2.13, 0]);
   /** Lies level but for a little lift at its nose. */
@@ -566,10 +443,8 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       'paper',
       out([
         [6.62, 0.12],
-        [6.85, 0.75],
         [7.04, 1.4],
-        [7.2, 1.66],
-        [7.4, 1.72],
+        [7.28, 1.72],
         [7.54, 1.72],
         [7.54, 0.1],
       ]),
@@ -582,57 +457,27 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       out([
         [7.543, 0.17],
         [7.543, 1.72],
-        [7.72, 1.68],
-        [7.9, 1.52],
-        [8.03, 1.28],
-        [8.08, 1],
-        [8.06, 0.72],
-        [7.98, 0.45],
-        [7.86, 0.24],
+        [7.86, 1.58],
+        [8.08, 1.05],
+        [7.98, 0.4],
       ]),
       0.05,
       level,
       true
     );
-    for (const [z, end] of [
-      [0.45, 7.88],
-      [0.75, 7.97],
-      [1.05, 7.98],
-      [1.35, 7.88],
-    ]) {
-      elevator.bar('accent', [7.6, level, z * side], [end, level, z * side], 0.036, 4);
-    }
     // The extra fins that a 195 needs with floats.
     airframe.plate(
       'paper',
       [
-        [6.95, 2.12],
-        [7.0, 2.34],
-        [7.12, 2.55],
-        [7.28, 2.66],
-        [7.46, 2.68],
-        [7.62, 2.6],
-        [7.7, 2.44],
-        [7.72, 2.2],
-        [7.64, 2.0],
-        [7.48, 1.85],
-        [7.28, 1.79],
-        [7.1, 1.85],
-        [6.99, 1.97],
+        [6.96, 2.12],
+        [7.1, 2.54],
+        [7.42, 2.68],
+        [7.68, 2.48],
+        [7.7, 2.08],
+        [7.46, 1.82],
+        [7.12, 1.83],
       ],
       0.04,
-      1.75 * side
-    );
-    airframe.plate(
-      'accent',
-      [
-        [7.14, 2.5],
-        [7.28, 2.63],
-        [7.46, 2.65],
-        [7.6, 2.58],
-        [7.65, 2.5],
-      ],
-      0.046,
       1.75 * side
     );
   }
@@ -641,14 +486,10 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   // s, deck, chine, keel, half the beam. The step is where two lie together.
   const HULL = [
     [-0.78, 0.56, 0.5, 0.46, 0.1],
-    [-0.62, 0.65, 0.42, 0.35, 0.2],
-    [-0.25, 0.73, 0.34, 0.225, 0.32],
-    [0.35, 0.77, 0.24, 0.1, 0.385],
-    [1.2, 0.78, 0.17, 0.02, 0.4],
+    [-0.5, 0.68, 0.4, 0.3, 0.25],
+    [0.5, 0.78, 0.23, 0.08, 0.39],
     [2.1, 0.765, 0.15, 0, 0.4],
     [2.1, 0.765, 0.205, 0.07, 0.395],
-    [3.2, 0.74, 0.325, 0.2, 0.35],
-    [4.3, 0.71, 0.425, 0.33, 0.27],
     [5.12, 0.67, 0.49, 0.41, 0.19],
   ];
   const waterRudders: any[] = [];
@@ -678,7 +519,7 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       lay('paper', HULL.slice(1), 0, 3);
       lay('slate', HULL.slice(1), 2, 4);
       airframe.cap('ink', shifted(across(HULL[0], 0, 4), mirror), mirror < 0);
-      airframe.cap('paper', shifted(across(HULL[9], 0, 4), mirror), mirror > 0);
+      airframe.cap('paper', shifted(across(HULL[5], 0, 4), mirror), mirror > 0);
     }
 
     // Struts: a V from the front fitting, and one from the rear that meets it on the deck.
@@ -687,34 +528,21 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       [1.41, 1.5, 0.45 * side],
       [2.72, 1.44, 0.45 * side],
     ];
-    airframe.bar('stone', front, [0.99, 0.79, foot], 0.045, 6);
-    airframe.bar('stone', front, [2.25, 0.77, foot], 0.045, 6);
-    airframe.bar('stone', rear, [2.38, 0.77, foot], 0.045, 6);
-    // Steps up to the door.
-    for (const up of [0.38, 0.72]) {
-      const mix = (from: Point, to: Point) =>
-        from.map((value, index) => value + (to[index] - value) * up) as Point;
-      airframe.bar('stone', mix([2.25, 0.77, foot], front), mix([2.38, 0.77, foot], rear), 0.02, 4);
-    }
-    // Bracing wires, across to the other float.
-    airframe.bar('ink', front, [0.99, 0.8, -foot * 0.86], 0.008, 3);
-    airframe.bar('ink', rear, [2.38, 0.79, -foot * 0.86], 0.008, 3);
-
+    airframe.bar('stone', front, [0.99, 0.79, foot], 0.06, 5);
+    airframe.bar('stone', front, [2.25, 0.77, foot], 0.06, 5);
+    airframe.bar('stone', rear, [2.38, 0.77, foot], 0.06, 5);
     const pivot: Point = [5.16, 0.62, middleZ];
     const water = part(pivot);
     water.plate(
       'stone',
       [
         [5.13, 0.68],
-        [5.23, 0.68],
-        [5.4, 0.56],
-        [5.46, 0.42],
-        [5.42, 0.29],
-        [5.31, 0.21],
-        [5.18, 0.22],
-        [5.13, 0.34],
+        [5.24, 0.68],
+        [5.46, 0.44],
+        [5.32, 0.21],
+        [5.13, 0.28],
       ],
-      0.025,
+      0.04,
       middleZ
     );
     const made = water.finish();
@@ -723,7 +551,7 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
     waterRudders.push(made);
   }
   for (const s of [0.99, 2.32]) {
-    airframe.bar('stone', [s, 0.81, -1.36], [s, 0.81, 1.36], 0.045, 6);
+    airframe.bar('stone', [s, 0.81, -1.36], [s, 0.81, 1.36], 0.06, 5);
   }
 
   // ---------- All together ----------
@@ -739,16 +567,36 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
   const moving = { rudder: rudder.finish(), elevator: elevator.finish() };
   plane.add(body, propeller, ...ailerons, ...flaps, ...Object.values(moving), ...waterRudders);
 
-  // Red on the left, green on the right, white on the tail.
-  for (const [colour, s, y, z] of [
-    [0xff5a48, 2.2, 2.62, -SPAN / 2],
-    [0x6fe08a, 2.2, 2.62, SPAN / 2],
-    [0xfff0d0, 8.13, 2.06, 0],
-  ]) {
-    const [x, high, across] = [(BALANCE - s) / METRES, y / METRES, z / METRES];
-    plane.add(mesh(new THREE.SphereGeometry(0.018, 6, 4), lamp(colour), x, high, across));
-    glow(plane, x, high, across, 0.34);
-  }
+  // ---------- Lights ----------
+  const light = ([s, y, z]: Point, color: number, size: number, more: object = {}) =>
+    signal(plane, {
+      ...{ x: (BALANCE - s) / METRES, y: y / METRES, z: z / METRES, color, size },
+      ...more,
+    });
+  // As the rules have it: red on the left and green on the right, each from straight ahead to 110
+  // degrees, and white over the 140 degrees behind that are left. From close by in front, a little
+  // past the middle still has to show both.
+  const ahead = (110 / 180) * Math.PI;
+  const across = 0.2;
+  const position = [
+    light([2.2, 2.62, -SPAN / 2], 0xff3b30, 0.6, {
+      facing: (across - ahead) / 2,
+      arc: ahead + across,
+    }),
+    light([2.2, 2.62, SPAN / 2], 0x2fe070, 0.6, {
+      facing: (ahead - across) / 2,
+      arc: ahead + across,
+    }),
+    light([8.13, 2.02, 0], 0xffffff, 0.5, { facing: Math.PI, arc: Math.PI * 2 - ahead * 2 }),
+  ];
+  const beacon = light([7.4, 3.36, 0], 0xff3b30, 0.8, { always: true });
+  const landing = [-1, 1].map((side) => {
+    const { x, y, z } = CESSNA.lights;
+    return light([BALANCE - x * METRES, y * METRES, side * z * METRES], 0xfff1d6, 1.1, {
+      arc: 2.2,
+    });
+  });
+  let pulse = 0;
 
   let raised = 0;
   return {
@@ -774,6 +622,16 @@ export function buildCessna({ THREE, mesh, paint, lamp, glow }: WorldKit) {
       for (const flap of flaps) flap.rotation.z = drop * 0.785;
       for (const each of waterRudders)
         each.rotation.set(0, yaw * 0.5 * (1 - raised), -raised * 1.9);
+    },
+    /**
+     * Switches its lights. The beacon comes and goes slowly and softly, because flashing light is a
+     * danger to some people, and stays on when no time goes by.
+     */
+    light(running: boolean, down: number, seconds: number) {
+      pulse += seconds;
+      for (const each of position) each.on = running ? 1 : 0;
+      beacon.on = running ? (seconds ? 0.1 + 0.9 * Math.max(0, Math.sin(pulse * 2)) ** 0.7 : 1) : 0;
+      for (const each of landing) each.on = down;
     },
     /** Turns the propeller on by an angle. */
     spin(angle: number) {

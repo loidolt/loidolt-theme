@@ -139,8 +139,10 @@ export function createSky(THREE: any, quality: Quality = 'high') {
     boatReach: { value: reachMap(THREE, 1) },
     /** Which of the lamps hangs on the boat; -1 for none. */
     lantern: { value: -1 },
-    /** Where the boat's lamp is, as x and z, and which way it shines. */
+    /** Where the boat's lamp or the plane's is, as x and z, and which way it shines. */
     beam: { value: new THREE.Vector4(0, 0, 1, 0) },
+    /** How high it is, and how much it rises on its way out. */
+    beamTilt: { value: new THREE.Vector2(1.9, -0.06) },
     beamGlow: { value: 0 },
     /** Lighthouses: where their lamp is, and the angle it has turned to. */
     sweeps: { value: Array.from({ length: SWEEPS }, () => new THREE.Vector4()) },
