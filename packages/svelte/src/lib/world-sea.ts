@@ -166,16 +166,65 @@ export function createSea(THREE: any, options: SeaOptions) {
       varying vec2 rest;
       varying float gust;
       attribute float gap;
+      // Where a lamp and where a shadow may fall on the water. Nobody looks for them anywhere else.
+      varying vec2 near;
+      ${AIR_UNIFORMS}
       ${shared}
       ${WIND}
       #include <common>
       #include <shadowmap_pars_vertex>
+      // Whether any lamp may be seen on the water between here and the next points of the sheet.
+      float lampsNear(vec2 p, float room) {
+        if (glow <= 0.001) return 0.0;
+        for (int index = 0; index < AIR_LAMPS; index += 1) {
+          vec4 light = lights[index];
+          if (light.w <= 0.0) continue;
+          vec2 off = p - light.xz;
+          if (length(off) < light.w * 2.3 + room) return 1.0;
+          vec2 toward = normalize(cameraPosition.xz - light.xz);
+          float along = dot(off, toward);
+          float across = abs(dot(off, vec2(-toward.y, toward.x)));
+          if (along > -0.4 - room && along < 26.0 + room && across < 3.0 + room) return 1.0;
+        }
+        if (beamGlow > 0.0) {
+          vec2 off = p - beam.xy;
+          float away = length(off);
+          if (away < 80.0 && dot(off, normalize(beam.zw)) > away * 0.88 - room) return 1.0;
+        }
+        #if AIR_DETAIL > 0
+          for (int index = 0; index < 2; index += 1) {
+            vec4 light = sweeps[index];
+            vec2 off = p - light.xz;
+            float away = length(off);
+            float aside = abs(dot(off, vec2(-sin(light.w), cos(light.w))));
+            if (light.y > 0.0 && away < 90.0 && aside < away * 0.23 + room) return 1.0;
+          }
+        #endif
+        return 0.0;
+      }
+      // Whether land may lie between here and the sun: from shore to shore, as far as it is to the
+      // nearest each time, until the light passes above the highest peaks.
+      float shadeNear(vec2 p, float room) {
+        float level = max(length(direction.xz), 0.001);
+        vec2 way = direction.xz / level;
+        float climb = direction.y / level;
+        float gone = 0.0;
+        for (int step = 0; step < 32; step += 1) {
+          float land = shoreAt(p + way * gone).x;
+          if (land < 1.2 + room) return 1.0;
+          gone += land - room * 0.5;
+          if (gone * climb > 24.0) return 0.0;
+        }
+        return 1.0;
+      }
       void main() {
         rest = (modelMatrix * vec4(position, 1.0)).xz;
         vec4 shore = shoreAt(rest);
         vec3 moved = swell(rest, openAt(shore), gap);
         moved.y += surfAt(rest, shore).x + pondWater(rest + moved.xz).x;
         world = vec3(rest.x, 0.0, rest.y) + moved;
+        float room = gap * 1.5 + 0.5;
+        near = vec2(lampsNear(world.xz, room), shadeNear(world.xz, room));
         gust = gustAt(world.xz) * min(1.0, windFlow.w / 8.0);
         vec4 worldPosition = vec4(world, 1.0);
         vec3 transformedNormal = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
@@ -194,6 +243,7 @@ export function createSea(THREE: any, options: SeaOptions) {
       varying vec3 world;
       varying vec2 rest;
       varying float gust;
+      varying vec2 near;
       ${shared}
       ${SLOPES}
       ${NOISE}
@@ -207,6 +257,27 @@ export function createSea(THREE: any, options: SeaOptions) {
         #include <lights_pars_begin>
         #include <shadowmap_pars_fragment>
         #include <shadowmask_pars_fragment>
+        // Soft edges take many looks at the map of shadows, for each pixel of the sea. Most of it lies
+        // wholly in the light or wholly in the shade, which the corners and the middle tell already.
+        float sunlit() {
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+            DirectionalLightShadow caster = directionalLightShadows[0];
+            vec3 at = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+            at.z += caster.shadowBias;
+            if (min(at.x, at.y) < 0.0 || max(max(at.x, at.y), at.z) > 1.0) return 1.0;
+            vec2 aside = 2.0 / caster.shadowMapSize;
+            float lit = texture2DCompare(directionalShadowMap[0], at.xy, at.z)
+              + texture2DCompare(directionalShadowMap[0], at.xy - aside, at.z)
+              + texture2DCompare(directionalShadowMap[0], at.xy + aside, at.z)
+              + texture2DCompare(directionalShadowMap[0], at.xy + vec2(aside.x, -aside.y), at.z)
+              + texture2DCompare(directionalShadowMap[0], at.xy + vec2(-aside.x, aside.y), at.z);
+            if (lit > 4.5) return 1.0;
+            if (lit < 0.5) return 1.0 - caster.shadowIntensity;
+            return getShadowMask();
+          #else
+            return 1.0;
+          #endif
+        }
       #endif
       // The drawing of small water, laid along a direction. Returns how it slopes.
       vec2 smallWater(vec2 way, out vec4 broad, out vec4 small) {
@@ -265,7 +336,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         // What of the sun gets here, past the clouds and the islands.
         float open = cloudShade(p);
         #if SHADOWS > 0
-          open *= getShadowMask();
+          if (near.y > 0.0) open *= sunlit();
         #endif
 
         // Painted in a few flat tones rather than one smooth one.
@@ -328,8 +399,8 @@ export function createSea(THREE: any, options: SeaOptions) {
         for (int index = 0; index < 2; index += 1) {
           vec4 hull = hulls[index];
           vec2 off = p - hull.xy;
-          vec2 near = vec2(dot(off, hull.zw), dot(off, vec2(-hull.w, hull.z))) / vec2(1.7, 0.85);
-          colour *= 1.0 - fall(0.75, 1.3, length(near)) * 0.4;
+          vec2 beside = vec2(dot(off, hull.zw), dot(off, vec2(-hull.w, hull.z))) / vec2(1.7, 0.85);
+          colour *= 1.0 - fall(0.75, 1.3, length(beside)) * 0.4;
         }
 
         // Rain draws small rings, each in its own square of the water.
@@ -347,7 +418,7 @@ export function createSea(THREE: any, options: SeaOptions) {
         }
 
         // Lamps light the water up, and lie in it drawn out toward whoever is looking.
-        if (glow > 0.001) {
+        if (glow > 0.001 && near.x > 0.0) {
           float broke = smoothstep(0.3, 0.7, small.a * 0.6 + broad.b * 0.4);
           float streaks = 0.0;
           for (int index = 0; index < AIR_LAMPS; index += 1) {
@@ -357,7 +428,8 @@ export function createSea(THREE: any, options: SeaOptions) {
             vec2 toward = normalize(cameraPosition.xz - light.xz);
             float along = dot(off, toward);
             float across = dot(off, vec2(-toward.y, toward.x)) + (tiny.x + slope.x * 0.6) * 2.4;
-            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * min(1.0, light.w * 0.5) * lampReaches(index, world);
+            if (along < -0.4 || along > 26.0 || across * across > 2.5) continue;
+            streaks += exp(-across * across * 2.6) * smoothstep(-0.4, 0.6, along) * exp(-max(along, 0.0) * 0.17) * (1.0 - smoothstep(18.0, 26.0, along)) * min(1.0, light.w * 0.5) * lampReaches(index, world);
           }
           colour += warm * streaks * 0.6 * broke * glow;
           colour += lamplight(world, normal) * (0.3 + tone * 0.2 + white * 0.5);
