@@ -826,7 +826,7 @@ export async function createWorldStage(
     }
     return {
       ...kit,
-      paint: (name: Paint, indoors = false) =>
+      paint: (name: Paint, indoors?: boolean) =>
         name === 'accent' ? material(css, undefined, false, indoors) : paint(name, indoors),
       fabric: cloths.get(tint),
     };
