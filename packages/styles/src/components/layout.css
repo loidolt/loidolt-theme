@@ -11,6 +11,10 @@
   color: var(--loidolt-text);
   background: var(--loidolt-background);
 }
+/* Without a header, the first row is the content's. */
+.ldt-app-shell:has(> :is(main, .ldt-app-shell__main):first-child) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
 .ldt-app-shell > :where(header, main, footer, .ldt-app-shell__main) {
   min-width: 0;
 }

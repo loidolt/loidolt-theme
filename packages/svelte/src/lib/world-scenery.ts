@@ -3,7 +3,7 @@ import { joiner, type Joiner, type Turn } from './world-join.js';
 import { moving } from './world-bake.js';
 import { bedOf, headingAt, PACE, type Step } from './world-paths.js';
 import type { PlaceKit, PlacePaint } from './world-places.js';
-import type { Scene, Standing, Theme } from './world-themes.js';
+import { TINTS, type Scene, type Standing, type Theme } from './world-themes.js';
 import { smallAnimal, smallCar, smallPerson, smallPlane, smallTent, wheels } from './world-toys.js';
 
 const TURN = Math.PI * 2;
@@ -12,11 +12,11 @@ const FLAT: Turn = [-Math.PI / 2, 0, 0];
 const ACROSS: Turn = [Math.PI / 2, 0, 0];
 
 /** A joiner whose middle is a site, turned the way the site looks. */
-const standOn = (to: Joiner, { x, y, z, turn }: Standing, more = 0, scale = 1) =>
+export const standOn = (to: Joiner, { x, y, z, turn }: Standing, more = 0, scale = 1) =>
   to.at(x, y, z, turn + more, scale);
 
 /** Several of the same thing that go about, in one draw for each of their paints. */
-function fleet(
+export function fleet(
   { kit, group }: Scene,
   count: number,
   build: (to: Joiner) => void,
@@ -105,7 +105,7 @@ const isFree = ({ places, dock }: Scene, x: number, z: number, gap = 0) =>
   Math.hypot(dock.x - x, dock.z - z) > 1 + gap;
 
 /** A ring of stones around a fire, with logs in it. */
-function hearth(kit: PlaceKit, to: Joiner, size = 1) {
+export function hearth(kit: PlaceKit, to: Joiner, size = 1) {
   const { paint } = kit;
   for (let index = 0; index < 9; index += 1) {
     const turn = (index / 9) * TURN;
@@ -493,7 +493,7 @@ export const resort: Theme = {
     // Runners, on their way up and down.
     const line = follower(trail, groundAt, 0.4);
     const shirt = paint('foam');
-    const colors = ['#7d52c7', '#e9b233', '#d9503f', '#2f8f8a', '#7d52c7', '#e8e4da'];
+    const colors = [TINTS.purple, '#c9993f', '#a84f38', TINTS.teal, TINTS.purple, '#e8e0d0'];
     const runners = fleet(scene, 7, (runner) => smallPerson(kit, runner, shirt), {
       surface: shirt,
       colors,
@@ -1075,7 +1075,7 @@ export const toytown: Theme = {
     const line = follower(road, groundAt, 1.02);
     const count = Math.max(5, Math.min(12, Math.round(line.length / 4)));
     const coat = paint('foam');
-    const colors = ['#f2b71f', '#d9402f', '#3f9b46', '#ee7a1c', '#2f6fc4', '#f4efe4'];
+    const colors = ['#c9993f', '#a84f38', '#6f8050', '#b9733c', '#557892', '#ebe3d2'];
     const cars = fleet(scene, count, (car) => smallCar(kit, car.at(0, 0, 0, 0, 0.62), coat), {
       surface: coat,
       colors,

@@ -4,7 +4,10 @@ import type { Signal } from './world-lamps.js';
 export interface WorldKit {
   THREE: any;
   mesh: (geometry: any, surface: any, x?: number, y?: number, z?: number) => any;
-  paint: (name: 'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone') => any;
+  paint: (
+    name: 'paper' | 'ink' | 'accent' | 'wood' | 'bark' | 'leaf' | 'slate' | 'stone',
+    indoors?: boolean
+  ) => any;
   lamp: (color?: number) => any;
   /** The light around a lamp; with a width, it also falls on things. Of the lamp made last. */
   glow: (

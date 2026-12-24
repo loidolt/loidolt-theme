@@ -4,6 +4,7 @@ import type { WorldPlace } from '../src/lib/types.js';
 import {
   buildPlace,
   ITEM_SIZE,
+  layOut,
   MOST_ITEMS,
   placeRadius,
   showItem,
@@ -147,4 +148,19 @@ describe('showItem', () => {
       );
     }
   );
+});
+
+describe('layOut', () => {
+  const rowOf = (rows: ReturnType<typeof layOut>, index: number) =>
+    Object.entries(rows).find(([, row]) => row.some((spot) => spot.index === index))?.[0];
+
+  it('stands large things on the floor and small ones on the bench', () => {
+    const rows = layOut([2.2, 0.3, 1.1, undefined], 3);
+    expect([0, 1, 2, 3].map((index) => rowOf(rows, index))).toEqual([
+      'floor',
+      'bench',
+      'floor',
+      'bench',
+    ]);
+  });
 });

@@ -7,6 +7,7 @@
   import { createWorldStage, type WorldStage } from '../world-stage.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
+  import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import Spinner from './Spinner.svelte';
@@ -33,6 +34,17 @@
     weather?: WorldWeather | null;
     /** Shown behind the islands until they are there. */
     fallback?: Snippet;
+    /**
+     * A page to read without leaving the islands. It opens beside what is being visited, so
+     * `visiting` says where it belongs. Closing it leads to the address of that visit.
+     */
+    reading?: Snippet;
+    /** Tells one page from the next, such as its address. */
+    readingKey?: string;
+    /** Leaves the islands out while a page is open, so that the page is there sooner. */
+    readingOnly?: boolean;
+    /** `id` of a `GameMenu`. Shows the button that opens it. */
+    menuId?: string;
     class?: string;
     ref?: HTMLElement | null;
   }
@@ -48,6 +60,10 @@
     location = null,
     weather = null,
     fallback,
+    reading,
+    readingKey = '',
+    readingOnly = false,
+    menuId,
     class: className,
     ref = $bindable(null),
     ...rest
@@ -118,6 +134,8 @@
       placeStops.find((each) => each.path === `${found.island?.id}/${found.place?.id}`),
     ].slice(0, path?.split('/').length ?? 0) as Array<{ path: string | null; name: string }>
   );
+  /** The island that an open page belongs to. */
+  const around = $derived({ path: island?.id ?? null, name: island?.name ?? allLabel });
   /** Labels in the picture: what lies ahead first, then what is beside it. */
   const ahead = $derived(!path ? islandStops : found.place ? itemStops : placeStops);
   const beside = $derived(
@@ -142,6 +160,20 @@
   const driving = $derived(vehicle !== null && !path);
   const nearby = $derived(islands.find(({ id }) => id === near) ?? null);
 
+  const open = $derived(Boolean(reading));
+  const asleep = $derived(open && readingOnly);
+  /** The model next to an open page, which people can turn there. */
+  const inspected = $derived(open ? found.item?.model : undefined);
+  setWorldPage({
+    get model() {
+      return inspected;
+    },
+  });
+  $effect(() => stage?.inspect(Boolean(inspected)));
+  let sheet = $state<HTMLElement | null>(null);
+  /** The part of the picture above a page on a narrow screen. */
+  let strip = $state<HTMLElement | null>(null);
+
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
   const content = $derived(JSON.stringify([islands, location]));
   const mount = (node: HTMLDivElement) => {
@@ -163,7 +195,11 @@
       location,
       calm: paused,
       onpick: (next) => go(next),
-      ondrift: (next) => go(next, true),
+      ondrift: (next) => {
+        // Making room for a page moves the view as well.
+        if (open) strayed = true;
+        else go(next, true);
+      },
       onboard: (next) => vehicles && drive(next),
       onnear: (id) => (near = id),
       ondock: (id) => go(id),
@@ -187,6 +223,7 @@
     };
   }
 
+  let strayed = false;
   /** Where the view already is, while the page catches up with it. */
   let drifted: string | null | undefined;
   /** Going back in the browser takes a moment, in which someone can have moved on. */
@@ -250,6 +287,8 @@
     drifted = undefined;
     const first = shown === undefined;
     if (shown === next && !first) return;
+    // Someone who came straight to a page is reading it.
+    const quiet = first || open;
     shown = next;
     hovered = null;
     stage.visit(next);
@@ -258,13 +297,89 @@
       vehicle = null;
       stage.drive(null);
     }
-    if (first) return;
+    if (quiet) return;
     if (drifting) announced = untrack(() => current.name);
     else if (untrack(() => driving)) helm?.focus();
     // The link that was followed is gone; carry on reading from the new heading.
     else void tick().then(() => heading?.focus());
   });
   $effect(() => stage?.highlight(hovered));
+
+  /** The page that was open before, or none. Undefined until something has been shown. */
+  let read: string | null | undefined;
+  $effect(() => {
+    const next = open ? readingKey : null;
+    if (next === read) return;
+    const before = read;
+    read = next;
+    if (before === undefined) return;
+    untrack(() => {
+      hovered = null;
+      if (next === null) {
+        if (strayed) stage?.visit(path);
+        strayed = false;
+        void tick().then(() => heading?.focus({ preventScroll: true }));
+        return;
+      }
+      if (vehicle) {
+        vehicle = null;
+        stage?.drive(null);
+      }
+      // Reading goes on from the page's own heading.
+      void tick().then(() => {
+        const title = sheet?.querySelector<HTMLElement>('h1');
+        if (!title) return;
+        title.tabIndex = -1;
+        title.focus({ preventScroll: true });
+      });
+    });
+  });
+
+  /** How many frames a second are enough for what someone only sees from the corner of an eye. */
+  const ASIDE = 30;
+  /** Makes room for the page, and stops drawing what it covers. */
+  $effect(() => {
+    const drawn = stage;
+    const page = sheet;
+    if (!drawn) return;
+    if (!open || !page || !strip) return drawn.setPace(Infinity);
+    const above = strip;
+    const read = () => {
+      const { offsetWidth: width } = page.parentElement!;
+      const { clientHeight: height } = ref!.querySelector('.ldt-world__canvas')!;
+      const narrow = above.offsetHeight > 0;
+      drawn.setMargins({
+        left: 0,
+        right: narrow ? 0 : width - page.offsetLeft,
+        top: 0,
+        bottom: narrow ? Math.max(0, height - above.offsetHeight) : 0,
+        taken: [],
+      });
+      if (!narrow) drawn.setPace(ASIDE);
+    };
+    const sizes = new ResizeObserver(read);
+    for (const each of [ref!, above]) sizes.observe(each);
+    const sight = new IntersectionObserver(([entry]) => {
+      if (above.offsetHeight > 0) drawn.setPace(entry.isIntersecting ? ASIDE : 0);
+    });
+    sight.observe(above);
+    read();
+    return () => {
+      sizes.disconnect();
+      sight.disconnect();
+    };
+  });
+
+  /** Closes the page. Goes back where that leads to the same place, so that no step is added. */
+  function close(event?: MouseEvent) {
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey)) return;
+    drifted = undefined;
+    const href = new URL(hrefFor(path), window.location.href).href;
+    if (cameFrom(href)) {
+      event?.preventDefault();
+      history.back();
+    } else if (!event) go(path);
+  }
 
   const starters = $state<Record<WorldVehicle, HTMLButtonElement | HTMLAnchorElement | null>>({
     boat: null,
@@ -280,8 +395,21 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || event.defaultPrevented || !(driving || path)) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !(driving || path || open)) return;
     const { target } = event;
+    // Something is open on top of it, which this key closes.
+    const covered = [
+      ...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]'),
+    ].some((each) => !each.hasAttribute('popover') || each.matches(':popover-open'));
+    if (open) {
+      // Not what someone is writing, or a picture that is open on top of the page.
+      const writing =
+        target instanceof HTMLElement &&
+        target.matches('input, textarea, select, [contenteditable]');
+      if (!writing && !covered) close();
+      return;
+    }
+    if (covered) return;
     // Not while something else on the page has the keyboard, such as an open menu.
     if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
     if (driving) drive(null);
@@ -328,6 +456,7 @@
     const drawn = stage;
     if (!drawn) return;
     const read = () => {
+      if (open) return;
       const { left, top, width, height } = node.getBoundingClientRect();
       const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
         const box = each.getBoundingClientRect();
@@ -341,6 +470,7 @@
       const wide = !card || card[2] - card[0] < width * 0.6;
       drawn.setMargins({
         left: card && wide ? card[2] : 0,
+        right: 0,
         top: of('top')?.[3] ?? 0,
         bottom: card && !wide ? height - card[1] : grips ? height - grips[1] : 0,
         taken: boxes
@@ -364,6 +494,12 @@
     };
   };
 
+  /** Moves the tab of an open page into view, sideways only. */
+  const reveal = (node: HTMLElement) => {
+    const row = node.closest('ul')!;
+    row.scrollLeft = node.offsetLeft - (row.clientWidth - node.offsetWidth) / 2;
+  };
+
   /** Whether the last thing someone used was the keyboard, so that the focus has to be seen. */
   let keys = $state(false);
   const watch = (node: HTMLElement) => {
@@ -382,6 +518,14 @@
 
 {#snippet icon(d: string)}
   <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>
+{/snippet}
+
+{#snippet menu()}
+  {#if menuId}
+    <button type="button" class="ldt-game-menu-button" popovertarget={menuId}>
+      {@render icon('M4 7h16M4 12h16M4 17h16')}<span>Menu</span>
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet label(each: Stop, quiet = false)}
@@ -434,6 +578,8 @@
   class={cx('ldt-world', className)}
   aria-labelledby={`${uid}-title`}
   data-status={status}
+  data-reading={open ? '' : undefined}
+  data-asleep={asleep ? '' : undefined}
   {@attach watch}
   {...rest}
 >
@@ -442,7 +588,7 @@
   {/if}
   <!-- Everything in the picture is also a link in `labels` or on the card. -->
   <!-- Pressing it leaves the focus at the helm, so that the keys go on working. -->
-  {#if status !== 'error'}
+  {#if status !== 'error' && !asleep}
     <div
       class="ldt-world__canvas"
       aria-hidden="true"
@@ -474,12 +620,16 @@
     class="ldt-world__overlay"
     role="presentation"
     bind:this={overlay}
+    hidden={open}
     onclick={(event) => {
       const range = event.target instanceof HTMLInputElement;
       if (driving && event.detail > 0 && !range) helm?.focus();
     }}
     {@attach measure}
   >
+    {#if menuId}
+      <div class="ldt-world__menu" data-covers="menu">{@render menu()}</div>
+    {/if}
     <div
       class="ldt-world__card"
       data-covers={driving ? undefined : 'card'}
@@ -727,5 +877,66 @@
       </div>
     {/if}
   </div>
+  {#if reading}
+    <div class="ldt-world__strip" bind:this={strip}></div>
+    {#if inspected && status === 'ready'}
+      <div class="ldt-world__inspect" role="group" aria-label={`Look at ${found.item?.label}`}>
+        <p>Drag to turn it</p>
+        <IconButton label="Turn it left" onclick={() => stage?.turn(-TURN)}>
+          {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+        </IconButton>
+        <IconButton label="Turn it right" onclick={() => stage?.turn(TURN)}>
+          {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+        </IconButton>
+        <IconButton label="Come closer" onclick={() => stage?.zoom(1.35)}>
+          {@render icon('M5 12h14M12 5v14')}
+        </IconButton>
+        <IconButton label="Step back" onclick={() => stage?.zoom(1 / 1.35)}>
+          {@render icon('M5 12h14')}
+        </IconButton>
+      </div>
+    {/if}
+    <div class="ldt-world__page" data-accent={island?.tint} bind:this={sheet}>
+      <div class="ldt-world__bar">
+        {@render menu()}
+        <a
+          class="ldt-world__home"
+          data-sveltekit-noscroll
+          data-sveltekit-keepfocus
+          href={hrefFor(around.path)}
+          onclick={() => (drifted = undefined)}>{around.name}</a
+        >
+        <a
+          class="ldt-world__close"
+          aria-label="Close the page"
+          title="Close"
+          data-sveltekit-noscroll
+          data-sveltekit-keepfocus
+          href={hrefFor(path)}
+          onclick={close}>{@render icon('M6 6l12 12M18 6L6 18')}</a
+        >
+      </div>
+      {#if island && island.places.length > 1}
+        <nav class="ldt-world__tabs" aria-label={`On ${island.name}`}>
+          <ul>
+            {#each island.places as place (place.id)}
+              <li>
+                <a
+                  href={place.href}
+                  aria-current={place === found.place ? 'true' : undefined}
+                  data-sveltekit-reload={reload}
+                  {@attach place === found.place && reveal}>{place.label}</a
+                >
+              </li>
+            {/each}
+          </ul>
+        </nav>
+      {/if}
+      <!-- Another page is another thing to read, from the top. -->
+      {#key readingKey}
+        <div class="ldt-world__reading">{@render reading()}</div>
+      {/key}
+    </div>
+  {/if}
   <p class="ldt-sr-only" role="status">{announced}</p>
 </section>
