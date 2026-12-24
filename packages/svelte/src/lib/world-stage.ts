@@ -846,7 +846,7 @@ export async function createWorldStage(
     };
   }
 
-  const raise = (island: WorldIsland, index: number) => {
+  const raise = async (island: WorldIsland, index: number) => {
     const theme: Theme = THEMES[island.theme ?? 'village'];
     const kit = kitFor(island);
     const span = spanFor(island);
@@ -951,9 +951,11 @@ export async function createWorldStage(
           return [...even, even[0]];
         },
       }) ?? [];
+    await breathe();
     const findPath = pathFinder(slopeAt, span);
     const paths = new Map<string, Step[]>();
     for (const { id, width, stops, steep, off } of routes) {
+      await breathe();
       // Right up to the door, where it leads to one.
       const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
       const inside = doors[door] && [
@@ -987,6 +989,7 @@ export async function createWorldStage(
       })),
       { ...landing, level: 1.1, radius: 0.8 },
     ];
+    await breathe();
     let heightAt: (x: number, z: number) => number;
     let groundAt: (x: number, z: number) => number;
     const heightOf = (level: number) =>
@@ -1002,6 +1005,7 @@ export async function createWorldStage(
       groundAt = theme.furnish ? surfaceOf(Object.values(land.faces), span * 1.12) : heightAt;
     }
     while (shore < span * 0.55 && heightAt(outX * shore, outZ * shore) > 0.1) shore += 0.1;
+    await breathe();
     const dock = buildDock(kit);
     dock.position.set(outX * shore, 0, outZ * shore);
     dock.rotation.y = -dockAngle;
@@ -1078,6 +1082,7 @@ export async function createWorldStage(
       };
     });
 
+    await breathe();
     /** Ground that something small can stand on, until something else does. */
     const used = [...paths.values()].flat().map(({ x, z }) => ({ x, z, gap: 0.75 }));
     const isOpen = (x: number, z: number, gap: number) =>
@@ -1162,6 +1167,7 @@ export async function createWorldStage(
       to.done();
       small.done(false);
     }
+    await breathe();
     if (spare.length)
       plant(
         group,
@@ -1193,7 +1199,7 @@ export async function createWorldStage(
   };
   for (const [index, island] of islands.entries()) {
     await breathe();
-    raise(island, index);
+    await raise(island, index);
   }
   await breathe();
 

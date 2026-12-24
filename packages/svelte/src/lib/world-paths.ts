@@ -61,7 +61,8 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
       const [x, z] = [place(index % count), place(Math.floor(index / count))];
       let most = 0;
       for (const block of blocks) {
-        most = Math.max(most, block.radius - Math.hypot(x - block.x, z - block.z));
+        const [dx, dz] = [x - block.x, z - block.z];
+        most = Math.max(most, block.radius - Math.sqrt(dx * dx + dz * dz));
       }
       return shore + most * 40;
     });
@@ -78,29 +79,36 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
       const back = new Int32Array(count * count).fill(-1);
       const done = new Uint8Array(count * count);
       const open = nearestFirst();
+      const [toColumn, toRow] = [to % count, Math.floor(to / count)];
+      /** As the crow flies, so that it looks towards the stop first. No way is shorter. */
+      const left = (index: number) => {
+        const [across, along] = [(index % count) - toColumn, Math.floor(index / count) - toRow];
+        return Math.sqrt(across * across + along * along) * cell;
+      };
       for (const cell of new Set(sources.map(cellOf))) {
         far[cell] = 0;
-        open.add(cell, 0);
+        open.add(cell, left(cell));
       }
       for (let here = open.take(); here !== undefined; here = open.take()) {
         if (here === to) break;
         if (done[here]) continue;
         done[here] = 1;
         const [column, row] = [here % count, Math.floor(here / count)];
-        for (const [dx, dz] of MOVES) {
+        for (const { dx, dz, reach, halfX, halfZ } of MOVES) {
           const [c, r] = [column + dx, row + dz];
           if (c < 0 || r < 0 || c >= count || r >= count) continue;
           const next = r * count + c;
-          const long = Math.hypot(dx, dz) * cell;
+          if (done[next]) continue;
+          const long = reach * cell;
           const climb = Math.abs(levels[next] - levels[here]) / long;
           // A long step also counts what it steps over.
-          const over = (row + Math.round(dz / 2)) * count + column + Math.round(dx / 2);
+          const over = (row + halfZ) * count + column + halfX;
           const ground = (costs[next] + costs[over]) / 2;
           const cost = far[here] + long * (1 + ground + steep * climb * climb * 6);
           if (cost >= far[next]) continue;
           far[next] = cost;
           back[next] = here;
-          open.add(next, cost);
+          open.add(next, cost + left(next));
         }
       }
       const leg: Waypoint[] = [];
@@ -132,10 +140,16 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
 }
 const OFFS = [-3, -2, -1, 0, 1, 2, 3];
 /** In 32 directions: with fewer, it could only go straight up a hill or level along it. */
-const MOVES = OFFS.flatMap((dx) => OFFS.map((dz) => [dx, dz])).filter(
+const MOVES = OFFS.flatMap((dx) => OFFS.map((dz) => [dx, dz]))
   // None that is only a longer one in the same direction.
-  ([dx, dz]) => ![2, 3].some((part) => dx % part === 0 && dz % part === 0)
-);
+  .filter(([dx, dz]) => ![2, 3].some((part) => dx % part === 0 && dz % part === 0))
+  .map(([dx, dz]) => ({
+    dx,
+    dz,
+    reach: Math.hypot(dx, dz),
+    halfX: Math.round(dx / 2),
+    halfZ: Math.round(dz / 2),
+  }));
 
 /** A list that gives back what costs least. */
 function nearestFirst() {
