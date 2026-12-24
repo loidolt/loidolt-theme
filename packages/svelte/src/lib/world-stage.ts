@@ -123,6 +123,8 @@ export interface WorldStage {
   reading(): PlaneReading | null;
   /** What there is to know at the helm of the boat. */
   log(): BoatReading | null;
+  /** `id` of the cove along the shore that the boat or the plane is in. */
+  cove(): string | null;
   /** How dark it is, from 0 by day to 1 in the dead of night. */
   darkness(): number;
   /** Lets the vehicle find its own way to an island and dock there. */
@@ -181,6 +183,8 @@ const FLOATS: Keel = {
 const TAXI = 2.9;
 /** Over this much height the plane's nose comes down from how it sits on its floats. */
 const LEVELLING = 3;
+/** Up to where the plane counts as being in a cove, not over it. */
+const COVE_TOP = 1;
 /** Up to where it has its landing lights on. */
 const LANDING = 22;
 const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
@@ -2984,6 +2988,15 @@ export async function createWorldStage(
     },
     reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
     log: () => (vehicle === 'boat' ? (pilots.boat.log?.() ?? null) : null),
+    cove() {
+      if (!vehicle) return null;
+      const { x, y, z } = pilots[vehicle].craft;
+      // Flying over it is not the same as being there.
+      if (y > COVE_TOP) return null;
+      const within = (each: (typeof waters.coves)[number]) =>
+        Math.hypot(each.x - x, each.z - z) < each.radius;
+      return waters.coves.find(within)?.id ?? null;
+    },
     darkness: () => sky.uniforms.night.value,
     sailTo,
     setWeather(next) {

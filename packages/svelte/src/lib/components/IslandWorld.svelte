@@ -467,6 +467,7 @@
       ontravel?.({
         vehicle: steered,
         near,
+        cove: drawn.cove(),
         speed: flown ? flown.airspeed * KNOTS.plane : Math.abs(sailed?.speed ?? 0) * KNOTS.boat,
         altitude: flown?.altitude ?? 0,
         motor: sailed?.motor ?? false,

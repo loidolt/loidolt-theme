@@ -21,6 +21,7 @@ const { stage, sea } = vi.hoisted(() => ({
     steer: vi.fn(),
     reading: vi.fn((): PlaneReading | null => null),
     log: vi.fn((): BoatReading | null => null),
+    cove: vi.fn(() => 'arm-1'),
     darkness: vi.fn(() => 0.25),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
@@ -141,7 +142,13 @@ describe('getting around IslandWorld', () => {
     await fireEvent.click(start);
     await vi.advanceTimersByTimeAsync(600);
     expect(ontravel).toHaveBeenLastCalledWith(
-      expect.objectContaining({ vehicle: 'boat', near: null, night: 0.25, motor: false })
+      expect.objectContaining({
+        vehicle: 'boat',
+        near: null,
+        cove: 'arm-1',
+        night: 0.25,
+        motor: false,
+      })
     );
     expect(ontravel.mock.lastCall![0].speed).toBeCloseTo(4.05);
     sea.ondock('ann');

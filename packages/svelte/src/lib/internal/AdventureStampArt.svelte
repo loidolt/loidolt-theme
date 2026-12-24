@@ -38,7 +38,14 @@
   const tilt = $derived(((chance >>> 16) % 15) - 7);
   const contour = $derived(
     stamp.earned && stamp.seed
-      ? createTerrain({ seed: stamp.seed, levels: 4, width: 100, height: 100, detail: 26 }).layers
+      ? createTerrain({
+          seed: stamp.seed,
+          levels: 4,
+          width: 100,
+          height: 100,
+          detail: 30,
+          spread: 0.4,
+        }).layers
       : []
   );
   const day = $derived(
@@ -60,7 +67,7 @@
     <path class="ldt-stamp__edge" d={frame[0]} />
     {#if stamp.earned}
       <path class="ldt-stamp__line" d={frame[1]} />
-      <g transform="translate(23 14) scale(0.54)">
+      <g transform="translate(22 12) scale(0.56)">
         {#each contour as d, index (index)}<path class="ldt-stamp__contour" {d} />{/each}
       </g>
       <text x="50" y="78" text-anchor="middle">{day}</text>

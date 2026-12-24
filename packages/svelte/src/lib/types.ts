@@ -382,6 +382,11 @@ export interface WorldTravel {
   vehicle: WorldVehicle;
   /** The island whose dock is close. */
   near: string | null;
+  /**
+   * `id` of the cove along the shore that it is in. There are always a few, but which ones depends
+   * on how many islands there are.
+   */
+  cove: string | null;
   /** In knots. */
   speed: number;
   /** Feet over the water. */
