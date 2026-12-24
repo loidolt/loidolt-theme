@@ -26,7 +26,7 @@ export interface Terrain {
 }
 
 /** FNV-1a: turns the seed into a 32-bit number. */
-function hashSeed(seed: string): number {
+export function hashSeed(seed: string): number {
   let hash = 0x811c9dc5;
   for (let index = 0; index < seed.length; index += 1) {
     hash = Math.imul(hash ^ seed.charCodeAt(index), 0x01000193);
@@ -42,7 +42,7 @@ function lattice(seed: number, x: number, y: number): number {
   return ((value ^ (value >>> 16)) >>> 0) / 0xffffffff;
 }
 
-function noise(seed: number, x: number, y: number): number {
+export function noise(seed: number, x: number, y: number): number {
   const left = Math.floor(x);
   const top = Math.floor(y);
   const ease = (t: number) => t * t * (3 - 2 * t);

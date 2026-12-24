@@ -1,15 +1,27 @@
 import type { Quality } from './world-quality.js';
+import {
+  distances,
+  ease,
+  fieldOf,
+  noise,
+  planLake,
+  survey,
+  tidy,
+  wetness,
+  type Cove,
+  type Settled,
+} from './world-shoreline.js';
 
 /*
- * The lake that all of it lies in: its shore, woods up from there, and two ranges of mountains. It
- * is as large as the islands need, and everything else goes by that size.
+ * The lake that all of it lies in: its shore, woods up from there, and two ranges of mountains.
+ * world-shoreline.ts draws its outline around the islands, and everything else goes by that.
  */
 
 /** The water as someone at the helm meets it. */
 export interface Waters {
   x: number;
   z: number;
-  /** A circle of this size lies within the shore. */
+  /** The size of a round lake with as much water. */
   radius: number;
   /** The shore itself. Without one, the water ends at the circle, with nothing behind it. */
   shore?: Shoreline;
@@ -17,25 +29,49 @@ export interface Waters {
 export interface Shoreline {
   /** How far it is from a point to the shore; below zero on land. */
   left(x: number, z: number): number;
+  /**
+   * How far it is to the end of the air, which passes over what is narrow: over wooded islands and
+   * headlands, and past the mouths of arms that leave no room for a turn.
+   */
+  above(x: number, z: number): number;
   /** Height of the land, below zero in the water. */
   heightAt(x: number, z: number): number;
+  /** The furthest that the shore gets from the middle. */
+  widest: number;
 }
 
 /** How far a point is within the water. */
 export function leftOf(waters: Waters, x: number, z: number): number {
   return waters.shore?.left(x, z) ?? waters.radius - Math.hypot(x - waters.x, z - waters.z);
 }
+/** The same for someone in the air. */
+export function airOf(waters: Waters, x: number, z: number): number {
+  return waters.shore?.above(x, z) ?? leftOf(waters, x, z);
+}
 /** The direction from a point straight away from the nearest shore. */
 export function inwardOf(waters: Waters, x: number, z: number): number {
   if (!waters.shore) return Math.atan2(waters.z - z, waters.x - x);
   const { left } = waters.shore;
-  return Math.atan2(left(x, z + 1) - left(x, z - 1), left(x + 1, z) - left(x - 1, z));
+  return Math.atan2(left(x, z + 1.5) - left(x, z - 1.5), left(x + 1.5, z) - left(x - 1.5, z));
+}
+/** The direction to where there is most room: out of an arm rather than across it. */
+export function roomwardOf(waters: Waters, x: number, z: number, flying: boolean): number {
+  if (!waters.shore) return inwardOf(waters, x, z);
+  const far = flying ? waters.shore.above : waters.shore.left;
+  const parts = 20;
+  let [most, best] = [-Infinity, 0];
+  for (let part = 0; part < parts; part += 1) {
+    const turn = (part / parts) * Math.PI * 2;
+    const room = far(x + Math.cos(turn) * 60, z + Math.sin(turn) * 60);
+    if (room > most) [most, best] = [room, turn];
+  }
+  return best;
 }
 
 export interface Lake extends Waters {
   shore: Shoreline;
-  /** The furthest that the shore gets from the middle. */
-  widest: number;
+  /** What there is to find along the shore. */
+  coves: Cove[];
   /** How high the mountains can get. */
   highest: number;
 }
@@ -57,52 +93,60 @@ const SNOW = 42;
 const LOW = 2.5;
 const SECTORS = 12;
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const ease = (from: number, to: number, value: number) => {
-  const along = clamp((value - from) / (to - from));
-  return along * along * (3 - 2 * along);
-};
-
-function hash(x: number, z: number) {
-  let mixed = Math.imul(x, 0x27d4eb2d) ^ Math.imul(z, 0x165667b1);
-  mixed = Math.imul(mixed ^ (mixed >>> 15), 0x85ebca6b);
-  return ((mixed ^ (mixed >>> 13)) >>> 0) / 4294967296;
-}
-/** Value noise, 0–1. */
-function noise(x: number, z: number) {
-  const [left, top] = [Math.floor(x), Math.floor(z)];
-  const [u, v] = [ease(0, 1, x - left), ease(0, 1, z - top)];
-  const above = hash(left, top) * (1 - u) + hash(left + 1, top) * u;
-  const below = hash(left, top + 1) * (1 - u) + hash(left + 1, top + 1) * u;
-  return above * (1 - v) + below * v;
-}
 /** Noise with sharp crests, 0–1. */
 const crest = (x: number, z: number) => 1 - Math.abs(noise(x, z) * 2 - 1);
 
-/** Works out a lake around a point, with open water at least as far as `radius` on every side. */
-export function layLake(middle: { x: number; z: number }, radius: number): Lake {
+/** Units between the points at which the shore is worked out, and those for the air. */
+const FINE = 2.5;
+const COARSE = 6;
+/** Land no wider than twice this can be flown over, and water no wider is not flown into. */
+const HOP = 46;
+const TURN = 36;
+
+/** Works out a lake around the islands. */
+export function layLake(islands: Settled[], random: () => number): Lake {
+  const plan = planLake(islands, random);
+  const { middle } = plan;
+  const size = (plan.reach + 40) * 2;
+  const square = (gap: number) => ({ ...middle, size, cells: Math.ceil(size / gap) + 1 });
+
+  const fine = square(FINE);
+  const lefts = distances(
+    tidy(
+      survey(fine, (x, z) => wetness(plan, x, z)),
+      fine.cells,
+      60
+    ),
+    fine.cells,
+    size / (fine.cells - 1)
+  );
+  const left = fieldOf(fine, lefts).at;
+
+  let water = 0;
+  let widest = 0;
+  lefts.forEach((each, at) => {
+    if (each <= 0) return;
+    water += 1;
+    const half = (fine.cells - 1) / 2;
+    const [row, column] = [Math.floor(at / fine.cells), at % fine.cells];
+    widest = Math.max(widest, Math.hypot(row - half, column - half));
+  });
+  const cell = size / (fine.cells - 1);
+  const radius = Math.sqrt((water * cell * cell) / Math.PI);
+  widest = (widest + 1) * cell;
   const scale = radius / USUAL;
 
-  function shoreAt(angle: number) {
-    const bays =
-      0.5 +
-      Math.sin(angle * 2 + 0.7) * 0.22 +
-      Math.sin(angle * 3 + 2.1) * 0.18 +
-      Math.sin(angle * 5 + 4.4) * 0.1;
-    const points = 0.5 + Math.sin(angle * 11 + 1.3) * 0.3 + Math.sin(angle * 19 + 5.2) * 0.2;
-    return radius * (1 + bays * 0.16 + points * 0.022);
+  // Grown until what is narrow has closed, shrunk past where it was, and grown back to it.
+  const coarse = square(COARSE);
+  let airs: Float32Array = survey(coarse, left);
+  for (const more of [HOP, -HOP - TURN, TURN]) {
+    airs = distances(
+      airs.map((each) => each + more),
+      coarse.cells,
+      size / (coarse.cells - 1)
+    );
   }
-
-  function left(x: number, z: number) {
-    const [offX, offZ] = [x - middle.x, z - middle.z];
-    const away = Math.hypot(offX, offZ);
-    // Nowhere near it, which is where nearly everything is.
-    if (away < radius * 0.7) return radius - away;
-    const angle = Math.atan2(offZ, offX);
-    const here = shoreAt(angle);
-    const slope = (shoreAt(angle + 0.01) - here) / (0.01 * here);
-    return (here - away) / Math.hypot(1, slope);
-  }
+  const above = fieldOf(coarse, airs).at;
 
   /** Mountains stand in the north and east. The low sun of a winter afternoon needs a way in. */
   function tallness(angle: number) {
@@ -112,7 +156,10 @@ export function layLake(middle: { x: number; z: number }, radius: number): Lake 
   function heightAt(x: number, z: number) {
     const inland = -left(x, z);
     if (inland < 0) return Math.max(-3, inland * 0.3);
-    const beach = Math.min(inland * 0.16, 0.45) + ease(3, 14, inland) * 2.6;
+    const beach =
+      Math.min(inland * 0.16, 0.45) +
+      ease(3, 14, inland) * 2.6 +
+      ease(7, 28, inland) * noise(x / 21 + 6, z / 21) * 2;
     const deep = inland / scale;
     if (deep < 6) return beach;
     const tall = tallness(Math.atan2(z - middle.z, x - middle.x));
@@ -136,19 +183,21 @@ export function layLake(middle: { x: number; z: number }, radius: number): Lake 
     x: middle.x,
     z: middle.z,
     radius,
-    widest: radius * 1.182,
+    coves: plan.coves,
     highest: (HILLS + FAR * 1.1) * scale,
-    shore: { left, heightAt },
+    shore: { left, above, heightAt, widest },
   };
 }
 
-/** Rings of the land by how far they are from the shore. The last ones only close the view. */
-const RINGS = [
-  -12, -5, -1.6, 0, 1.4, 3, 5.5, 9, 14, 20, 28, 37, 47, 58, 69, 80, 91, 102, 113, 124, 136, 149,
-  163, 178, 193, 207, 221, 235, 249, 263, 278, 294, 312, 335, 370, 430, 800,
-];
-const AROUND: Record<Quality, number> = { low: 192, medium: 300, high: 384 };
-const TREES_IN_ALL = 4200;
+/** The land is drawn in squares: this wide at the shore, and wider the further they are from it. */
+const NEAREST: Record<Quality, number> = { low: 6, medium: 4, high: 3 };
+/** How much wider they may be for each unit from the shore. */
+const COARSER: Record<Quality, number> = { low: 0.4, medium: 0.3, high: 0.25 };
+/** How far beyond the shore there is land, for a lake of the usual size. */
+const BEHIND = 620;
+/** No land is drawn this deep under water. */
+const DEEP = 9;
+const TREES_IN_ALL = 6400;
 const SHARE: Record<Quality, number> = { low: 0.22, medium: 0.5, high: 1 };
 
 export interface Shape {
@@ -160,27 +209,66 @@ export interface Shape {
 }
 
 /** The land around the lake as triangles, in sectors, so that what is behind you isn't drawn. */
-export function shapeShore(lake: Lake, around: number, random: () => number): Shape {
-  const { heightAt, left } = lake.shore;
+export function shapeShore(lake: Lake, quality: Quality, random: () => number): Shape {
+  const { above, heightAt, left } = lake.shore;
   const scale = lake.radius / USUAL;
-  const corners = RINGS.map((ring, row) => {
-    // Close to the shore a step is a step; further up it goes by the size of the lake.
-    const out = ring < 20 ? ring : 20 + (ring - 20) * scale;
-    const gap = ((RINGS[row + 1] ?? ring) - ring) * scale;
-    return Array.from({ length: around }, (_, column) => {
-      const loose = row > 4 && row < RINGS.length - 1 ? 0.55 : 0;
-      const angle = ((column + (random() - 0.5) * loose) / around) * Math.PI * 2;
-      const [outX, outZ] = [Math.cos(angle), Math.sin(angle)];
-      let away = lake.radius;
-      // The way out along this line, until it is as far from the shore as it should be.
-      for (let round = 0; round < 6; round += 1) {
-        away += left(lake.x + outX * away, lake.z + outZ * away) + out;
+  const [unit, coarser] = [NEAREST[quality], COARSER[quality]];
+  const beyond = lake.shore.widest + BEHIND * scale;
+  /** Squares of two to the power of this many units lie next to each other to cover it all. */
+  const most = 2 ** Math.ceil(Math.log2(56 / unit));
+  const half = Math.ceil(beyond / unit / most) * most;
+
+  // Each square that is too coarse for how close it is to the shore is cut in four.
+  const squares: Array<{ column: number; row: number; wide: number }> = [];
+  /** The corners of all of them, by column and row, with the size of the smallest square there. */
+  const used = new Map<number, number>();
+  const key = (column: number, row: number) => (row + half) * (2 * half + 1) + column + half;
+  function cut(column: number, row: number, wide: number) {
+    const x = lake.x + (column + wide / 2) * unit;
+    const z = lake.z + (row + wide / 2) * unit;
+    const off = left(x, z);
+    const across = wide * unit * 0.71;
+    if (off - across > DEEP || Math.hypot(x - lake.x, z - lake.z) - across > beyond) return;
+    if (wide > 1 && wide * unit > Math.max(unit, (Math.abs(off) - across) * coarser)) {
+      const next = wide / 2;
+      for (const down of [0, next]) {
+        for (const over of [0, next]) cut(column + over, row + down, next);
       }
-      away += (random() - 0.5) * loose * gap;
-      const [x, z] = [lake.x + outX * away, lake.z + outZ * away];
-      return [x, heightAt(x, z), z];
-    });
-  });
+      return;
+    }
+    squares.push({ column, row, wide });
+    for (const [c, r] of [
+      [column, row],
+      [column + wide, row],
+      [column, row + wide],
+      [column + wide, row + wide],
+    ]) {
+      used.set(key(c, r), Math.min(wide, used.get(key(c, r)) ?? wide));
+    }
+  }
+  for (let row = -half; row < half; row += most) {
+    for (let column = -half; column < half; column += most) cut(column, row, most);
+  }
+
+  /** A corner, a little off the grid, and right on the waterline if it is next to that. */
+  const corners = new Map<number, number[]>();
+  function corner(column: number, row: number) {
+    const id = key(column, row);
+    const loose = 0.4 * (used.get(id) ?? 1);
+    const known = corners.get(id);
+    if (known) return known;
+    let x = lake.x + (column + (random() - 0.5) * loose) * unit;
+    let z = lake.z + (row + (random() - 0.5) * loose) * unit;
+    const off = left(x, z);
+    if (Math.abs(off) < unit * 0.36) {
+      const inward = inwardOf(lake, x, z);
+      x -= Math.cos(inward) * off;
+      z -= Math.sin(inward) * off;
+    }
+    const made = [x, heightAt(x, z), z];
+    corners.set(id, made);
+    return made;
+  }
 
   const sectors = () => Array.from({ length: SECTORS }, (): number[] => []);
   const shape: Shape = {
@@ -200,11 +288,13 @@ export function shapeShore(lake: Lake, around: number, random: () => number): Sh
     const [x, y, z] = [0, 1, 2].map((axis) => (a[axis] + b[axis] + c[axis]) / 3);
     const uneven = noise(x / 13, z / 13) - 0.5;
     const high = y / scale;
+    // Islands and the tips of headlands are all wood, which hides what lies behind them.
+    const wooded = above(x, z) > 0;
     let cover: Ground = 'grass';
     if (y < 0.75) cover = noise(x / 31, z / 31 + 5) > 0.45 ? 'sand' : 'rock';
     else if (high > SNOW + uneven * 26 && upright > 0.56 + uneven * 0.3) cover = 'snow';
     else if (upright < 0.6 || high > TREES + uneven * 14) cover = 'rock';
-    else if (noise(x / 24 + 9, z / 24) + high * 0.02 > 0.42) cover = 'wood';
+    else if (noise(x / 24 + 9, z / 24) + high * 0.02 > (wooded ? 0.12 : 0.36)) cover = 'wood';
     shape.points[sector].push(...a, ...b, ...c);
     shape.covers[sector].push(GROUNDS.indexOf(cover));
     shape.tones[sector].push(0.86 + random() * 0.24);
@@ -212,7 +302,8 @@ export function shapeShore(lake: Lake, around: number, random: () => number): Sh
     const inland = -left(x, z) / scale;
     if (inland > 190 || y < 0.9 || (cover !== 'wood' && cover !== 'grass')) return;
     // Thick by the water, where people get close to it, and thinner further up.
-    const thick = (cover === 'wood' ? 0.075 : 0.012) * (1 - 0.8 * ease(20, 120, inland));
+    const thick =
+      (cover === 'wood' ? (wooded ? 0.15 : 0.085) : 0.016) * (1 - 0.92 * ease(16, 80, inland));
     for (let left = (size / 2) * thick; left > random(); left -= 1) {
       let [s, t] = [random(), random()];
       if (s + t > 1) [s, t] = [1 - s, 1 - t];
@@ -222,20 +313,39 @@ export function shapeShore(lake: Lake, around: number, random: () => number): Sh
     }
   }
 
-  for (let row = 0; row + 1 < RINGS.length; row += 1) {
-    for (let column = 0; column < around; column += 1) {
-      const next = (column + 1) % around;
-      const sector = Math.floor((column / around) * SECTORS);
-      const [a, b] = [corners[row][column], corners[row][next]];
-      const [c, d] = [corners[row + 1][column], corners[row + 1][next]];
-      if ((row + column) % 2) {
+  for (const { column, row, wide } of squares) {
+    // Round the edge, with the corners of smaller neighbours, so that no gaps are left.
+    const edge: number[][] = [];
+    const walk = (c: number, r: number, stepC: number, stepR: number) => {
+      for (let at = 0; at < wide; at += 1) {
+        const [atC, atR] = [c + stepC * at, r + stepR * at];
+        if (at === 0 || used.has(key(atC, atR))) edge.push(corner(atC, atR));
+      }
+    };
+    walk(column, row, 0, 1);
+    walk(column, row + wide, 1, 0);
+    walk(column + wide, row + wide, 0, -1);
+    walk(column + wide, row, -1, 0);
+    const [x, z] = [column + wide / 2, row + wide / 2].map((at) => at * unit);
+    const angle = Math.atan2(z, x) / Math.PI / 2;
+    const sector = Math.floor((angle + 1) * SECTORS) % SECTORS;
+    if (edge.length === 4) {
+      const [a, b, c, d] = edge;
+      // One way or the other, unless that would fold it over.
+      const folds = (one: number[], two: number[], three: number[]) =>
+        (two[2] - one[2]) * (three[0] - one[0]) - (two[0] - one[0]) * (three[2] - one[2]) < 0;
+      const first = folds(a, b, d) || folds(b, c, d) || random() < 0.5;
+      if (first && !folds(a, b, c) && !folds(a, c, d)) {
         add(sector, a, b, c);
-        add(sector, b, d, c);
+        add(sector, a, c, d);
       } else {
         add(sector, a, b, d);
-        add(sector, a, d, c);
+        add(sector, b, c, d);
       }
+      continue;
     }
+    const heart = [lake.x + x, heightAt(lake.x + x, lake.z + z), lake.z + z];
+    edge.forEach((one, at) => add(sector, heart, one, edge[(at + 1) % edge.length]));
   }
   // In any order, so that leaving out the last ones thins the woods evenly.
   for (let at = woods.length - 1; at > 0; at -= 1) {
@@ -310,7 +420,7 @@ export function createShore(THREE: any, { lake, land, needles, quality, random }
   lower(land, false);
   lower(needles, true);
 
-  const shape = shapeShore(lake, AROUND[quality], random);
+  const shape = shapeShore(lake, quality, random);
   const group = new THREE.Group();
   const sectors = shape.points.map((points, index) => {
     const geometry = new THREE.BufferGeometry();

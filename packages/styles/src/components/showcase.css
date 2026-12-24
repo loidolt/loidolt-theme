@@ -522,6 +522,37 @@
   gap: var(--loidolt-space-2);
   margin-block-start: var(--loidolt-space-4);
 }
+/* The tips are above the buttons, over the whole width of the card. */
+.ldt-world__welcome:not([hidden]) {
+  display: contents;
+}
+.ldt-world__tips:not([hidden]) {
+  order: -1;
+  flex-basis: 100%;
+}
+.ldt-world__tips ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__tips li {
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-3);
+  padding-block: var(--loidolt-space-1);
+}
+.ldt-world__tips svg {
+  flex: none;
+  color: var(--loidolt-accent);
+}
+.ldt-world__tips li[data-done] {
+  color: var(--loidolt-text-muted);
+}
+.ldt-world__tips p {
+  margin-block: var(--loidolt-space-2) 0;
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+}
 .ldt-world__steps {
   display: flex;
   align-items: center;
@@ -1599,6 +1630,9 @@
   }
   .ldt-world__actions {
     margin-block-start: var(--loidolt-space-2);
+  }
+  .ldt-world__tips li {
+    padding-block: 0;
   }
 }
 

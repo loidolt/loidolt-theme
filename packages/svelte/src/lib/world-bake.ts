@@ -45,6 +45,9 @@ export function bake(THREE: any, parts: any[], root: any, surface: any): Baked {
   const positions = new Float32Array(total * 3);
   const normals = new Float32Array(total * 3);
   const colors = new Float32Array(total * 3);
+  const cuts = parts.some(({ geometry }) => geometry.attributes.cut)
+    ? new Float32Array(total * 3)
+    : null;
   let start = 0;
   const runs = parts.map((part) => {
     const { index, attributes } = part.geometry;
@@ -58,6 +61,9 @@ export function bake(THREE: any, parts: any[], root: any, surface: any): Baked {
       point.toArray(positions, to);
       point.fromBufferAttribute(attributes.normal, from).applyNormalMatrix(upright);
       point.toArray(normals, to);
+      if (cuts && attributes.cut) {
+        point.fromBufferAttribute(attributes.cut, from).toArray(cuts, to);
+      }
     }
     const run = { start, count, material: part.material, tones: null as Float32Array | null };
     if (part.material.vertexColors && attributes.color) {
@@ -75,6 +81,7 @@ export function bake(THREE: any, parts: any[], root: any, surface: any): Baked {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (cuts) geometry.setAttribute('cut', new THREE.BufferAttribute(cuts, 3));
   const mesh = new THREE.Mesh(geometry, surface);
   mesh.receiveShadow = true;
   const recolor = () => {

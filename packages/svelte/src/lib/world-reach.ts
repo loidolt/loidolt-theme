@@ -97,14 +97,22 @@ export function createTops(middle: { x: number; z: number }, size: number) {
 
 export type Tops = ReturnType<typeof createTops>;
 
-/** Adds everything on an object that casts a shadow, except what `skip` leaves out. */
-export function addTops(THREE: any, tops: Tops, object: any, skip: (material: any) => boolean) {
+/** All on an object that casts a shadow, except what `skip` leaves out. */
+export function castersOf(object: any, skip: (material: any) => boolean): any[] {
   object.updateMatrixWorld(true);
+  const parts: any[] = [];
+  object.traverse((part: any) => {
+    if (part.isMesh && part.castShadow && !skip(part.material)) parts.push(part);
+  });
+  return parts;
+}
+
+/** Adds things that cast a shadow. */
+export function addTops(THREE: any, tops: Tops, parts: any[]) {
   const point = new THREE.Vector3();
   const place = new THREE.Matrix4();
   const corners = new Float32Array(9);
-  object.traverse((part: any) => {
-    if (!part.isMesh || !part.castShadow || skip(part.material)) return;
+  for (const part of parts) {
     const { index, attributes } = part.geometry;
     const count = index?.count ?? attributes.position.count;
     for (let copy = 0; copy < (part.isInstancedMesh ? part.count : 1); copy += 1) {
@@ -119,7 +127,7 @@ export function addTops(THREE: any, tops: Tops, object: any, skip: (material: an
         if (at % 3 === 2) tops.add(corners);
       }
     }
-  });
+  }
 }
 
 /** A picture of so many blocks, for the shaders to look at. */

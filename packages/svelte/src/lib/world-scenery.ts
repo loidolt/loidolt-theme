@@ -7,9 +7,10 @@ import { type Scene, type Standing, type Theme } from './world-themes.js';
 import { savanna, waters } from './world-creatures.js';
 import { climbSheets, paveTrails, trailsTo } from './world-trails.js';
 import { buildSock } from './world-vehicles.js';
+import { dirtTrack, logCrossing, OFFROADERS } from './world-offroad.js';
 import { hikers } from './world-walkers.js';
 import { workyard } from './world-workyard.js';
-import { smallAnimal, smallCar, smallPlane, smallTent, wheels } from './world-toys.js';
+import { smallAnimal, smallCar, smallPlane, smallTent } from './world-toys.js';
 
 const TURN = Math.PI * 2;
 /** Turns something that lies along z around x, and back. */
@@ -201,9 +202,10 @@ function airstrip(scene: Scene, spot: Standing) {
     x: spot.x + cos * x + sin * z,
     z: spot.z - sin * x + cos * z,
   });
-  const [middle, half] = [-0.95, 2.75];
+  const [middle, half] = [-0.95, 3.7];
   const line = Array.from({ length: 21 }, (_, at) => world((at / 10 - 1) * half, middle));
-  scene.pave(paint('lime'), line, { width: 1.5, lift: 0.04 });
+  scene.pave(paint('lime'), line, { width: 1.62, lift: 0.036 });
+  scene.pave(paint('trail'), line, { width: 1.26, bed: 1.62, lift: 0.044 });
   const field = standOn(to, spot);
   const fine = standOn(small, spot);
   // Bars at both ends, and dashes between them.
@@ -255,15 +257,17 @@ function airstrip(scene: Scene, spot: Standing) {
 export const airfield: Theme = {
   room: 11,
   pines: 120,
-  land: { terrace: 0.6, tall: 0.6, rough: 0.8 },
+  land: { terrace: 0.95, tall: 0.95, rough: 0.8 },
   sites: [
-    { id: 'yard', radius: 2.2, where: 'front' },
-    { id: 'strip', radius: 3, where: 'front' },
-    { id: 'desk', radius: 1.35 },
-    { id: 'camp', radius: 1.45, where: 'high' },
+    { id: 'yard', radius: 2.2, at: [-0.66, 0.2] },
+    { id: 'strip', radius: 3.8, at: [0, 0.24] },
+    { id: 'desk', radius: 1.35, at: [-0.1, -0.32] },
+    { id: 'camp', radius: 1.45, at: [0.7, -0.62] },
   ],
   routes: ({ dock, front, doors }) =>
-    trailsTo([front('strip'), front('yard'), front('desk'), front('camp'), ...doors], { dock }),
+    trailsTo([front('strip', 0.5), front('yard'), front('desk'), front('camp'), ...doors], {
+      dock,
+    }),
   furnish(scene) {
     const { kit, to, small, group, site } = scene;
     const { paint } = kit;
@@ -342,20 +346,33 @@ export const resort: Theme = {
     // Gentle where the lodges are, and then a mountain.
     lift: (level) => Math.max(0, level - 3) ** 1.6 * 0.72,
     terrace: 0.35,
-    tall: 0.72,
+    tall: 0.8,
     rough: 1.4,
     crest: 6.6,
     settled: 3,
   },
   sites: [
-    { id: 'summit', radius: 0.55, where: 'summit' },
-    { id: 'finish', radius: 1.7, where: 'front' },
-    { id: 'valley', radius: 1, where: 'low' },
-    { id: 'camp', radius: 1.4 },
+    { id: 'summit', radius: 0.55, at: [0.02, -0.24], firm: true },
+    { id: 'finish', radius: 1.7, at: [-0.52, 0.42] },
+    { id: 'valley', radius: 1, at: [0.36, 0.42] },
+    { id: 'camp', radius: 1.4, at: [0.72, 0.08] },
   ],
-  routes: ({ site, front, dock, doors }) => [
+  routes: ({ site, front, at, dock, doors }) => [
     { id: 'start', width: 0.6, stops: [dock, site('finish')] },
-    { id: 'trail', width: 0.5, stops: [site('finish'), front('camp'), site('summit')], steep: 24 },
+    {
+      id: 'trail',
+      width: 0.5,
+      steep: 9,
+      // In zigzags up the side that everyone sees.
+      stops: [
+        site('finish'),
+        front('camp'),
+        at([0.32, 0.04]),
+        at([-0.2, 0]),
+        at([0.14, -0.12]),
+        site('summit'),
+      ],
+    },
     ...trailsTo([...doors, front('valley')], { off: ['start', 'trail'] }, { steep: 12 }),
   ],
   furnish(scene) {
@@ -587,13 +604,13 @@ function solarSystem(scene: Scene, spot: Standing) {
 export const cosmos: Theme = {
   room: 11,
   pines: 22,
-  land: { terrace: 0.7, rough: 1.2, tall: 0.6 },
+  land: { terrace: 0.8, rough: 1.1, tall: 0.95 },
   sites: [
-    { id: 'crater', radius: 2 },
-    { id: 'savanna', radius: 2.8, where: 'low' },
-    { id: 'planets', radius: 2.3, where: 'high' },
-    { id: 'dent', radius: 1.1 },
-    { id: 'ice', radius: 1.2, where: 'shore' },
+    { id: 'crater', radius: 2, at: [0, -0.02] },
+    { id: 'savanna', radius: 2.8, at: [0.52, 0.42] },
+    { id: 'planets', radius: 2.3, at: [-0.52, -0.46] },
+    { id: 'dent', radius: 1.1, at: [-0.4, 0.14] },
+    { id: 'ice', radius: 1.2, at: [0.86, 0.02] },
   ],
   routes: ({ dock, front, doors }) =>
     trailsTo(
@@ -734,73 +751,49 @@ function digger(kit: PlaceKit, to: Joiner) {
   top.box(paint('stone'), [0.24, 0.26, 0.3], 1.42, 0.2, -0.12, [0, 0, -0.5]);
 }
 
-const TRUCKS: Array<(kit: PlaceKit, to: Joiner) => void> = [
-  // A fire engine.
-  (kit, to) => {
-    const { paint } = kit;
-    to.box(paint('red'), [1.05, 0.34, 0.42], -0.08, 0.15);
-    to.box(paint('red'), [0.36, 0.52, 0.42], 0.56, 0.15);
-    to.box(paint('ink'), [0.2, 0.18, 0.44], 0.62, 0.42);
-    to.box(paint('foam'), [1.42, 0.06, 0.44], 0.02, 0.26);
-    to.box(paint('sky'), [0.1, 0.08, 0.32], 0.5, 0.67);
-    for (const side of [-0.1, 0.1])
-      to.bar(paint('foam'), 0.035, [-0.68, 0.56, side], [0.34, 0.7, side]);
-    for (let rung = 0; rung < 7; rung += 1) {
-      to.box(paint('foam'), [0.025, 0.025, 0.2], -0.62 + rung * 0.15, 0.555 + rung * 0.021);
-    }
-    wheels(kit, to, 0.13, [-0.42, 0.5], 0.2);
-  },
-  // A dump truck with a full load.
-  (kit, to) => {
-    const { paint } = kit;
-    to.box(paint('ink'), [1.25, 0.08, 0.34], 0, 0.15);
-    to.box(paint('sky'), [0.36, 0.42, 0.44], 0.46, 0.2);
-    to.box(paint('ink'), [0.2, 0.16, 0.46], 0.52, 0.42);
-    to.box(paint('sun'), [0.8, 0.3, 0.5], -0.22, 0.23);
-    to.ball(paint('bark'), 0.3, -0.22, 0.5, 0, [1.15, 0.5, 0.75]);
-    wheels(kit, to, 0.14, [-0.4, -0.12, 0.46], 0.2);
-  },
-  // A cement mixer.
-  (kit, to) => {
-    const { paint } = kit;
-    to.box(paint('ink'), [1.25, 0.08, 0.34], 0, 0.15);
-    to.box(paint('lime'), [0.36, 0.42, 0.44], 0.46, 0.2);
-    to.box(paint('ink'), [0.2, 0.16, 0.46], 0.52, 0.42);
-    const lean: Turn = [0, 0, -1.25];
-    to.rod(paint('foam'), [0.14, 0.27, 0.32, 10], -0.62, 0.46, 0, lean);
-    to.rod(paint('stone'), [0.27, 0.27, 0.16, 10], -0.32, 0.56, 0, lean);
-    to.rod(paint('foam'), [0.27, 0.16, 0.24, 10], -0.17, 0.61, 0, lean);
-    to.box(paint('stone'), [0.12, 0.24, 0.3], -0.42, 0.2);
-    wheels(kit, to, 0.14, [-0.4, -0.12, 0.46], 0.2);
-  },
-];
-
 export const worksite: Theme = {
-  room: 11,
-  pines: 20,
-  land: { terrace: 0.75, tall: 0.62 },
+  room: 9,
+  pines: 44,
+  land: { terrace: 0.9, tall: 0.95, rough: 1.1 },
   sites: [
-    { id: 'frame', radius: 2 },
-    { id: 'dig', radius: 2, bowl: 0.6, where: 'low' },
-    { id: 'drill', radius: 1.3 },
+    { id: 'frame', radius: 2, at: [-0.56, -0.5] },
+    { id: 'dig', radius: 2, bowl: 0.7, at: [0, 0.12] },
+    { id: 'drill', radius: 1.3, at: [0.62, -0.44] },
+    { id: 'top', radius: 0.95, at: [0.5, 0.42] },
   ],
-  routes: ({ round, dock, front, doors }) => [
-    { id: 'road', width: 1, stops: round(0.62, 9), steep: 2 },
-    { id: 'ramp', width: 0.8, stops: [dock, round(0.62, 9)[0]] },
+  routes: ({ round, dock, site, front, doors }) => [
+    { id: 'road', width: 0.95, stops: round(0.68, 9), steep: 2 },
+    // Both leave the round, so that they always meet it.
+    { id: 'ramp', width: 0.95, stops: [dock], off: ['road'] },
+    { id: 'climb', width: 0.95, stops: [site('top')], off: ['road'] },
     ...trailsTo([front('frame'), front('dig'), front('drill'), ...doors], {
       off: ['ramp', 'road'],
     }),
   ],
   furnish(scene) {
-    const { kit, to, small, site, path, pave, move, groundAt, random } = scene;
+    const { kit, to, small, site, path, move, groundAt, random } = scene;
     const { paint } = kit;
     const road = path('road');
     paveTrails(scene, paint('trail'), 0.42, 0.025);
-    pave(paint('slate'), path('ramp'), { width: 0.8, lift: 0.04 });
-    pave(paint('slate'), road, { width: 1, lift: 0.05 });
-    pave(paint('foam'), road, { width: 0.055, bed: 1, lift: 0.08, dash: [2, 2] });
-    for (const { x, y, z } of along(scene, road, 8, 0.66))
-      if (isFree(scene, x, z)) cone(kit, small, x, y, z);
+    for (const each of ['ramp', 'climb', 'road']) dirtTrack(scene, path(each));
+    const bed = bedOf(road, groundAt, 0.95);
+    for (const share of [0.3, 0.72]) {
+      const index = Math.round(road.length * share);
+      logCrossing(scene, road, index, bed[index]);
+    }
+
+    // Whoever got up the mound first.
+    const top = standOn(to, site('top'));
+    smallCar(kit, top.at(0, 0.06, 0.1, 0.5, 1.15), paint('red'));
+    top.rod(paint('foam'), [0.02, 0.016, 1.1, 5], -0.5, 0, -0.4);
+    top.box(paint('sun'), [0.36, 0.22, 0.015], -0.31, 0.86, -0.4);
+    for (const [x, z, size] of [
+      [0.8, 0.3, 0.2],
+      [0.55, 0.75, 0.27],
+      [-0.75, 0.35, 0.18],
+      [-0.5, 0.75, 0.22],
+    ])
+      top.ball(paint('stone'), size, x, 0, z, [1.2, 0.8, 1]);
 
     // A house that isn't finished yet.
     const frame = standOn(to, site('frame'));
@@ -907,15 +900,18 @@ export const worksite: Theme = {
       }
     }
 
-    const line = follower(road, groundAt, 1);
-    const convoy = TRUCKS.flatMap((build, kind) => {
-      const trucks = fleet(scene, 1, (to) => build(kit, to.at(0, 0, 0, 0, 0.78)));
-      return [{ trucks, from: (kind / TRUCKS.length) * line.length }];
-    });
+    // Slowly over stones and logs, each rocking in its own way.
+    const line = follower(road, groundAt, 0.95);
+    const convoy = OFFROADERS.map((build, kind) => ({
+      trucks: fleet(scene, 1, (to) => build(kit, to.at(0, 0, 0, 0, 0.8))),
+      from: (kind / OFFROADERS.length) * line.length,
+    }));
     move((clock) => {
-      for (const { trucks, from } of convoy) {
-        const { x, y, z, heading, pitch } = line.at((from + clock * 0.55) % line.length, 0.24);
-        trucks.put(0, x, y + 0.07, z, heading, pitch);
+      for (const [kind, { trucks, from }] of convoy.entries()) {
+        const far = from + clock * 0.42;
+        const { x, y, z, heading, pitch } = line.at(far % line.length);
+        const rock = Math.sin(far * 5.3 + kind) * 0.045 + Math.sin(far * 3.1) * 0.03;
+        trucks.put(0, x, y + 0.045 + Math.abs(rock) * 0.3, z, heading, pitch + rock);
         trucks.done();
       }
     });
@@ -927,14 +923,15 @@ export const worksite: Theme = {
 export const plywood: Theme = {
   room: 9,
   pines: 0,
+  finish: 'ply',
   sheets: true,
   sites: [
-    { id: 'lake', radius: 2.5 },
-    { id: 'laser', radius: 1.7, where: 'low' },
-    { id: 'compass', radius: 1.25, where: 'front' },
+    { id: 'lake', radius: 2.5, at: [0, -0.04] },
+    { id: 'laser', radius: 1.7, at: [-0.5, 0.46] },
+    { id: 'compass', radius: 1.25, at: [0.22, 0.66] },
   ],
   routes: ({ dock, front, doors }) =>
-    trailsTo([front('compass'), front('laser'), front('lake'), ...doors], { dock }, { steep: 24 }),
+    trailsTo([front('compass'), front('lake'), ...doors], { dock }, { steep: 24 }),
   furnish(scene) {
     const { kit, to, small, site, move, group, random } = scene;
     const { THREE, paint } = kit;
@@ -1040,29 +1037,35 @@ export const plywood: Theme = {
 
 // ---------- Beepwick: a town of toy vehicles ----------
 
+/** The vehicles that Beepwick prints. */
+const PRINTED = [
+  ...['sunny', 'penny', 'ridge', 'coral', 'clover', 'kit'],
+  ...['ember', 'sprinkle', 'belle', 'dash', 'skipper', 'bramble'],
+];
+
 export const toytown: Theme = {
-  room: 9,
+  room: 11,
   pines: 0,
-  land: { terrace: 0.5, rough: 0.35, tall: 0.55 },
+  finish: 'print',
+  land: { terrace: 0.9, rough: 0.2, tall: 0.9 },
   sites: [
-    { id: 'picnic', radius: 1.5, where: 'high' },
-    { id: 'spool', radius: 1.1 },
-    { id: 'square', radius: 1.2, where: 'front' },
+    { id: 'street', radius: 1.95, at: [0, 0] },
+    { id: 'raceway', radius: 1.95, at: [0.03, -0.78] },
+    { id: 'spool', radius: 1.1, at: [-0.8, 0.24] },
+    { id: 'square', radius: 1.2, at: [0.08, 0.76] },
   ],
-  routes: ({ round, dock, front, doors }) => {
-    const loop = round(0.64, 9);
-    return [
-      { id: 'road', width: 1.05, stops: loop, steep: 2 },
-      { id: 'ramp', width: 0.8, stops: [dock, loop[0]] },
-      ...trailsTo(
-        [front('picnic'), front('spool'), front('square'), ...doors],
-        { off: ['ramp', 'road'] },
-        { width: 0.55 }
-      ),
-    ];
-  },
+  routes: ({ round, dock, front, doors }) => [
+    { id: 'road', width: 1.05, stops: round(0.52, 9), steep: 2 },
+    // It leaves the road, so that the two always meet.
+    { id: 'ramp', width: 0.8, stops: [dock], off: ['road'] },
+    ...trailsTo(
+      [front('street'), front('raceway'), front('spool'), front('square'), ...doors],
+      { off: ['ramp', 'road'] },
+      { width: 0.55 }
+    ),
+  ],
   furnish(scene) {
-    const { kit, to, small, site, path, pave, move, groundAt, random } = scene;
+    const { kit, to, small, group, site, path, pave, put, move, groundAt, random } = scene;
     const { paint, THREE } = kit;
     const road = path('road');
     pave(paint('slate'), path('ramp'), { width: 0.8, lift: 0.035 });
@@ -1072,14 +1075,34 @@ export const toytown: Theme = {
     pave(paint('slate'), road, { width: 1.02, lift: 0.06 });
     pave(paint('sun'), road, { width: 0.06, bed: 1.02, lift: 0.085, dash: [2, 2] });
 
-    // Trees like sweets on a stick.
-    const crowns: PlacePaint[] = ['lime', 'leaf', 'lime', 'sun'];
-    for (const [index, { x, y, z }] of scene.scatter(46, 0.7).entries()) {
-      const size = 0.75 + random() * 0.5;
-      to.rod(paint('wood'), [0.06 * size, 0.05 * size, 0.55 * size, 6], x, y - 0.05, z);
-      to.ball(paint(crowns[index % 4]), 0.36 * size, x, y + 0.78 * size, z);
+    // The town itself: its scenery stands back to back, so that it is a town from both sides.
+    for (const [id, before, behind] of [
+      ['street', 'shops', 'station'],
+      ['raceway', 'speedway', 'peaks'],
+    ]) {
+      const spot = site(id);
+      const slab = to.at(spot.x, spot.y, spot.z);
+      slab.box(paint('stone'), [3.84, 0.34, 1.1], 0, -0.24);
+      for (const [name, z, turn] of [
+        [before, 0.07, 0],
+        [behind, -0.07, Math.PI],
+      ] as const)
+        put(name, spot.x, spot.y + 0.1, spot.z + z, turn);
+      for (const x of [-1.5, 1.5]) {
+        put('lantern', spot.x + x, spot.y + 0.1, spot.z + 0.4);
+        kit.glow(group, spot.x + x, spot.y + 0.75, spot.z + 0.42, 1, 2);
+      }
     }
-    // Lights at the crossing, and cones around it.
+
+    const woods = ['tree', 'fir', 'tree', 'bend', 'fir-small'];
+    for (const [index, { x, y, z }] of scene.scatter(56, 1.25).entries()) {
+      const size = 0.85 + random() * 0.5;
+      const turn = random() * TURN;
+      if (put(woods[index % woods.length], x, y - 0.04, z, turn, size * 1.75)) continue;
+      to.rod(paint('wood'), [0.06 * size, 0.05 * size, 0.55 * size, 6], x, y - 0.05, z);
+      to.ball(paint(index % 3 ? 'leaf' : 'lime'), 0.36 * size, x, y + 0.78 * size, z);
+    }
+    // Lights at the crossing, and what else stands beside a road.
     const square = site('square');
     const corner = standOn(to, square);
     corner.rod(paint('foam'), [1.05, 1, 0.12, 20], 0, -0.04);
@@ -1090,9 +1113,10 @@ export const toytown: Theme = {
       const lens = kit.lamp(color, color);
       corner.ball(lens, 0.09, 0, 1.95 - index * 0.23, 0.12, [1, 1, 0.5]);
     }
-    for (let index = 0; index < 6; index += 1) {
-      const turn = (index / 6) * TURN;
-      cone(kit, standOn(small, square), Math.cos(turn) * 0.85, 0.08, Math.sin(turn) * 0.85);
+    for (const [index, name] of ['hydrant', 'flag', 'barrier', 'barrier'].entries()) {
+      const turn = square.turn + index * 1.45 + 0.7;
+      const [x, z] = [square.x + Math.sin(turn) * 0.8, square.z + Math.cos(turn) * 0.8];
+      if (!put(name, x, square.y + 0.08, z, turn)) cone(kit, small.at(x, square.y, z), 0, 0.08, 0);
     }
     // The spool all of it was printed from.
     const spool = standOn(to, site('spool'));
@@ -1111,40 +1135,36 @@ export const toytown: Theme = {
     spool.rod(paint('ink'), [0.2, 0.2, 0.9, 12], -0.46, 0.82, 0, across);
     spool.bar(paint('sun'), 0.06, [0.1, 0.06, 0.72], [0.5, 0.05, 1.15]);
 
-    // The end of the day: a table with a view, and a kite over it.
-    const picnic = standOn(to, site('picnic'));
-    picnic.box(paint('red'), [0.9, 0.05, 0.5], 0, 0.36);
-    for (const x of [-0.3, 0.3]) picnic.box(paint('foam'), [0.1, 0.06, 0.52], x, 0.355);
-    for (const x of [-0.32, 0.32]) {
-      picnic.bar(paint('foam'), 0.05, [x, 0, -0.4], [x, 0.38, 0.12]);
-      picnic.bar(paint('foam'), 0.05, [x, 0, 0.4], [x, 0.38, -0.12]);
-    }
-    for (const z of [-0.42, 0.42]) picnic.box(paint('foam'), [0.9, 0.05, 0.16], 0, 0.2, z);
-    picnic.box(paint('wood'), [0.2, 0.14, 0.14], 0.12, 0.41);
-    picnic.rod(paint('foam'), [0.03, 0.025, 1.3, 6], 0.95, 0, -0.5);
-    picnic.rod(paint('red'), [0.72, 0.03, 0.3, 8], 0.95, 1.15, -0.5);
-
-    // They never stop: cars, one behind the other, in both lanes.
+    // They never stop, one behind the other in both lanes.
     const line = follower(road, groundAt, 1.02);
-    const count = Math.max(5, Math.min(12, Math.round(line.length / 4)));
-    const coat = paint('foam');
-    const colors = ['#c9993f', '#a84f38', '#6f8050', '#b9733c', '#557892', '#ebe3d2'];
-    const cars = fleet(scene, count, (car) => smallCar(kit, car.at(0, 0, 0, 0, 0.62), coat), {
-      surface: coat,
-      colors,
+    const cars = PRINTED.map((name) => {
+      const real = put(name, 0, 0, 0);
+      if (real) {
+        moving(real);
+        real.castShadow = false;
+        real.rotation.order = 'YZX';
+        return (x: number, y: number, z: number, heading: number, pitch: number) => {
+          real.position.set(x, y, z);
+          real.rotation.set(0, -heading, pitch);
+        };
+      }
+      const plain = fleet(scene, 1, (car) => smallCar(kit, car.at(0, 0, 0, 0, 0.62), paint('sun')));
+      return (x: number, y: number, z: number, heading: number, pitch: number) => {
+        plain.put(0, x, y, z, heading, pitch);
+        plain.done();
+      };
     });
     move((clock) => {
-      for (let index = 0; index < count; index += 1) {
+      for (const [index, drive] of cars.entries()) {
         const back = index % 2 === 1;
-        const from = (index / count) * line.length;
+        const from = (index / cars.length) * line.length;
         const way = (from + clock * (back ? 0.62 : 0.74)) % line.length;
         const { x, y, z, heading, pitch } = line.at(
           back ? line.length - way : way,
           back ? -0.25 : 0.25
         );
-        cars.put(index, x, y + 0.075, z, heading + (back ? Math.PI : 0), back ? -pitch : pitch);
+        drive(x, y + 0.065, z, heading + (back ? Math.PI : 0), back ? -pitch : pitch);
       }
-      cars.done();
     });
   },
 };
@@ -1154,11 +1174,11 @@ export const toytown: Theme = {
 export const campfire: Theme = {
   room: 9,
   pines: 34,
-  land: { terrace: 0.6, rough: 0.7, tall: 0.6 },
+  land: { terrace: 0.95, rough: 0.6, tall: 0.95 },
   sites: [
-    { id: 'fire', radius: 2.2, where: 'low' },
-    { id: 'book', radius: 1.7, where: 'front' },
-    { id: 'camp', radius: 1.7 },
+    { id: 'fire', radius: 2.2, at: [0, 0.24] },
+    { id: 'book', radius: 1.7, at: [-0.62, 0.36] },
+    { id: 'camp', radius: 1.7, at: [0.02, -0.62] },
   ],
   routes: ({ dock, front, doors }) =>
     trailsTo([front('book'), front('fire'), front('camp'), ...doors], { dock }),
@@ -1176,6 +1196,7 @@ export const campfire: Theme = {
     kit.glow(group, fire.x, fire.y + 0.5, fire.z, 1.7, 4.6);
     const mouth = new THREE.Object3D();
     mouth.position.set(fire.x, fire.y + 0.7, fire.z);
+    mouth.userData.fire = true;
     group.add(mouth);
     kit.mouths.push(mouth);
     for (let index = 0; index < 6; index += 1) {

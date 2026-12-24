@@ -39,17 +39,28 @@ export function wheels(
   }
 }
 
-/** A chunky toy car, about one long. */
+/** A four-wheel drive on large tires, about one long. */
 export function smallCar(kit: PlaceKit, to: Joiner, body: any, indoors = false) {
   const paint = (name: PlacePaint) => kit.paint(name, indoors);
-  to.box(body, [1, 0.2, 0.5], 0, 0.13);
-  to.box(body, [0.94, 0.06, 0.46], 0, 0.33);
-  to.box(paint('ink'), [0.5, 0.16, 0.42], -0.06, 0.39);
-  to.box(body, [0.46, 0.05, 0.42], -0.06, 0.55);
-  for (const side of [-1, 1]) to.box(body, [0.07, 0.16, 0.44], -0.06 + side * 0.02, 0.39);
-  to.box(paint('paper'), [0.02, 0.07, 0.38], 0.5, 0.23);
-  to.box(paint('red'), [0.02, 0.06, 0.38], -0.5, 0.24);
-  wheels(kit, to, 0.14, [-0.3, 0.3], 0.24, indoors);
+  to.box(paint('ink'), [0.9, 0.08, 0.3], 0, 0.18);
+  to.box(body, [0.94, 0.18, 0.44], 0, 0.24);
+  to.box(body, [0.32, 0.05, 0.4], 0.28, 0.42);
+  // The cab, with a rack and a light bar on it.
+  to.box(paint('ink'), [0.5, 0.16, 0.38], -0.16, 0.42);
+  for (const x of [0.08, -0.14, -0.4]) to.box(body, [0.045, 0.17, 0.4], x, 0.42);
+  to.box(body, [0.54, 0.045, 0.42], -0.16, 0.585);
+  for (const z of [-0.17, 0.17]) to.bar(paint('ink'), 0.022, [-0.4, 0.66, z], [0.06, 0.66, z]);
+  for (const x of [-0.38, -0.16, 0.04])
+    to.bar(paint('ink'), 0.022, [x, 0.66, -0.17], [x, 0.66, 0.17]);
+  to.box(paint('sun'), [0.05, 0.05, 0.3], 0.09, 0.62);
+  // A spare wheel, a bumper with a winch, and arches.
+  to.rod(paint('ink'), [0.15, 0.15, 0.08, 12], -0.47, 0.38, 0, [0, 0, Math.PI / 2]);
+  to.rod(paint('paper'), [0.07, 0.07, 0.09, 8], -0.475, 0.38, 0, [0, 0, Math.PI / 2]);
+  to.box(paint('slate'), [0.07, 0.09, 0.46], 0.51, 0.21);
+  to.box(paint('red'), [0.05, 0.05, 0.09], 0.56, 0.23);
+  for (const z of [-0.15, 0.15]) to.ball(paint('paper'), 0.045, 0.47, 0.36, z, [0.5, 1, 1]);
+  for (const x of [-0.3, 0.3]) to.box(paint('ink'), [0.36, 0.04, 0.54], x, 0.35);
+  wheels(kit, to, 0.17, [-0.3, 0.3], 0.26, indoors);
 }
 
 /** A rocket of about 2.4, on its fins. */

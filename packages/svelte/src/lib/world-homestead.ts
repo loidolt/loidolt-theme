@@ -215,6 +215,7 @@ function campsite(scene: Scene, camp: Standing) {
   kit.glow(group, fx, camp.y + 0.45, fz, 1.3, 3.8);
   const mouth = new THREE.Object3D();
   mouth.position.set(fx, camp.y + 0.6, fz);
+  mouth.userData.fire = true;
   group.add(mouth);
   kit.mouths.push(mouth);
 
@@ -355,10 +356,10 @@ function chapel(scene: Scene, spot: Standing) {
 export const homestead: Theme = {
   room: 5,
   pines: 86,
-  land: { terrace: 0.55, rough: 0.8, tall: 0.74 },
+  land: { terrace: 0.6, rough: 0.8, tall: 1 },
   sites: [
-    { id: 'camp', radius: 2.3, where: 'front' },
-    { id: 'chapel', radius: 1.5, where: 'high' },
+    { id: 'camp', radius: 2.3, at: [0.02, 0.1] },
+    { id: 'chapel', radius: 1.5, at: [0.56, -0.26] },
   ],
   routes: ({ dock, site, doors }) => trailsTo([site('camp'), site('chapel'), ...doors], { dock }),
   furnish(scene) {

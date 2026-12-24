@@ -2,8 +2,8 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
 import { createTerrain } from '../src/lib/terrain.js';
-import type { WorldIsland, WorldPlace } from '../src/lib/types.js';
-import { findSpots, isInside, readLoops } from '../src/lib/world-stage.js';
+import type { WorldIsland } from '../src/lib/types.js';
+import { findSpots, isInside, levelMap, readLoops } from '../src/lib/world-stage.js';
 
 afterEach(cleanup);
 
@@ -15,16 +15,21 @@ const layers = createTerrain({
   detail: 48,
   spread: 0.37,
 }).layers.map((path) => readLoops(path));
-const places: Pick<WorldPlace, 'kind' | 'items'>[] = [
-  { kind: 'workshop', items: [{ id: 'lamp', label: 'Lamp', href: '#' }] },
-  { kind: 'cabin' },
-  { kind: 'post' },
-  { kind: 'lighthouse' },
-  { kind: 'observatory' },
-];
+const levelAt = levelMap(
+  layers.map((loops) =>
+    loops.map((loop) => loop.map(([x, z]): [number, number] => [x * 1.5, z * 1.5]))
+  ),
+  30
+);
+const places = (['workshop', 'cabin', 'post', 'lighthouse', 'observatory'] as const).map(
+  (kind) => ({
+    kind,
+    radius: 1.6,
+  })
+);
 
 describe('findSpots', () => {
-  const { spots, spare } = findSpots(layers, places, 20, 30);
+  const { spots, spare } = findSpots(levelAt, places, 20, 30);
 
   it('puts every building on land, apart from the others', () => {
     for (const [index, spot] of spots.entries()) {
@@ -51,12 +56,12 @@ describe('findSpots', () => {
 
   it('leaves the ground free that it is told to', () => {
     const [{ x, z }] = spots;
-    const [moved] = findSpots(layers, places, 0, 30, [[x, z]]).spots;
+    const [moved] = findSpots(levelAt, places, 0, 30, [[x, z]]).spots;
     expect(Math.hypot(moved.x - x, moved.z - z)).toBeGreaterThan(1);
   });
 
   it('is the same every time', () => {
-    expect(findSpots(layers, places, 20, 30)).toEqual({ spots, spare });
+    expect(findSpots(levelAt, places, 20, 30)).toEqual({ spots, spare });
   });
 });
 
@@ -116,6 +121,17 @@ describe('IslandWorld without 3D', () => {
       '?visit=ann',
       '?visit=ann/shop',
     ]);
+  });
+
+  it('has the shortcut on the view of all islands only', async () => {
+    const shortcut = { href: '/projects', label: 'See all projects' };
+    const { rerender } = render(IslandWorld, { ...props, shortcut });
+    expect(screen.getByRole('link', { name: 'See all projects' })).toHaveAttribute(
+      'href',
+      '/projects'
+    );
+    await rerender({ visiting: 'ann' });
+    expect(screen.queryByRole('link', { name: 'See all projects' })).toBeNull();
   });
 
   it('shows what is around something unknown', async () => {

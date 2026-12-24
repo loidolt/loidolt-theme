@@ -1,5 +1,5 @@
 /** Trails as people would make them: one that leads inland from the dock, and the rest off it. */
-import type { Waypoint } from './world-paths.js';
+import type { Stop, Waypoint } from './world-paths.js';
 import type { Route, Scene } from './world-themes.js';
 
 const nameOf = (index: number) => `trail-${index}`;
@@ -9,8 +9,8 @@ const nameOf = (index: number) => `trail-${index}`;
  * already there where that is easiest, so that no two run side by side and none ends nowhere.
  */
 export function trailsTo(
-  goals: Waypoint[],
-  from: { dock: Waypoint } | { off: string[] },
+  goals: Stop[],
+  from: { dock: Stop } | { off: string[] },
   { width = 0.42, steep = 7 } = {}
 ): Route[] {
   const others = 'off' in from ? from.off : [];
@@ -32,6 +32,11 @@ export function paveTrails({ path, pave }: Scene, surface: any, width = 0.38, li
   }
 }
 
+const AROUND = Array.from({ length: 16 }, (_, at) => [
+  Math.cos((at / 8) * Math.PI),
+  Math.sin((at / 8) * Math.PI),
+]);
+
 /** Flights of stairs where a trail comes to the edge of a sheet, on the lower side of it. */
 export function climbSheets({ path, groundAt, to }: Scene, surface: any, width = 0.42) {
   const [near, run, riser] = [0.04, 0.15, 0.13];
@@ -48,12 +53,19 @@ export function climbSheets({ path, groundAt, to }: Scene, surface: any, width =
         const [here, next] = [groundAt(x, z), groundAt(x + dx * near, z + dz * near)];
         const rise = Math.abs(next - here);
         // Where trails share an edge, or one runs along it, a single flight will do.
-        if (rise < 0.2 || built.some((other) => Math.hypot(other.x - x, other.z - z) < 0.9)) {
+        if (rise < 0.2 || built.some((other) => Math.hypot(other.x - x, other.z - z) < 0.7)) {
           continue;
         }
         built.push({ x, z });
-        const up = next > here ? 1 : -1;
-        const flight = to.at(x, Math.min(here, next), z, Math.atan2(-dz * up, dx * up));
+        // Straight up the edge, also where the trail comes to it at a slant.
+        const [upX, upZ] = AROUND.reduce(
+          ([sumX, sumZ], [aside, along]) => {
+            const high = groundAt(x + aside * 0.4, z + along * 0.4);
+            return [sumX + aside * high, sumZ + along * high];
+          },
+          [0, 0]
+        );
+        const flight = to.at(x, Math.min(here, next), z, Math.atan2(-upZ, upX));
         const count = Math.max(1, Math.round(rise / riser) - 1);
         for (let step = 0; step < count; step += 1) {
           const high = (rise * (count - step)) / (count + 1);
