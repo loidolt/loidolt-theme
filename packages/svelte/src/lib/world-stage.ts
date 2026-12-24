@@ -2879,7 +2879,7 @@ export async function createWorldStage(
   });
 
   /** Draws what stands still on each island as one thing, and its closed buildings as another. */
-  function unite() {
+  async function unite() {
     /** By what they are made of, because that is one surface each. */
     const alike = (parts: any[]) => {
       const sorts = new Map<Finish | undefined, any[]>();
@@ -2892,12 +2892,13 @@ export async function createWorldStage(
         surface: material('white', undefined, true, false, finish),
       }));
     };
-    const settleDown = (group: any, skip?: (object: any) => boolean) => {
+    const settleDown = async (group: any, skip?: (object: any) => boolean) => {
       const still = stillParts(group, plain, skip);
       for (const casts of [true, false]) {
         for (const { sort, surface } of alike(
           still.filter(({ castShadow }) => castShadow === casts)
         )) {
+          await breathe();
           const made = bake(THREE, sort, group, surface);
           made.mesh.castShadow = casts;
           for (const part of sort) {
@@ -2909,17 +2910,18 @@ export async function createWorldStage(
         }
       }
     };
-    for (const group of [...islets, ...markers.map(({ made }) => made)]) settleDown(group);
+    for (const group of [...islets, ...markers.map(({ made }) => made)]) await settleDown(group);
     for (const home of homes) {
       const { group, slots } = home;
       const buildings = new Set(slots.map(({ built }) => built.group));
-      settleDown(group, (object) => buildings.has(object) || vanes.includes(object));
+      await settleDown(group, (object) => buildings.has(object) || vanes.includes(object));
       const parts = slots.flatMap(({ built }) =>
         stillParts(built.group, plain, (object) => vanes.includes(object))
       );
       if (!parts.length) continue;
       const whole = new THREE.Group();
       for (const { sort, surface } of alike(parts)) {
+        await breathe();
         const made = bake(THREE, sort, group, surface);
         made.mesh.castShadow = true;
         // The buildings themselves are still there to be pointed at.
@@ -3071,9 +3073,9 @@ export async function createWorldStage(
   }
 
   await breathe();
-  lamps.enclose(scene, middle, (world + 48) * 2);
+  await lamps.enclose(breathe, scene, middle, (world + 48) * 2);
   await breathe();
-  unite();
+  await unite();
   await breathe();
   sky.dressAll(scene);
   recolor();

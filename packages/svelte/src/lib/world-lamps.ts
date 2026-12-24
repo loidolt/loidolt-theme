@@ -1,6 +1,6 @@
 /** Everything that shines at night, and the shadows of what moves. */
 import { AIR, AIR_UNIFORMS, LAMPS, NOISE, SWEEPS } from './world-air.js';
-import { addTops, createTops, reachMap, REACHED, type Tops } from './world-reach.js';
+import { addTops, castersOf, createTops, reachMap, REACHED, type Tops } from './world-reach.js';
 import type { Sky } from './world-sky.js';
 
 /** How far a lighthouse is to be seen in the air. */
@@ -359,17 +359,25 @@ export function createLamps(THREE: any, sky: Sky) {
   const berth = { x: NaN, y: NaN, z: NaN };
   const isGlass = (material: any) => glasses.some(({ glass }) => glass === material);
 
-  /** Takes in all that stands around, once it has been built. */
-  function enclose(object: any, middle: { x: number; z: number }, size: number) {
-    tops = createTops(middle, size);
-    addTops(THREE, tops, object, isGlass);
+  /** Takes in all that stands around, once it has been built. `breathe` can pause it. */
+  async function enclose(
+    breathe: () => Promise<void>,
+    object: any,
+    middle: { x: number; z: number },
+    size: number
+  ) {
+    const all = (tops = createTops(middle, size));
+    for (const part of castersOf(object, isGlass)) {
+      await breathe();
+      addTops(THREE, all, [part]);
+    }
     sky.uniforms.lampReach.value.dispose();
     sky.uniforms.lampReach.value = reachMap(THREE, LAMPS + turnings.length);
   }
   /** Takes in something that came later. */
   function obstruct(object: any) {
     if (!tops) return;
-    addTops(THREE, tops, object, isGlass);
+    addTops(THREE, tops, castersOf(object, isGlass));
     surveyed.length = 0;
     berth.x = NaN;
   }
