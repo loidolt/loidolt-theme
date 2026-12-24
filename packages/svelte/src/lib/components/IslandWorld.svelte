@@ -11,6 +11,7 @@
   import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
+  import IslandWorldTips from '../internal/IslandWorldTips.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
@@ -25,6 +26,11 @@
     /** What the way back to the view of all islands is called. */
     allLabel?: string;
     description?: string;
+    /**
+     * The most useful page for someone who would rather not travel, such as a list of everything.
+     * A button on the view of all islands, there before the islands are.
+     */
+    shortcut?: { href: string; label: string };
     /** Address of a visit. Null is the view of all islands. */
     hrefFor: (path: string | null) => string;
     /** Lets people steer a boat or a small plane between the islands. */
@@ -56,6 +62,7 @@
     title,
     allLabel = 'All islands',
     description,
+    shortcut,
     hrefFor,
     vehicles = true,
     location = null,
@@ -88,6 +95,8 @@
   let near = $state<string | null>(null);
   let paused = $state(false);
   let announced = $state('');
+  /** Whether the tips for a first visit are open. */
+  let welcome = $state(false);
 
   interface Stop {
     path: string;
@@ -145,6 +154,7 @@
     )
   );
   const action = $derived.by(() => {
+    if (!path) return shortcut ? { href: shortcut.href, text: shortcut.label, of: '' } : null;
     if (found.item) return { href: found.item.href, text: 'Read about it', of: found.item.label };
     if (found.place) {
       const { href, label, action = `Open ${label}` } = found.place;
@@ -631,6 +641,7 @@
   data-status={status}
   data-reading={open ? '' : undefined}
   data-asleep={asleep ? '' : undefined}
+  data-welcome={welcome ? '' : undefined}
   {@attach watch}
   {@attach listen}
   {...rest}
@@ -719,17 +730,8 @@
         <p class="ldt-world__description" role="status">
           The 3D islands can't be shown here, so this is all of it as a list.
         </p>
-      {:else if status === 'ready' && !path}
-        <p class="ldt-world__description">
-          <span class="ldt-world__mouse"
-            >Drag to move, scroll to come closer, and press anything to go there.</span
-          >
-          <span class="ldt-world__touch"
-            >Drag to move, pinch to come closer, and tap anything to go there.</span
-          >
-        </p>
       {/if}
-      {#if action || (path && siblings.length > 1 && status === 'ready')}
+      {#if action || status === 'ready'}
         <div class="ldt-world__actions">
           {#if action}
             <Button
@@ -751,6 +753,17 @@
               <span><span class="ldt-sr-only">Number</span> {at + 1} of {siblings.length}</span>
               {@render step(siblings[(at + 1) % siblings.length], 'Next', 'M9 5l7 7-7 7')}
             </nav>
+          {/if}
+          <!-- Stays while someone is elsewhere, so that it knows they found their way. -->
+          {#if status === 'ready'}
+            <div class="ldt-world__welcome" hidden={Boolean(path) || driving}>
+              <IslandWorldTips
+                world={ref}
+                at={open ? 'page' : path || driving ? 'out' : 'home'}
+                {keys}
+                bind:open={welcome}
+              />
+            </div>
           {/if}
         </div>
       {/if}
@@ -853,14 +866,14 @@
 
       <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
         {#if !driving}
-          <IconButton label="Turn left" onclick={() => stage?.turn(-TURN)}>
+          <IconButton label="Turn left" data-does="look" onclick={() => stage?.turn(-TURN)}>
             {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
           </IconButton>
-          <IconButton label="Turn right" onclick={() => stage?.turn(TURN)}>
+          <IconButton label="Turn right" data-does="look" onclick={() => stage?.turn(TURN)}>
             {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
           </IconButton>
         {/if}
-        <IconButton label="Zoom in" onclick={() => stage?.zoom(1.35)}>
+        <IconButton label="Zoom in" data-does="closer" onclick={() => stage?.zoom(1.35)}>
           {@render icon('M5 12h14M12 5v14')}
         </IconButton>
         <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
