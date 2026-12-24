@@ -83,6 +83,7 @@ export interface WorldStageOptions {
 /** What covers the picture, in pixels from its edges. */
 export interface Margins {
   left: number;
+  right: number;
   top: number;
   bottom: number;
   /** Boxes that labels keep clear of: left, top, right and bottom. */
@@ -97,7 +98,11 @@ export interface WorldStage {
   setMargins(margins: Margins): void;
   /** Stills everything that moves by itself, or lets it go on. */
   setCalm(calm: boolean): void;
+  /** Draws no more frames a second than this, for when people look at something else. 0 stops it. */
+  setPace(frames: number): void;
   turn(radians: number): void;
+  /** Lets people take hold of what is being visited and turn it, instead of moving the view. */
+  inspect(on: boolean): void;
   zoom(factor: number): void;
   reset(): void;
   /** Takes the helm of a vehicle, or leaves it. */
@@ -1038,6 +1043,7 @@ export async function createWorldStage(
         // Next to the stand, whose contents change.
         const holder = new THREE.Group();
         holder.position.copy(stand.position);
+        holder.scale.copy(stand.scale);
         holder.userData = { item: item.id };
         holder.add(reach);
         stand.parent.add(holder);
@@ -1648,7 +1654,7 @@ export async function createWorldStage(
   /** How far back the whole boat fits in what the controls leave free of the picture. */
   function roomFor() {
     const tall = Math.max(120, height - margins.top - margins.bottom) / height;
-    const wide = Math.max(120, width - margins.left) / height;
+    const wide = Math.max(120, width - margins.left - margins.right) / height;
     return Math.min(34, Math.max(17, ROOM.tall / (HALF * tall), ROOM.wide / (HALF * wide)));
   }
 
@@ -1737,7 +1743,7 @@ export async function createWorldStage(
   const now = { ...goal };
   /** How closely the camera keeps to the plane, 0 to 1, and how far it leans with it. */
   let [tied, banked] = [0, 0];
-  let margins: Margins = { left: 0, top: 0, bottom: 0, taken: [] };
+  let margins: Margins = { left: 0, right: 0, top: 0, bottom: 0, taken: [] };
   /** How far the picture has moved aside for them. */
   let shift = { x: NaN, y: NaN };
   let width = 1;
@@ -1763,7 +1769,7 @@ export async function createWorldStage(
   /** Closest view from a direction that has all points in it with some air. */
   function frameAll(points: any[], { theta, phi }: Pick<View, 'theta' | 'phi'>): View {
     const tall = (HALF * 0.9 * Math.max(120, height - margins.top - margins.bottom)) / height;
-    const wide = (HALF * 0.9 * Math.max(120, width - margins.left)) / height;
+    const wide = (HALF * 0.9 * Math.max(120, width - margins.left - margins.right)) / height;
     const back = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
@@ -1807,11 +1813,12 @@ export async function createWorldStage(
     const stand = slot.stands.find((each) => each.path === path);
     if (stand) {
       const middle = stand.group.getWorldPosition(new THREE.Vector3());
-      const half = ITEM_SIZE * 1.15;
+      const size = ITEM_SIZE * stand.group.scale.x;
+      const half = size * 1.15;
       return frameAll(
         [-1, 1].flatMap((x) =>
           [-0.75, 1.4].map((y) => {
-            const point = new THREE.Vector3(x * half, y * ITEM_SIZE, 0);
+            const point = new THREE.Vector3(x * half, y * size, 0);
             return point.applyAxisAngle(new THREE.Vector3(0, 1, 0), theta).add(middle);
           })
         ),
@@ -2002,7 +2009,20 @@ export async function createWorldStage(
     if (direction.y > -0.02) return goal;
     return caster.ray.at(-origin.y / direction.y, new THREE.Vector3());
   }
+  /** The model of what is being visited, once it is there. */
+  const lookedAt = () => slotAt(here())?.stands.find(({ path }) => path === here())?.furnished;
+  /** Whether people turn that model instead of the view, and whether someone has done so. */
+  let inspecting = false;
+  let taken = false;
   function turnBy(radians: number, tilt = 0) {
+    const model = inspecting && lookedAt();
+    if (model) {
+      // The near side follows the hand.
+      model.rotation.y -= radians * 1.6;
+      goal.phi = Math.min(1.45, Math.max(0.3, goal.phi + tilt));
+      taken = shadows = dirty = true;
+      return;
+    }
     goal.theta += radians;
     goal.phi = Math.min(1.45, Math.max(0.3, goal.phi + tilt));
     roaming = true;
@@ -2218,7 +2238,7 @@ export async function createWorldStage(
       now.theta = goal.theta;
       pan(dx / 2, dy / 2);
       zoomBy(Math.hypot(bx, by) / Math.max(1, Math.hypot(ax, ay)), at);
-    } else if (drag.turning) {
+    } else if (drag.turning || (inspecting && lookedAt())) {
       turnBy(-dx * 0.006, -dy * 0.004);
       now.theta = goal.theta;
       now.phi = goal.phi;
@@ -2320,7 +2340,8 @@ export async function createWorldStage(
         const home = homes.find(({ island }) => island.id === path.split('/')[0]);
         const slot = slotAt(path);
         const stand = slot?.stands.find((each) => each.path === path);
-        if (stand) stand.group.getWorldPosition(spot).setY(spot.y + ITEM_SIZE * 1.15);
+        if (stand)
+          stand.group.getWorldPosition(spot).setY(spot.y + ITEM_SIZE * stand.group.scale.x * 1.15);
         else if (slot) slot.built.group.getWorldPosition(spot).setY(spot.y + slot.built.height);
         else if (home) spot.copy(home.group.position).setY(home.top + 3);
         else return [];
@@ -2602,10 +2623,13 @@ export async function createWorldStage(
     const pointed = slotAt(hovered)?.stands.find(({ path }) => path === hovered);
     const stand = pointed ?? inside?.stands.find(({ path }) => path === here());
     underfoot.visible = Boolean(stand && inside);
-    if (stand) stand.group.getWorldPosition(underfoot.position).y += 0.012;
+    if (stand) {
+      stand.group.getWorldPosition(underfoot.position).y += 0.012;
+      underfoot.scale.setScalar(stand.group.scale.x);
+    }
     // Whatever someone looks at closely turns, to be seen from all sides.
-    const turning = inside?.stands.find(({ path }) => path === here())?.furnished;
-    if (turning && !calm) {
+    const turning = inside && lookedAt();
+    if (turning && !calm && !taken) {
       turning.rotation.y += seconds * 0.5;
       shadows = true;
     }
@@ -2615,10 +2639,15 @@ export async function createWorldStage(
   let clock = 0;
   // Everything in its place, also for whoever wants nothing to move.
   for (const { step } of lively) step(0);
+  /** The most frames to draw in a second. */
+  let most = Infinity;
   function frame(time: number) {
+    // Screens are never quite on time, so a frame that comes a little early counts.
+    if (time - last < 1000 / most - 4) return;
     const seconds = Math.min(0.05, (time - last) / 1000);
     // Without motion, frames come only when something changes, which tells nothing about speed.
-    if (!calm) pace.tick(time - last);
+    // Neither do frames that were left out.
+    if (!calm && most === Infinity) pace.tick(time - last);
     last = time;
     if (calm && !dirty && !driving()) return;
     dirty = false;
@@ -2671,7 +2700,7 @@ export async function createWorldStage(
       camera.near = near;
       camera.updateProjectionMatrix();
     }
-    const aside = { x: margins.left, y: margins.bottom - margins.top };
+    const aside = { x: margins.left - margins.right, y: margins.bottom - margins.top };
     if (shift.x !== aside.x || shift.y !== aside.y) {
       const left = Math.abs(aside.x - shift.x) + Math.abs(aside.y - shift.y);
       const still = calm || Number.isNaN(left) || left < 1;
@@ -2704,8 +2733,11 @@ export async function createWorldStage(
   if (!calm) now.distance *= 1.35;
   const sizes = new ResizeObserver(resize);
   sizes.observe(container);
+  let inSight = false;
+  const run = () => renderer.setAnimationLoop(inSight && most > 0 ? frame : null);
   const sight = new IntersectionObserver(([entry]) => {
-    renderer.setAnimationLoop(entry.isIntersecting ? frame : null);
+    inSight = entry.isIntersecting;
+    run();
   });
   sight.observe(container);
   dirty = true;
@@ -2734,10 +2766,11 @@ export async function createWorldStage(
       dirty = true;
     },
     setMargins(next) {
-      const { left, top, bottom } = margins;
+      const { left, right, top, bottom } = margins;
       margins = next;
       dirty = true;
-      if (left === next.left && top === next.top && bottom === next.bottom) return;
+      const same = left === next.left && right === next.right;
+      if (same && top === next.top && bottom === next.bottom) return;
       regions = null;
       const first = Number.isNaN(shift.x);
       if (!roaming) aim();
@@ -2751,7 +2784,17 @@ export async function createWorldStage(
       if (!next) mist.mist.visible = true;
       dirty = true;
     },
+    setPace(frames) {
+      if (frames === most) return;
+      most = frames;
+      run();
+    },
     turn: turnBy,
+    inspect(on) {
+      inspecting = on;
+      taken = false;
+      dirty = true;
+    },
     zoom: zoomBy,
     reset() {
       closeness = 1;

@@ -66,7 +66,10 @@ export interface BuiltPlace {
   open(amount: number): void;
   /** Lights the windows from 0 to 1, whatever the time of day. */
   warm(amount: number): void;
-  /** Where the base of each thing on show stands. Things fit in a cube of `ITEM_SIZE`. */
+  /**
+   * Where the base of each thing on show stands. Things fit in a cube of `ITEM_SIZE`, and the stand
+   * scales that to how large they are next to each other.
+   */
   stands: any[];
   /** The middle and size of the inside, in the group's own coordinates. */
   room: { x: number; y: number; z: number; width: number; depth: number; height: number } | null;
@@ -439,23 +442,74 @@ function cup(kit: PlaceKit, to: Joiner, x: number, y: number, z: number, scale =
   }
 }
 
-/** Rows of places to stand on: one for a few things, two for more. */
-function layOut(count: number, width: number) {
+type Spot = { index: number; x: number; y: number; z: number; scale: number };
+
+/** From this size on, in metres, nobody would lift it onto a bench. */
+const LARGE = 0.9;
+
+/**
+ * How large something is shown. A knob and a bed can't share a room at their real sizes, so the
+ * difference stays visible without being all of it.
+ */
+function scaleFor(size: number | undefined): number {
+  if (!size) return 1;
+  if (size < LARGE) return Math.max(0.6, 1 + 0.3 * Math.log10(size / LARGE));
+  return Math.min(1.7, 1.25 + 0.7 * Math.log10(size));
+}
+
+/**
+ * Where everything stands: large things on the floor and small ones on the bench behind them. With
+ * nothing large, a few things get a pedestal each, and more of them a bench and a row of plinths.
+ */
+export function layOut(sizes: Array<number | undefined>, width: number) {
   const inner = width - 2 * THICK;
-  const line = (many: number, y: number, z: number, most: number) => {
-    const gap = Math.min(most, inner / many);
-    return Array.from({ length: many }, (_, at) => ({ x: (at - (many - 1) / 2) * gap, y, z }));
+  const line = (indexes: number[], y: number, z: number, most: number): Spot[] => {
+    const gap = Math.min(most, inner / indexes.length);
+    return indexes.map((index, at) => ({
+      index,
+      x: (at - (indexes.length - 1) / 2) * gap,
+      y,
+      z,
+      scale: Math.min(scaleFor(sizes[index]), (gap * 0.94) / ITEM_SIZE),
+    }));
   };
-  if (count <= 3) return { back: line(count, 0.3, BACK + 0.95, 0.88), front: [] };
-  const behind = Math.ceil(count / 2);
-  return {
-    back: line(behind, 0.42, BACK + 0.45, 0.9),
-    front: line(count - behind, 0.12, BACK + 1.38, 0.9),
-  };
+  const all = sizes.map((_, index) => index);
+  const large = all.filter((index) => (sizes[index] ?? 0) >= LARGE);
+  const small = all.filter((index) => !large.includes(index));
+  const rows = { bench: [], plinths: [], pedestals: [], floor: [] } as Record<
+    'bench' | 'plinths' | 'pedestals' | 'floor',
+    Spot[]
+  >;
+  const [behind, before] = [BACK + 0.45, BACK + 1.38];
+  if (large.length > 0) {
+    const half = Math.ceil(large.length / 2);
+    if (small.length > 0) {
+      rows.bench = line(small, 0.42, behind, 0.9);
+      rows.floor = line(large, 0, before, 0.9);
+    } else if (large.length <= 3) rows.floor = line(large, 0, BACK + 0.95, 0.9);
+    else {
+      rows.floor = [
+        ...line(large.slice(0, half), 0, behind, 0.9),
+        ...line(large.slice(half), 0, before, 0.9),
+      ];
+    }
+  } else if (small.length <= 3) rows.pedestals = line(small, 0.3, BACK + 0.95, 0.88);
+  else {
+    const half = Math.ceil(small.length / 2);
+    rows.bench = line(small.slice(0, half), 0.42, behind, 0.9);
+    rows.plinths = line(small.slice(half), 0.12, before, 0.9);
+  }
+  return rows;
 }
 
 /** Floor, bench, plinths and the small things that make it lived in. */
-function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, inside: any) {
+function furnishRoom(
+  kit: PlaceKit,
+  kind: Kind,
+  width: number,
+  sizes: Array<number | undefined>,
+  inside: any
+) {
   const { THREE } = kit;
   const to = joiner(kit, inside);
   const indoors = (name: PlacePaint) => kit.paint(name, true);
@@ -483,27 +537,30 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
   const middle = BACK + THICK / 2 + DEPTH / 2;
   for (const side of [-1, 1]) line(depth, side * (inner / 2 - 0.01), middle, Math.PI / 2);
 
-  const { back, front } = layOut(count, width);
+  const { bench, plinths, pedestals, floor } = layOut(sizes, width);
   const ground = FLOOR + 0.03;
-  if (front.length) {
+  if (bench.length) {
     const deep = 0.6;
-    const z = back[0].z;
+    const { z } = bench[0];
     to.box(indoors('wood'), [inner - 0.06, 0.05, deep], 0, ground + 0.37, z);
     to.box(indoors('bark'), [inner - 0.16, 0.06, 0.04], 0, ground + 0.31, z + deep / 2 - 0.06);
     for (const x of [-inner / 2 + 0.12, 0, inner / 2 - 0.12]) {
       to.box(indoors('bark'), [0.07, 0.37, 0.07], x, ground, z + deep / 2 - 0.06);
     }
-    // A runner of carpet down the front.
-    to.box(indoors('slate'), [inner - 0.2, 0.012, 0.7], 0, ground, front[0].z);
-    for (const { x, z: at } of front) {
-      to.rod(indoors('paper'), [0.29, 0.27, 0.12, 8], x, ground, at, [0, Math.PI / 8, 0]);
-    }
-  } else {
-    const z = back[0].z;
+  }
+  // A runner of carpet under each row that stands on the floor.
+  for (const z of new Set([...plinths, ...floor].map((each) => each.z))) {
+    to.box(indoors('slate'), [inner - 0.2, 0.012, 0.8], 0, ground, z);
+  }
+  for (const { x, z } of plinths) {
+    to.rod(indoors('paper'), [0.29, 0.27, 0.12, 8], x, ground, z, [0, Math.PI / 8, 0]);
+  }
+  if (pedestals.length) {
+    const { z } = pedestals[0];
     to.box(indoors('accent'), [inner - 0.4, 0.012, 1.15], 0, ground, z);
     to.box(indoors('paper'), [inner - 0.55, 0.016, 1], 0, ground, z);
     to.box(indoors('slate'), [inner - 0.65, 0.02, 0.9], 0, ground, z);
-    for (const { x } of back) {
+    for (const { x } of pedestals) {
       to.rod(indoors('bark'), [0.24, 0.2, 0.24, 8], x, ground, z, [0, Math.PI / 8, 0]);
       to.rod(indoors('wood'), [0.33, 0.33, 0.06, 8], x, ground + 0.24, z, [0, Math.PI / 8, 0]);
     }
@@ -513,7 +570,7 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
   const ledge = (side: number) => {
     const x = side * (inner / 2 - 0.09);
     // Between the rows, or in front of the only one.
-    const z = front.length ? BACK + 0.93 : FRONT - 0.32;
+    const z = bench.length || floor.length > 3 ? BACK + 0.93 : FRONT - 0.32;
     to.box(indoors('bark'), [0.14, 0.03, 0.46], x, FLOOR + 0.62, z);
     return { x, y: FLOOR + 0.65, z };
   };
@@ -566,7 +623,9 @@ function furnishRoom(kit: PlaceKit, kind: Kind, width: number, count: number, in
     to.box(indoors('ink'), [0.03, 0.03, 0.16], right.x, right.y + 0.14, right.z);
   }
   to.done();
-  return [...back, ...front].map(({ x, y, z }) => ({ x, y: ground + y, z }));
+  return [...bench, ...plinths, ...pedestals, ...floor]
+    .sort((a, b) => a.index - b.index)
+    .map(({ x, y, z, scale }) => ({ x, y: ground + y + 0.012, z, scale }));
 }
 
 /** Lighthouse, with the keeper's shed at its foot. */
@@ -771,9 +830,11 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
   const inside = new THREE.Group();
   inside.visible = false;
   group.add(inside);
-  const stands = furnishRoom(kit, kind, width, count, inside).map(({ x, y, z }) => {
+  const sizes = place.items!.slice(0, count).map(({ size }) => size);
+  const stands = furnishRoom(kit, kind, width, sizes, inside).map(({ x, y, z, scale }) => {
     const stand = new THREE.Group();
     stand.position.set(x, y, z);
+    stand.scale.setScalar(scale);
     inside.add(stand);
     return stand;
   });

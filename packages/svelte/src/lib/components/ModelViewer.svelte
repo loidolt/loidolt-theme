@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { createModelStage, type ModelStage } from '../model-stage.js';
+  import { getWorldPage } from '../internal/world-page.js';
   import { observeColorScheme } from '../token-colors.svelte.js';
   import { cx } from '../utils.js';
   import IconButton from './IconButton.svelte';
@@ -40,6 +41,7 @@
   }: Props = $props();
 
   const uid = $props.id();
+  const world = getWorldPage();
   const TURN = Math.PI / 12;
 
   let status = $state<'loading' | 'ready' | 'error'>('loading');
@@ -141,6 +143,7 @@
   class={cx('ldt-model-viewer', className)}
   style:aspect-ratio={ratio}
   data-status={status}
+  data-in-world={world?.model === src ? '' : undefined}
   {...rest}
 >
   {#if backdrop}<div class="ldt-model-viewer__backdrop">{@render backdrop()}</div>{/if}

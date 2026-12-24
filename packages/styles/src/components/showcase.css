@@ -13,6 +13,8 @@
 .ldt-model-viewer,
 .ldt-world,
 .ldt-site-footer,
+.ldt-game-menu,
+.ldt-game-menu-button,
 .ldt-media-card__frame {
   --ldt-water: light-dark(
     var(--loidolt-info),
@@ -540,7 +542,7 @@
   display: inline-block;
   padding-block: var(--loidolt-space-1);
 }
-.ldt-world svg:not(.ldt-world__fallback *) {
+.ldt-world svg:not(.ldt-world__fallback *, .ldt-world__reading *, .ldt-game-menu-button *) {
   width: 1.15rem;
   height: 1.15rem;
   fill: none;
@@ -555,7 +557,7 @@
 
 @media (scripting: enabled) {
   /* Whatever height the header takes, such as on two lines, the rest is for the islands. */
-  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'], [data-reading])) {
     height: 100dvh;
 
     > main {
@@ -566,8 +568,8 @@
     }
   }
   /* It fills the screen below the header of an `AppShell`. */
-  .ldt-world:not([data-status='error']) {
-    height: calc(100dvh - var(--loidolt-size-topbar));
+  .ldt-world:not([data-status='error'], [data-reading]) {
+    height: calc(100dvh - var(--ldt-world-top));
     min-height: 14rem;
     container: ldt-world / size;
     overflow: hidden;
@@ -640,6 +642,373 @@
 }
 .ldt-world__canvas > canvas:active {
   cursor: grabbing;
+}
+
+/* ---- A page that is open beside the islands ---- */
+/* Its frame belongs to the game, and what it says is on paper. */
+.ldt-world__overlay[hidden] {
+  display: none;
+}
+.ldt-world {
+  --ldt-world-top: var(--loidolt-size-topbar);
+}
+/* Without a header, the islands have all of the screen. */
+.ldt-app-shell > main:first-child > .ldt-world {
+  --ldt-world-top: 0px;
+}
+/* The page scrolls as any other, and the islands stay where they are behind it. */
+.ldt-world[data-reading] {
+  position: relative;
+  display: flow-root;
+  min-height: calc(100dvh - var(--ldt-world-top));
+  background: var(--ldt-water);
+}
+@media (scripting: enabled) {
+  .ldt-world[data-reading]:not([data-status='error']) {
+    .ldt-world__fallback,
+    .ldt-world__canvas {
+      /* Not dvh: the picture would be drawn anew while a phone's address bar slides away. */
+      --height: calc(100svh - var(--ldt-world-top));
+
+      display: block;
+      position: sticky;
+      inset-block-start: var(--ldt-world-top);
+      height: var(--height);
+      margin-block-end: calc(-1 * var(--height));
+    }
+  }
+}
+.ldt-world__strip {
+  display: none;
+}
+.ldt-world__page {
+  /* Leaves room for the island, and lines of a good length. */
+  --page: min(100% - 2 * var(--loidolt-space-3), max(56%, 34rem), 54rem);
+
+  container: ldt-world-page / inline-size;
+  position: relative;
+  width: var(--page);
+  min-height: calc(100dvh - var(--ldt-world-top) - 2 * var(--loidolt-space-3));
+  margin: var(--loidolt-space-3) var(--loidolt-space-3) var(--loidolt-space-3) auto;
+  border: var(--loidolt-stroke-indicator) solid var(--ldt-water);
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--loidolt-background);
+  box-shadow: var(--loidolt-shadow-popover);
+}
+.ldt-world__bar,
+.ldt-world__tabs {
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__bar {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: var(--ldt-world-top);
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  padding: var(--loidolt-space-1);
+}
+.ldt-world__home {
+  flex: 1;
+  min-width: 0;
+  padding: var(--loidolt-space-2);
+  overflow: hidden;
+  color: inherit;
+  font-family: var(--loidolt-font-display);
+  font-size: var(--loidolt-font-size-lg);
+  line-height: 1.2;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ldt-world__close,
+.ldt-game-menu__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: var(--loidolt-radius-control);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.ldt-world__tabs ul {
+  display: flex;
+  gap: var(--loidolt-space-1);
+  margin: 0;
+  padding: 0 var(--loidolt-space-2);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+.ldt-world__tabs a {
+  display: block;
+  padding: var(--loidolt-space-3);
+  border-start-start-radius: var(--loidolt-radius-control);
+  border-start-end-radius: var(--loidolt-radius-control);
+  color: inherit;
+  font-size: var(--loidolt-font-size-base);
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ldt-world__tabs a:focus-visible {
+  outline-offset: calc(-1 * var(--loidolt-stroke-focus));
+}
+.ldt-world__tabs a[aria-current] {
+  --loidolt-focus-ring: var(--loidolt-text);
+
+  background: var(--loidolt-background);
+  color: var(--loidolt-text);
+  box-shadow: inset 0 var(--loidolt-space-1) var(--loidolt-accent);
+}
+@media (hover: hover) {
+  .ldt-world__home:hover,
+  .ldt-world__tabs a:not([aria-current]):hover {
+    text-decoration: underline;
+  }
+  .ldt-world__close:hover,
+  .ldt-game-menu__close:hover {
+    background: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  }
+}
+/* It takes the focus only so that reading goes on from there. */
+.ldt-world__page h1:focus {
+  outline-color: transparent;
+}
+/* A heading in a window, not the opening of a site: on paper, without a band of its own. */
+.ldt-hero--window {
+  --ldt-hero-title: clamp(2rem, 1.5rem + 2.4cqi, 2.75rem);
+
+  min-height: 0;
+  background: none;
+  color: inherit;
+}
+.ldt-hero--window .ldt-hero__inner {
+  --loidolt-text: inherit;
+  --loidolt-text-muted: inherit;
+  --loidolt-text-accent: inherit;
+  --loidolt-surface: inherit;
+  --loidolt-surface-alt: inherit;
+  --loidolt-border: inherit;
+  --loidolt-border-strong: inherit;
+  --loidolt-focus-ring: inherit;
+
+  padding-block: var(--loidolt-space-8) 0;
+}
+.ldt-hero--window .ldt-hero__description {
+  margin-block-start: var(--loidolt-space-2);
+}
+.ldt-world__reading {
+  --ldt-gutter: clamp(var(--loidolt-space-4), 5cqi, var(--loidolt-space-10));
+}
+.ldt-world__reading .ldt-hero--cover {
+  min-height: 18rem;
+}
+.ldt-world__reading .ldt-section--lg > .ldt-section__heading .ldt-section__title {
+  font-size: var(--loidolt-font-size-xl);
+}
+/* Nothing changes size under the pointer in this world, and neither in its windows. */
+.ldt-world__reading .ldt-media-card:hover .ldt-media-card__media {
+  scale: none;
+}
+
+/* The model stands next to the page, so the page doesn't need its own. */
+@media (scripting: enabled) and (min-width: 760.02px) {
+  .ldt-world:not([data-status='error']) :is([data-in-world], .ldt-section:has([data-in-world])) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .ldt-world[data-status='ready']:not([data-asleep])
+    :is([data-in-world], .ldt-section:has([data-in-world])) {
+    display: none;
+  }
+}
+.ldt-world__inspect {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: fixed;
+  z-index: 1;
+  inset-block-end: var(--loidolt-space-3);
+  inset-inline-start: var(--loidolt-space-3);
+  display: flex;
+  align-items: center;
+  padding-inline-start: var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__inspect p {
+  margin: 0 var(--loidolt-space-2) 0 0;
+  font-size: var(--loidolt-font-size-sm);
+}
+@media (max-width: 760px) {
+  .ldt-world__strip {
+    display: block;
+    height: 34svh;
+    pointer-events: none;
+  }
+  .ldt-world[data-reading] .ldt-world__canvas > canvas {
+    touch-action: pan-y;
+  }
+  .ldt-world__inspect {
+    position: absolute;
+    inset-block: auto;
+    inset-block-start: calc(34svh - 2.75rem - var(--loidolt-space-2));
+    inset-inline: auto var(--loidolt-space-2);
+  }
+  .ldt-world__page {
+    width: 100%;
+    margin: 0;
+    border-inline: 0;
+    border-block-end: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-world__page {
+    animation: ldt-world-page 420ms var(--loidolt-motion-easing) backwards;
+  }
+}
+@keyframes ldt-world-page {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+
+/* ---- The menu, and the button that opens it ---- */
+.ldt-game-menu-button {
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  min-height: 2.75rem;
+  padding: 0 var(--loidolt-space-3);
+  border: 0;
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+  font-family: var(--loidolt-font-display);
+  font-size: var(--loidolt-font-size-md);
+  cursor: pointer;
+}
+.ldt-game-menu-button svg,
+.ldt-game-menu svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.ldt-world__menu {
+  grid-area: top;
+  place-self: start;
+}
+.ldt-world__menu ~ .ldt-world__conditions {
+  max-width: calc(100% - 7.5rem);
+}
+/* Under the button. */
+.ldt-world__menu ~ .ldt-world__helm .ldt-world__panel {
+  margin-block-start: calc(2.75rem + var(--loidolt-space-2));
+}
+.ldt-game-menu {
+  width: min(26rem, 100vw - 2 * var(--loidolt-space-3));
+  max-height: calc(100dvh - 2 * var(--loidolt-space-3));
+  margin: auto;
+  padding: var(--loidolt-space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--ldt-water);
+  box-shadow: var(--loidolt-shadow-popover);
+  color: var(--ldt-on-water);
+}
+.ldt-game-menu > * {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-text-muted: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+}
+.ldt-game-menu::backdrop {
+  /* Night over the islands, in light and dark. */
+  background: color-mix(in srgb, var(--loidolt-shadow-color) 55%, transparent);
+}
+.ldt-game-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loidolt-space-3);
+}
+.ldt-game-menu__title {
+  margin: 0;
+  font-size: var(--loidolt-font-size-xl);
+  line-height: 1.1;
+}
+/* It takes the focus only so that reading starts there. */
+.ldt-game-menu__title:focus {
+  outline-color: transparent;
+}
+.ldt-game-menu__label {
+  margin: var(--loidolt-space-5) 0 var(--loidolt-space-1);
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-game-menu ul {
+  margin: 0 calc(-1 * var(--loidolt-space-3));
+  padding: 0;
+  list-style: none;
+}
+.ldt-game-menu li > a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: var(--loidolt-space-1) var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-control);
+  color: inherit;
+  font-family: var(--loidolt-font-display);
+  font-size: var(--loidolt-font-size-lg);
+  line-height: 1.2;
+  text-decoration: none;
+}
+.ldt-game-menu li > a[aria-current] {
+  box-shadow: inset var(--loidolt-space-1) 0 var(--ldt-on-water);
+}
+.ldt-game-menu li > a:is(:hover, :focus-visible) {
+  background: var(--ldt-on-water);
+  color: var(--ldt-water);
+}
+.ldt-game-menu__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+  margin-block-start: var(--loidolt-space-5);
+  padding-block-start: var(--loidolt-space-4);
+  border-block-start: var(--loidolt-border-width) solid
+    color-mix(in srgb, var(--ldt-on-water) 35%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-game-menu:popover-open {
+    animation: ldt-game-menu 200ms var(--loidolt-motion-easing);
+  }
+}
+@keyframes ldt-game-menu {
+  from {
+    opacity: 0;
+    translate: 0 0.75rem;
+  }
 }
 
 /* Names of things, where they are. The stage puts them there. */
@@ -992,6 +1361,20 @@
       grid-area: middle / middle / card / middle;
     }
   }
+  .ldt-world__menu > .ldt-game-menu-button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ldt-world__menu ~ .ldt-world__conditions {
+    max-width: none;
+    margin-inline-start: calc(2.75rem + var(--loidolt-space-2));
+  }
+  .ldt-world__menu ~ .ldt-world__helm .ldt-world__panel {
+    margin-block-start: 0;
+  }
   /* Up here the thumbs don't cover it. */
   .ldt-world .ldt-world__helm {
     grid-template: 'panel' auto 'hint' auto 'call' auto 'air' 1fr 'grips' auto / minmax(0, 1fr);
@@ -1038,6 +1421,9 @@
     grid-row: top / start;
     max-height: 100%;
     padding-block: var(--loidolt-space-3);
+  }
+  .ldt-world:not([data-status='error']) .ldt-world__menu ~ .ldt-world__card {
+    max-height: calc(100% - 2.75rem - var(--loidolt-space-2));
   }
   .ldt-world .ldt-world__helm {
     grid-template:
@@ -1105,7 +1491,7 @@
 }
 /* Enlarged so far that a screen holds a few lines: the page scrolls, from the sea to the text. */
 @media (max-height: 18rem) and (scripting: enabled) {
-  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'])) {
+  .ldt-app-shell:has(> main > .ldt-world:not([data-status='error'], [data-reading])) {
     height: auto;
 
     > main > .ldt-world {
