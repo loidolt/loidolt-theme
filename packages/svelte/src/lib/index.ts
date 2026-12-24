@@ -276,6 +276,7 @@ export type {
   WorldLocation,
   WorldPlace,
   WorldVehicle,
+  WorldHoliday,
   WorldWeather,
   HeadingLevel,
   ImageRegion,

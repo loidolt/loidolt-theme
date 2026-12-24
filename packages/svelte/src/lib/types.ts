@@ -235,6 +235,8 @@ export interface WorldItem {
   /** Shape of the small relief. Defaults to `id`. */
   seed?: string;
   palette?: 'warm' | 'moss' | 'slate';
+  /** Came here not long ago. The island gets a sign for it at its dock. */
+  isNew?: boolean;
   /** One of its island's `parts` by name, instead of a `shape`. */
   part?: string;
 }
@@ -292,6 +294,8 @@ export interface WorldPlace {
    * `lighthouse` on, they have no inside.
    */
   items?: WorldItem[];
+  /** Something came here not long ago, also when it isn't among the `items`. */
+  isNew?: boolean;
 }
 
 /**
@@ -346,6 +350,8 @@ export interface WorldIsland {
   parts?: string;
   /** Its pages are on another site, so SvelteKit should load them in full. */
   external?: boolean;
+  /** The whole island is. For something on it, mark the place or the item. */
+  isNew?: boolean;
   places: WorldPlace[];
 }
 
@@ -383,3 +389,14 @@ export interface WorldWeather {
 
 /** What someone can steer between the islands of an `IslandWorld`. */
 export type WorldVehicle = 'boat' | 'plane';
+
+/**
+ * A holiday that the islands of an `IslandWorld` can dress up for:
+ *
+ * - `christmas`: from the first Sunday of Advent to January 6, lights, a tree and paper lanterns
+ * - `new-year`: the same, with fireworks on New Year's Eve and the night after
+ * - `easter`: the week from Easter Sunday, lilies by the doors and painted eggs in the grass
+ * - `independence`: July 1 to 5, bunting, and fireworks on the evening of the 4th
+ * - `harvest`: October 1 to Thanksgiving, pumpkins and straw
+ */
+export type WorldHoliday = 'christmas' | 'new-year' | 'easter' | 'independence' | 'harvest';
