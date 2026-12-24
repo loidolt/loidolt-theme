@@ -2062,9 +2062,7 @@
   }
   /* Up here the thumbs don't cover it. */
   .ldt-world .ldt-world__helm {
-    grid-template:
-      'panel panel' auto 'hint call' auto 'air air' 1fr 'grips grips' auto / minmax(0, 1fr)
-      auto;
+    grid-template: 'panel' auto 'hint' auto 'call' auto 'air' 1fr 'grips' auto / minmax(0, 1fr);
     gap: var(--loidolt-space-2);
   }
   .ldt-world__panel {
