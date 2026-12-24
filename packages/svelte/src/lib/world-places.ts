@@ -57,7 +57,7 @@ export interface PlaceKit {
   fabric: any;
   /** Collects what turns to point down the wind. */
   vanes: any[];
-  /** Collects where smoke comes out. */
+  /** Collects where smoke comes out. One with `userData.fire` is an open fire, which crackles. */
   mouths: any[];
   /** The turning light of a lighthouse, whose lamp was the last to be made. */
   sweep(height: number): any;

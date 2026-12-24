@@ -89,6 +89,7 @@
     {hrefFor}
     title="The islands"
     description="Pick one to see what is on it."
+    shortcut={{ href: HOME, label: 'See all projects' }}
   >
     {#snippet fallback()}<Terrain seed="home" palette="moss" />{/snippet}
   </IslandWorld>

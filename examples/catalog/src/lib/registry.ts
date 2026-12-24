@@ -1065,6 +1065,7 @@ export const entries: Entry[] = [
       'Give an item with a `model` its `size` in metres. Large things stand on the floor and small ones on the workbench.',
       'Every island is the same shape as the `Terrain` with its seed. Models load only for the place someone visits.',
       'Sail and Fly put people at the helm of a boat or a floatplane: with keys, or with a lever and a stick under their thumbs. Pressing an island sends it there by itself, so nobody has to steer. The plane also has its real controls, with instruments. `vehicles={false}` leaves them out.',
+      'On a first visit the card has three short tips, which tick themselves off. They fold into a button once someone has found their way, and never cover or stop anything. Meanwhile the world has the attribute `data-welcome`. Give it a `shortcut` as well, for people who would rather have a list.',
       '`location` and `weather` bring the time of day and the weather of a real place. Two buttons preview others.',
       'It needs three.js, registered with `setThreeLoader`. Without it, without WebGL or without scripts, the card is a list of links to everything.',
     ],

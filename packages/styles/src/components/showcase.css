@@ -522,6 +522,37 @@
   gap: var(--loidolt-space-2);
   margin-block-start: var(--loidolt-space-4);
 }
+/* The tips are above the buttons, over the whole width of the card. */
+.ldt-world__welcome:not([hidden]) {
+  display: contents;
+}
+.ldt-world__tips:not([hidden]) {
+  order: -1;
+  flex-basis: 100%;
+}
+.ldt-world__tips ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__tips li {
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-3);
+  padding-block: var(--loidolt-space-1);
+}
+.ldt-world__tips svg {
+  flex: none;
+  color: var(--loidolt-accent);
+}
+.ldt-world__tips li[data-done] {
+  color: var(--loidolt-text-muted);
+}
+.ldt-world__tips p {
+  margin-block: var(--loidolt-space-2) 0;
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+}
 .ldt-world__steps {
   display: flex;
   align-items: center;
@@ -542,7 +573,13 @@
   display: inline-block;
   padding-block: var(--loidolt-space-1);
 }
-.ldt-world svg:not(.ldt-world__fallback *, .ldt-world__reading *, .ldt-game-menu-button *) {
+.ldt-world
+  svg:not(
+    .ldt-world__fallback *,
+    .ldt-world__instruments *,
+    .ldt-world__reading *,
+    .ldt-game-menu-button *
+  ) {
   width: 1.15rem;
   height: 1.15rem;
   fill: none;
@@ -1233,20 +1270,86 @@
   stroke: var(--ldt-on-water);
   stroke-width: 1.5;
 }
-.ldt-world__ball {
-  width: 4rem;
-  padding: 2px; /* @literal the ball runs in a tube that fits it */
-  border: var(--loidolt-border-width) solid var(--ldt-on-water);
-  border-radius: var(--loidolt-border-radius-pill);
+/* Round instruments in a row, each with its name above and its number below. */
+.ldt-world__panel .ldt-world__instruments {
+  flex-wrap: nowrap;
+  gap: var(--loidolt-space-2);
+  text-align: center;
 }
-.ldt-world__ball > span {
+.ldt-world__instruments > div {
+  width: var(--ldt-dial, 4.75rem);
+}
+.ldt-world__panel .ldt-world__instruments dd {
+  min-width: 0;
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-world__instruments .ldt-world__dial {
   display: block;
-  width: 0.75rem;
-  height: 0.75rem;
-  margin-inline: auto;
+  width: 100%;
+  height: auto;
+  margin-block-end: var(--loidolt-space-1);
+  overflow: hidden;
   border-radius: var(--loidolt-border-radius-pill);
-  background: var(--ldt-on-water);
-  translate: calc(var(--x) * 1.5rem);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ldt-world__dial > circle {
+  fill: color-mix(in srgb, var(--ldt-water) 72%, black);
+  stroke: var(--ldt-on-water);
+  stroke-width: 2;
+}
+.ldt-world__ticks,
+.ldt-world__wings,
+.ldt-world__range {
+  stroke: var(--ldt-on-water);
+  stroke-width: 2;
+}
+.ldt-world__range {
+  stroke-width: 8;
+  stroke-linecap: butt;
+  opacity: 0.65;
+}
+.ldt-world__wings {
+  stroke-width: 5;
+}
+.ldt-world__hand,
+.ldt-world__dial text {
+  fill: var(--ldt-on-water);
+}
+.ldt-world__dial text {
+  font-family: var(--loidolt-font-utility);
+  font-size: 18px;
+  text-anchor: middle;
+}
+/* In a tube of its own, below the horizon: it stays in the middle of a clean turn. */
+.ldt-world__tube {
+  stroke: color-mix(in srgb, var(--ldt-water) 72%, black);
+  stroke-width: 15;
+}
+.ldt-world__tube-marks {
+  stroke: var(--ldt-on-water);
+  stroke-width: 2;
+}
+.ldt-world__dial > .ldt-world__ball {
+  fill: var(--ldt-on-water);
+  stroke: none;
+}
+/* Earth below, and the panel's own color for the sky. */
+.ldt-world__ground {
+  fill: var(--loidolt-color-warning);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* From one reading to the next. */
+  .ldt-world__hand,
+  .ldt-world__ball,
+  .ldt-world__compass,
+  .ldt-world__horizon,
+  .ldt-world__horizon > g {
+    transition:
+      rotate 140ms linear,
+      translate 140ms linear;
+  }
 }
 .ldt-world__warning {
   flex-basis: 100%;
@@ -1394,6 +1497,22 @@
   .ldt-world__panel dd {
     min-width: 3.4em;
   }
+  .ldt-world__panel .ldt-world__instruments {
+    --ldt-dial: min(3.75rem, (100cqw - 4rem) / 6);
+
+    gap: var(--loidolt-space-1);
+  }
+  .ldt-world__panel .ldt-world__instruments dd {
+    font-size: var(--loidolt-font-size-xs);
+  }
+  /* Too long to stand below it. */
+  .ldt-world__instruments [data-unit='ft/min'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .ldt-world__hint,
   .ldt-world__call {
     justify-self: center;
@@ -1416,6 +1535,9 @@
   }
   .ldt-world__actions {
     margin-block-start: var(--loidolt-space-2);
+  }
+  .ldt-world__tips li {
+    padding-block: 0;
   }
 }
 
@@ -1466,6 +1588,23 @@
   }
   .ldt-world__panel {
     gap: var(--loidolt-space-1) var(--loidolt-space-3);
+  }
+  .ldt-world__panel .ldt-world__instruments {
+    --ldt-dial: 2.875rem;
+
+    gap: var(--loidolt-space-1);
+  }
+  .ldt-world__panel .ldt-world__instruments dd {
+    font-size: var(--loidolt-font-size-xs);
+  }
+  /* The faces say which is which, and all of it is still read out. */
+  .ldt-world__instruments dt,
+  .ldt-world__instruments [data-unit='ft/min'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .ldt-world__panel dl {
     flex-wrap: nowrap;

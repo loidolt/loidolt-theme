@@ -4,12 +4,14 @@
   import { observeColorScheme } from '../token-colors.svelte.js';
   import type { WorldIsland, WorldLocation, WorldVehicle, WorldWeather } from '../types.js';
   import { cx } from '../utils.js';
+  import { createWorldSound, type WorldSound } from '../world-sound.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
+  import IslandWorldTips from '../internal/IslandWorldTips.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
@@ -24,6 +26,11 @@
     /** What the way back to the view of all islands is called. */
     allLabel?: string;
     description?: string;
+    /**
+     * The most useful page for someone who would rather not travel, such as a list of everything.
+     * A button on the view of all islands, there before the islands are.
+     */
+    shortcut?: { href: string; label: string };
     /** Address of a visit. Null is the view of all islands. */
     hrefFor: (path: string | null) => string;
     /** Lets people steer a boat or a small plane between the islands. */
@@ -55,6 +62,7 @@
     title,
     allLabel = 'All islands',
     description,
+    shortcut,
     hrefFor,
     vehicles = true,
     location = null,
@@ -87,6 +95,8 @@
   let near = $state<string | null>(null);
   let paused = $state(false);
   let announced = $state('');
+  /** Whether the tips for a first visit are open. */
+  let welcome = $state(false);
 
   interface Stop {
     path: string;
@@ -144,6 +154,7 @@
     )
   );
   const action = $derived.by(() => {
+    if (!path) return shortcut ? { href: shortcut.href, text: shortcut.label, of: '' } : null;
     if (found.item) return { href: found.item.href, text: 'Read about it', of: found.item.label };
     if (found.place) {
       const { href, label, action = `Open ${label}` } = found.place;
@@ -389,6 +400,7 @@
     const before = vehicle;
     vehicle = next;
     stage?.drive(next);
+    if (next) speaker?.wake();
     if (next && path) go(null);
     else if (next) void tick().then(() => helm?.focus());
     else if (before) void tick().then(() => starters[before]?.focus({ preventScroll: true }));
@@ -414,6 +426,55 @@
     if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
     if (driving) drive(null);
     else go(parent);
+  }
+
+  const SOUND = 'loidolt-world-sound';
+  /** Whether the islands can be heard. Remembered, where the browser allows it. */
+  let sound = $state(true);
+  let speaker = $state.raw<WorldSound | null>(null);
+  $effect(() => {
+    const drawn = stage;
+    if (!drawn) return;
+    try {
+      sound = localStorage.getItem(SOUND) !== 'no';
+    } catch {
+      // Then it only lasts for this visit.
+    }
+    const made = createWorldSound(
+      () => drawn.hear(),
+      untrack(() => sound)
+    );
+    speaker = made;
+    return () => {
+      speaker = null;
+      made.destroy();
+    };
+  });
+  // Whoever reads a page gets to do so in silence.
+  $effect(() => speaker?.setQuiet(open));
+  /**
+   * Browsers allow sound once someone has pressed something. The keyboard only starts it at the
+   * helm: it would talk over a screen reader.
+   */
+  const listen = (node: HTMLElement) => {
+    const onpress = (event: MouseEvent) => event.detail > 0 && speaker?.wake();
+    const onup = () => speaker?.wake();
+    node.addEventListener('pointerup', onup, true);
+    node.addEventListener('click', onpress, true);
+    return () => {
+      node.removeEventListener('pointerup', onup, true);
+      node.removeEventListener('click', onpress, true);
+    };
+  };
+  function setSound(next: boolean) {
+    sound = next;
+    speaker?.setOn(next);
+    speaker?.wake();
+    try {
+      localStorage.setItem(SOUND, next ? 'yes' : 'no');
+    } catch {
+      // Then it only lasts for this visit.
+    }
   }
 
   /** What someone tries out instead of the real time and weather. */
@@ -580,7 +641,9 @@
   data-status={status}
   data-reading={open ? '' : undefined}
   data-asleep={asleep ? '' : undefined}
+  data-welcome={welcome ? '' : undefined}
   {@attach watch}
+  {@attach listen}
   {...rest}
 >
   {#if fallback && status !== 'error'}
@@ -667,17 +730,8 @@
         <p class="ldt-world__description" role="status">
           The 3D islands can't be shown here, so this is all of it as a list.
         </p>
-      {:else if status === 'ready' && !path}
-        <p class="ldt-world__description">
-          <span class="ldt-world__mouse"
-            >Drag to move, scroll to come closer, and press anything to go there.</span
-          >
-          <span class="ldt-world__touch"
-            >Drag to move, pinch to come closer, and tap anything to go there.</span
-          >
-        </p>
       {/if}
-      {#if action || (path && siblings.length > 1 && status === 'ready')}
+      {#if action || status === 'ready'}
         <div class="ldt-world__actions">
           {#if action}
             <Button
@@ -699,6 +753,17 @@
               <span><span class="ldt-sr-only">Number</span> {at + 1} of {siblings.length}</span>
               {@render step(siblings[(at + 1) % siblings.length], 'Next', 'M9 5l7 7-7 7')}
             </nav>
+          {/if}
+          <!-- Stays while someone is elsewhere, so that it knows they found their way. -->
+          {#if status === 'ready'}
+            <div class="ldt-world__welcome" hidden={Boolean(path) || driving}>
+              <IslandWorldTips
+                world={ref}
+                at={open ? 'page' : path || driving ? 'out' : 'home'}
+                {keys}
+                bind:open={welcome}
+              />
+            </div>
           {/if}
         </div>
       {/if}
@@ -801,14 +866,14 @@
 
       <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
         {#if !driving}
-          <IconButton label="Turn left" onclick={() => stage?.turn(-TURN)}>
+          <IconButton label="Turn left" data-does="look" onclick={() => stage?.turn(-TURN)}>
             {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
           </IconButton>
-          <IconButton label="Turn right" onclick={() => stage?.turn(TURN)}>
+          <IconButton label="Turn right" data-does="look" onclick={() => stage?.turn(TURN)}>
             {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
           </IconButton>
         {/if}
-        <IconButton label="Zoom in" onclick={() => stage?.zoom(1.35)}>
+        <IconButton label="Zoom in" data-does="closer" onclick={() => stage?.zoom(1.35)}>
           {@render icon('M5 12h14M12 5v14')}
         </IconButton>
         <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
@@ -861,6 +926,15 @@
           >
             {@render icon(
               'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
+            )}
+          </IconButton>
+          <IconButton
+            label={sound ? 'Turn sound off' : 'Turn sound on'}
+            size="sm"
+            onclick={() => setSound(!sound)}
+          >
+            {@render icon(
+              `M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z${sound ? 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M16 9.5l5 5M21 9.5l-5 5'}`
             )}
           </IconButton>
           <IconButton
