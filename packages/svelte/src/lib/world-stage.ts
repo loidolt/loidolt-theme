@@ -1,4 +1,5 @@
 import { createTerrain } from './terrain.js';
+import { createBreather } from './breather.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
@@ -428,6 +429,8 @@ export async function createWorldStage(
   const { islands, labels } = options;
   let { calm } = options;
 
+  const breathe = createBreather();
+
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
   let quality = guessQuality();
   /** How many pixels to draw for each on the page. */
@@ -837,7 +840,7 @@ export async function createWorldStage(
     };
   }
 
-  islands.forEach((island, index) => {
+  const raise = (island: WorldIsland, index: number) => {
     const theme: Theme = THEMES[island.theme ?? 'village'];
     const kit = kitFor(island);
     const span = spanFor(island);
@@ -1170,7 +1173,12 @@ export async function createWorldStage(
       reach,
       radius: Math.max(...coast.map(([x, z]) => Math.hypot(x, z))),
     });
-  });
+  };
+  for (const [index, island] of islands.entries()) {
+    await breathe();
+    raise(island, index);
+  }
+  await breathe();
 
   const bounds = new THREE.Box3();
   for (const { group } of homes) bounds.expandByPoint(group.position);
@@ -1199,6 +1207,7 @@ export async function createWorldStage(
     random: randomFrom('lake'),
   });
   scene.add(shore.group);
+  await breathe();
   /** The larger the lake, the clearer its air, so that its mountains are in sight from anywhere. */
   const openness = Math.min(2, Math.max(1, waters.radius / 150));
   /** All there is to stand above. */
@@ -1300,6 +1309,7 @@ export async function createWorldStage(
     })
   );
 
+  await breathe();
   const size = (waters.widest + 16) * 2;
   const shores = shoreMap(
     (x, z) =>
@@ -1315,6 +1325,7 @@ export async function createWorldStage(
     // Fine enough for the surf to follow the shore, however big the sea is.
     Math.min(quality === 'low' ? 448 : 704, Math.max(256, Math.ceil(size / 0.7)))
   );
+  await breathe();
   const sea = createSea(THREE, {
     sky,
     wind,
@@ -1326,6 +1337,7 @@ export async function createWorldStage(
     calm,
   });
   scene.add(sea.water);
+  await breathe();
   const fall = createFall(THREE, quality);
   scene.add(fall.rain, fall.snow);
 
@@ -2706,8 +2718,11 @@ export async function createWorldStage(
     letter();
   }
 
+  await breathe();
   lamps.enclose(scene, middle, (world + 48) * 2);
+  await breathe();
   unite();
+  await breathe();
   sky.dressAll(scene);
   recolor();
   // Beside the page rather than in its way: the first frame would wait for every shader.

@@ -59,6 +59,11 @@ const LEVEL = 5;
 const LOW = 7;
 const EASY_HIGHEST = 70;
 const CLEARANCE = 3.4;
+/** Units: how high the woods around the lake stand. */
+const WOODS = 6;
+/** Units: the least height for coming round at the shore, and the least power for it. */
+const SAFE = 10;
+const ROUND_POWER = 0.7;
 /** Coming down faster than this, in metres per second, or flying into land, ends in a crash. */
 const HARDEST = 5.5;
 
@@ -126,7 +131,8 @@ export function createPlanePilot(
     Math.max(groundAt(harbours, x, z), sea.shore?.heightAt(x, z) ?? 0);
   /** Height of whatever stands at a point. */
   function obstacle(x: number, z: number) {
-    let top = landAt(x, z);
+    const shore = sea.shore?.heightAt(x, z) ?? 0;
+    let top = Math.max(landAt(x, z), shore > 0.9 ? shore + WOODS : 0);
     for (const rock of rocks) {
       if (Math.hypot(x - rock.x, z - rock.z) < rock.radius) top = Math.max(top, rock.top ?? 2);
     }
@@ -174,11 +180,12 @@ export function createPlanePilot(
     // along the shore, so the straighter it flies at it, the sooner it has to begin.
     const banked = flight.airspeed ** 2 / 9.81 / METRES;
     const room = real ? banked : Math.max(20, banked * 0.55);
-    // From the water it has to climb a little before it can bank.
+    // Close to the water it has to climb before it can bank, and on it, to slow down or take off.
+    const low = 1 - clamp((flight.at.y / METRES - 0.4) / 3, 0, 1);
     const needs =
       room * (1 - Math.cos(outward)) +
-      craft.speed * 0.8 * Math.sin(outward) +
-      (flight.at.y < METRES ? 14 : 4);
+      craft.speed * (0.9 + low * 0.9) * Math.sin(outward) +
+      (wet ? 14 : real ? 9 : 13);
     if (!over && left > needs) return 0;
     return (homing = Math.sign(home) || 1);
   }
@@ -345,7 +352,9 @@ export function createPlanePilot(
     const speed = Math.max(flight.airspeed, 15);
     const wet = flight.afloat > 0.02;
     controls.grip = 1;
-    if (easy === 'flying') {
+    // Too close to the shore to land, it goes round again.
+    if (homing && !wet) easy = 'flying';
+    else if (easy === 'flying') {
       if (lever < 0.28 || (lever < 0.42 && height < LOW)) easy = wet ? 'resting' : 'landing';
     } else if (lever > (wet ? TAXI_POWER : 0.45)) {
       // Only the lever decides: on the water it taxies until there is real power.
@@ -368,12 +377,14 @@ export function createPlanePilot(
       [sinking, leaning] = [0, 0];
       controls.boost = 1;
       controls.flaps = 0;
-      controls.brake = lever > 0.05 ? 0 : 1;
+      // Faster than it can turn on the water, it has to slow down first where the lake ends.
+      const slowing = homing && flight.airspeed >= 11;
+      controls.brake = lever > 0.05 && !slowing ? 0 : 1;
       controls.spoil = 0;
       settled = lever;
       // With a little power it taxies, and in a turn, or it would never come round.
       const steer = turn || rudder;
-      controls.throttle = Math.max(lever, steer && flight.airspeed < 5 ? 0.12 : 0);
+      controls.throttle = slowing ? 0 : Math.max(lever, steer && flight.airspeed < 5 ? 0.12 : 0);
       controls.elevator = clamp((wet && flight.airspeed < 12 ? 0.6 : 0.1) + push * 0.4, -1, 1);
       controls.aileron = clamp(-flight.roll * 2 - flight.rollRate, -1, 1);
       controls.rudder = keepStraight(steer, seconds);
@@ -401,6 +412,7 @@ export function createPlanePilot(
     }
 
     const landing = easy === 'landing';
+    const power = homing ? Math.max(lever, ROUND_POWER) : lever;
     const near = clamp((height - 0.4) / 3, 0, 1);
     comeAbout(Boolean(turn || rudder));
     pullLeft(seconds, 0.004);
@@ -413,10 +425,10 @@ export function createPlanePilot(
     controls.grip = 1 + 0.9 * steep;
     // A turn costs speed, but someone who isn't a pilot shouldn't sink into the water for it.
     const slow = clamp((40 - flight.airspeed) / 6, 0, 1);
-    controls.boost = over ? 2.4 : 1.7 - 0.5 * lever + steep * (1.1 * (1 - lever) + slow);
+    controls.boost = over ? 2.4 : 1.7 - 0.5 * power + steep * (1.1 * (1 - power) + slow);
     controls.brake = 1;
     controls.spoil = SPOIL;
-    controls.throttle = weigh(controls.throttle, over ? 1 : lever, 0.3, seconds);
+    controls.throttle = weigh(controls.throttle, over ? 1 : power, 0.3, seconds);
     controls.flaps = weigh(controls.flaps, landing && height < 9 && !over ? 1 : 0, 1.5, seconds);
 
     // What the engine gives beyond what the air takes can only become height or speed. This is how
@@ -440,8 +452,8 @@ export function createPlanePilot(
       if (Math.abs(flight.velocity.y) < 0.4) levelling = false;
       const level = clamp((hold - height) * METRES * 0.4, -5, 6);
       const [low, high] = CRUISE;
-      const free = clamp(Math.max(low - lever, lever - high) / 0.12, 0, 1);
-      const powered = clamp(energy(lever > high ? CLIMBING : GLIDING, 0.5), -7, 6);
+      const free = clamp(Math.max(low - power, power - high) / 0.12, 0, 1);
+      const powered = clamp(energy(power > high ? CLIMBING : GLIDING, 0.5), -7, 6);
       const ceiling = clamp((HIGH - height) / 6, 0, 1);
       rise = level + ((powered > 0 ? powered * ceiling : powered) - level) * free;
       // Trimmed for the power it had, the nose drops when that goes, and comes up when it is back.
@@ -450,6 +462,7 @@ export function createPlanePilot(
     }
     // A height that the engine can't hold is not held, and a climb ends when the speed is gone.
     if (push || !landing) rise = Math.min(rise, energy(SLOWEST, 1));
+    if (homing && height < SAFE) rise = Math.max(rise, Math.min((SAFE - height) * METRES * 0.4, 6));
     // Whatever is asked for, it meets the water softly.
     if (push || landing) rise = Math.max(rise, -Math.max(0.3, (height * METRES - 1) * 0.24 + 0.3));
     sinking = weigh(sinking, rise, near < 1 ? 0.15 : 0.35, seconds);
@@ -541,15 +554,15 @@ export function createPlanePilot(
         velocity.y = Math.max(velocity.y, 4);
       } else {
         // Nudged back off the beach.
-        const bank = leftOf(sea, craft.x, craft.z) < 0;
-        const harbour = harbours.reduce((a, b) =>
-          Math.hypot(b.x - craft.x, b.z - craft.z) < Math.hypot(a.x - craft.x, a.z - craft.z)
-            ? b
-            : a
-        );
-        const off = bank
-          ? inwardOf(sea, craft.x, craft.z)
-          : Math.atan2(craft.z - harbour.z, craft.x - harbour.x);
+        let off = inwardOf(sea, craft.x, craft.z);
+        if (leftOf(sea, craft.x, craft.z) >= 0 && harbours.length > 0) {
+          const { x, z } = harbours.reduce((a, b) =>
+            Math.hypot(b.x - craft.x, b.z - craft.z) < Math.hypot(a.x - craft.x, a.z - craft.z)
+              ? b
+              : a
+          );
+          off = Math.atan2(craft.z - z, craft.x - x);
+        }
         at.x += Math.cos(off) * 0.4;
         at.z += Math.sin(off) * 0.4;
         velocity.x = Math.cos(off) * 1.5;
