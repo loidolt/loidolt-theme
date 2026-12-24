@@ -1371,7 +1371,11 @@
 }
 /* Earth below, and what is behind the glass for the sky. */
 .ldt-world__ground {
-  fill: color-mix(in srgb, var(--loidolt-color-warning) 75%, transparent);
+  fill: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--loidolt-warning) 70%, var(--ldt-shade)) 75%,
+    transparent
+  );
 }
 @media (prefers-reduced-motion: no-preference) {
   /* From one reading to the next. */
@@ -1621,9 +1625,22 @@
       margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
     }
   }
+  /* The words first, and the buttons below them where they don't fit beside them. */
   .ldt-world__conditions {
     justify-self: stretch;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 0;
+
+    > p {
+      margin-inline-end: auto;
+      padding-block-start: var(--loidolt-space-1);
+    }
+  }
+  .ldt-world__buttons {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: end;
   }
   .ldt-world__title {
     font-size: var(--loidolt-font-size-xl);
@@ -1648,7 +1665,7 @@
 }
 @container ldt-world (min-width: 44.01rem) and (max-width: 62rem) {
   .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
-    max-width: 17rem;
+    max-width: 24rem;
   }
 }
 /* The hints start below the weather. */
@@ -1680,7 +1697,7 @@
   }
   .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
     justify-self: end;
-    max-width: 16rem;
+    max-width: none;
   }
   /* Between the thumbs. */
   .ldt-world__panel {
