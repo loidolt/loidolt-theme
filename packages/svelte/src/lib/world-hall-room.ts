@@ -415,11 +415,14 @@ const MACHINES: Partial<Record<WorldPlace['kind'], Machine>> = {
   fitness: treadmill,
 };
 
+/** The glass of the windows by day. The hall gives it the color of the sky outside. */
+export const GLASS = 0xcfe6ea;
+
 /** A room's daylight: a window high in the wall between two areas or beside the door. */
 function windowAt(kit: PlaceKit, to: Joiner, x: number, w: number) {
   const paint = (name: PlacePaint) => kit.paint(name, true);
   to.box(paint('foam'), [w + 0.12, 1.12, 0.06], x, 1.75, 0.02);
-  to.box(kit.lamp(0xcfe6ea, 0xbfdbe2), [w, 1, 0.03], x, 1.81, 0.045);
+  to.box(kit.lamp(GLASS), [w, 1, 0.03], x, 1.81, 0.045);
   to.box(paint('foam'), [0.035, 1 - LAP, 0.03], x, 1.81, 0.07);
   to.box(paint('foam'), [w - LAP, 0.035, 0.03], x, 2.3, 0.07);
   to.box(paint('wood'), [w + 0.24, 0.05, 0.16], x, 1.7, 0.08);
