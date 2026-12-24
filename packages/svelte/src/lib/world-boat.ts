@@ -2,6 +2,7 @@ import { createFloat } from './world-float.js';
 import { angleTo, clamp, passes } from './world-pilot.js';
 import type { Craft, Destination, Harbour, Helm, Pilot, Rig, Rock } from './world-pilot.js';
 import { inwardOf, leftOf, type Waters } from './world-lake.js';
+import { createRoutes } from './world-route.js';
 import { createSail } from './world-sail.js';
 
 /**
@@ -119,6 +120,7 @@ export function createBoatPilot(
   /** It has moved since it last lay on the water, so that the sails are trimmed already. */
   let stepped = false;
   const solid = rocks.filter(({ soft }) => !soft);
+  const routes = createRoutes(sea, harbours);
   let destination: Destination | null = null;
   /** On the last straight stretch to a dock. */
   let final = false;
@@ -168,7 +170,8 @@ export function createBoatPilot(
         return berth;
       }
     }
-    // Round what is in the way, the nearest first.
+    // Past headlands first, and then round what else is in the way, the nearest first.
+    ({ x, z } = routes.next(craft, { x, z }));
     let [nearest, least]: [Rock | null, number] = [null, Infinity];
     const whole = Math.hypot(x - craft.x, z - craft.z);
     for (const each of [...harbours, ...solid]) {
