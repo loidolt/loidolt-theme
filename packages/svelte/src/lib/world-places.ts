@@ -23,6 +23,8 @@ export type PlacePaint =
   | 'red'
   | 'sky'
   | 'lime'
+  | 'ice'
+  | 'lake'
   | 'trail';
 
 /** What the world lends the buildings: its paints, lamps and textures. */
@@ -157,7 +159,7 @@ const LOOKS: Record<
 > = {
   cabin: { wall: 'wood', trim: 'bark', height: 2.3 },
   workshop: { wall: 'slate', trim: 'ink', height: 2.1 },
-  sawmill: { wall: 'accent', trim: 'paper', height: 3 },
+  sawmill: { wall: 'wood', trim: 'paper', height: 3 },
   printworks: { wall: 'paper', trim: 'slate', height: 2.8 },
   station: { wall: 'leaf', trim: 'paper', height: 3.2 },
   clubhouse: { wall: 'foam', trim: 'slate', height: 2.7 },
@@ -165,7 +167,7 @@ const LOOKS: Record<
   lodge: { wall: 'wood', trim: 'bark', height: 3.1 },
   hangar: { wall: 'paper', trim: 'slate', height: 2.7 },
   garage: { wall: 'sun', trim: 'paper', height: 2.7 },
-  bandstand: { wall: 'foam', trim: 'accent', height: 3 },
+  bandstand: { wall: 'foam', trim: 'bark', height: 3 },
   cutshop: { wall: 'wood', trim: 'ink', height: 2.5 },
   firehouse: { wall: 'red', trim: 'paper', height: 3.7 },
   dome: { wall: 'foam', trim: 'slate', height: 3.1 },
@@ -179,7 +181,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
   const side = width / 2;
   const { paint } = kit;
   if (kind === 'cabin') {
-    gable(kit, lid, width, 0.8, 'accent');
+    gable(kit, lid, width, 0.8, 'bark');
     // Outside the gable, so that the roof opens past it.
     const x = -side - 0.31;
     yard.box(paint('stone'), [0.38, 1.6, 0.5], x, -0.4, -0.5);
@@ -233,11 +235,11 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     }
     // A cog over the door.
     const cog = new THREE.CylinderGeometry(0.26, 0.26, 0.08, 16).rotateX(Math.PI / 2);
-    lid.add(paint('accent'), cog, 0, 0.46, DEPTH + 0.1);
+    lid.add(paint('stone'), cog, 0, 0.46, DEPTH + 0.1);
     for (let index = 0; index < 8; index += 1) {
       const turn = (index / 8) * Math.PI * 2;
       lid.add(
-        paint('accent'),
+        paint('stone'),
         new THREE.BoxGeometry(0.11, 0.12, 0.08),
         Math.sin(turn) * 0.29,
         0.46 + Math.cos(turn) * 0.29,
@@ -287,18 +289,18 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
       );
       lid.box(paint('bark'), [0.12, 0.6, 0.2], x + off * 1.3, 0.14, half);
     }
-    lid.add(paint('accent'), new THREE.CylinderGeometry(0.5, 0.5, 0.78, 18), x, 0.85, half, across);
+    lid.add(paint('sun'), new THREE.CylinderGeometry(0.5, 0.5, 0.78, 18), x, 0.85, half, across);
     for (const off of [-0.26, 0, 0.26]) {
-      lid.add(paint('accent'), new THREE.TorusGeometry(0.5, 0.035, 5, 18), x + off, 0.85, half, [
+      lid.add(paint('sun'), new THREE.TorusGeometry(0.5, 0.035, 5, 18), x + off, 0.85, half, [
         0,
         Math.PI / 2,
         0,
       ]);
     }
     lid.add(paint('paper'), new THREE.CylinderGeometry(0.14, 0.14, 1.1, 10), x, 0.85, half, across);
-    lid.rod(paint('accent'), [0.035, 0.035, 0.74, 6], x, 0.14, half + 0.48);
+    lid.rod(paint('sun'), [0.035, 0.035, 0.74, 6], x, 0.14, half + 0.48);
     yard.rod(paint('stone'), [0.2, 0.14, 2.6, 9], -side - 0.24, -0.3, -0.95);
-    yard.rod(paint('accent'), [0.165, 0.16, 0.16, 9], -side - 0.24, 1.98, -0.95);
+    yard.rod(paint('ink'), [0.165, 0.16, 0.16, 9], -side - 0.24, 1.98, -0.95);
   } else if (kind === 'station') {
     flat(kit, lid, width, 'ink');
     // A dish that listens.
@@ -318,7 +320,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     const horn = new THREE.CylinderGeometry(0.02, 0.02, 0.5, 5).translate(0, 0.25, 0);
     lid.add(paint('ink'), horn, x, 0.62, half, tilt);
     lid.add(
-      paint('accent'),
+      paint('sun'),
       new THREE.SphereGeometry(0.07, 8, 6).translate(0, 0.52, 0),
       x,
       0.62,
@@ -343,7 +345,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     for (let level = 0; level < 6; level += 1) {
       const wide = 0.17 - level * 0.024;
       yard.rod(
-        paint(level % 2 ? 'accent' : 'paper'),
+        paint(level % 2 ? 'red' : 'paper'),
         [wide, wide, 0.05, 3],
         mx,
         0.4 + level * 0.44,
@@ -351,7 +353,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
         [0, -0.5 + Math.PI / 2, 0]
       );
     }
-    yard.add(paint('accent'), new THREE.SphereGeometry(0.09, 8, 6), mx, 2.98, mz);
+    yard.add(paint('red'), new THREE.SphereGeometry(0.09, 8, 6), mx, 2.98, mz);
     for (const [index, long] of [0.55, 0.4].entries()) {
       yard.add(paint('ink'), new THREE.BoxGeometry(long, 0.03, 0.03), mx, 2.4 + index * 0.24, mz);
     }
@@ -362,7 +364,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     const wide = (width + 0.1) / stripes;
     for (let index = 0; index < stripes; index += 1) {
       lid.add(
-        paint(index % 2 ? 'accent' : 'paper'),
+        paint(index % 2 ? 'slate' : 'paper'),
         new THREE.BoxGeometry(wide, 0.04, 0.46).translate(0, 0, 0.23),
         -width / 2 - 0.05 + (index + 0.5) * wide,
         -0.02,
@@ -376,7 +378,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
     // The flag has its own pole beside it.
     const [px, pz] = [-side - 0.3, -0.3];
     yard.rod(paint('paper'), [0.045, 0.035, 3.1, 8], px, -0.2, pz);
-    yard.add(paint('accent'), new THREE.SphereGeometry(0.075, 10, 8), px, 2.94, pz);
+    yard.add(paint('sun'), new THREE.SphereGeometry(0.075, 10, 8), px, 2.94, pz);
     const cloth = new THREE.PlaneGeometry(0.95, 0.56, 10, 2).translate(0.475, 0, 0);
     const banner = kit.mesh(cloth, kit.fabric, px, 2.58, pz);
     // Its shadow would stay where it is while the flag flies.
@@ -412,7 +414,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
       aim
     );
     lid.add(
-      paint('accent'),
+      paint('ink'),
       new THREE.CylinderGeometry(0.16, 0.16, 0.12, 10).translate(0, 1.45, 0),
       0,
       0.36,
@@ -425,7 +427,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
 /** A cup with two handles. */
 function cup(kit: PlaceKit, to: Joiner, x: number, y: number, z: number, scale = 1) {
   const { THREE } = kit;
-  const gold = kit.paint('accent', true);
+  const gold = kit.paint('sun', true);
   const s = scale;
   to.rod(gold, [0.1 * s, 0.05 * s, 0.05 * s, 10], x, y, z);
   to.rod(gold, [0.025 * s, 0.025 * s, 0.1 * s, 8], x, y + 0.04 * s, z);
@@ -557,7 +559,7 @@ function furnishRoom(
   }
   if (pedestals.length) {
     const { z } = pedestals[0];
-    to.box(indoors('accent'), [inner - 0.4, 0.012, 1.15], 0, ground, z);
+    to.box(indoors('bark'), [inner - 0.4, 0.012, 1.15], 0, ground, z);
     to.box(indoors('paper'), [inner - 0.55, 0.016, 1], 0, ground, z);
     to.box(indoors('slate'), [inner - 0.65, 0.02, 0.9], 0, ground, z);
     for (const { x } of pedestals) {
@@ -575,7 +577,7 @@ function furnishRoom(
     return { x, y: FLOOR + 0.65, z };
   };
   const [left, right] = [ledge(-1), ledge(1)];
-  const colours: PlacePaint[] = ['accent', 'slate', 'leaf', 'bark'];
+  const colours: PlacePaint[] = ['red', 'slate', 'leaf', 'bark'];
   const books = ({ x, y, z }: typeof left) => {
     for (let index = 0; index < 6; index += 1) {
       const tall = 0.15 + ((index * 7) % 4) * 0.018;
@@ -589,7 +591,7 @@ function furnishRoom(
   };
   if (kind === 'cabin' || kind === 'observatory' || kind === 'lodge' || kind === 'dome') {
     books(left);
-    to.rod(indoors('accent'), [0.05, 0.065, 0.1, 8], right.x, right.y, right.z);
+    to.rod(indoors('stone'), [0.05, 0.065, 0.1, 8], right.x, right.y, right.z);
     to.add(
       indoors('leaf'),
       new THREE.IcosahedronGeometry(0.1, 0),
@@ -614,12 +616,12 @@ function furnishRoom(
   } else if (kind === 'station') {
     to.box(indoors('ink'), [0.12, 0.2, 0.34], left.x, left.y, left.z);
     for (const off of [-0.1, 0, 0.1]) {
-      to.box(indoors('accent'), [0.02, 0.04, 0.04], left.x + 0.065, left.y + 0.08, left.z + off);
+      to.box(indoors('sun'), [0.02, 0.04, 0.04], left.x + 0.065, left.y + 0.08, left.z + off);
     }
     pots(right);
   } else {
     pots(left);
-    to.box(indoors('accent'), [0.11, 0.12, 0.28], right.x, right.y, right.z);
+    to.box(indoors('red'), [0.11, 0.12, 0.28], right.x, right.y, right.z);
     to.box(indoors('ink'), [0.03, 0.03, 0.16], right.x, right.y + 0.14, right.z);
   }
   to.done();
@@ -637,7 +639,7 @@ function buildLighthouse(kit: PlaceKit, group: any, panes: Panes) {
     const wide = (y: number) => 0.52 - (y / 2.4) * 0.19;
     to.rod(paint(colour), [wide(from), wide(from + h), h, 14], 0, 0.2 + from);
   };
-  for (let band = 0; band < 5; band += 1) tower(band * 0.48, 0.48, band % 2 ? 'accent' : 'paper');
+  for (let band = 0; band < 5; band += 1) tower(band * 0.48, 0.48, band % 2 ? 'red' : 'paper');
   to.rod(paint('ink'), [0.36, 0.52, 0.1, 14], 0, 2.58);
   for (let post = 0; post < 10; post += 1) {
     const turn = (post / 10) * Math.PI * 2;
@@ -672,7 +674,7 @@ function buildLighthouse(kit: PlaceKit, group: any, panes: Panes) {
   to.box(paint('paper'), [0.7, 0.62, 0.62], 0.72, 0.1, 0.12);
   for (const side of [-1, 1]) {
     to.add(
-      paint('accent'),
+      paint('slate'),
       new THREE.BoxGeometry(0.82, 0.05, 0.48).translate(0, 0, side * 0.2),
       0.72,
       0.93,
@@ -703,7 +705,7 @@ function buildPost(kit: PlaceKit, group: any, panes: Panes) {
   }
   const roof = new THREE.ConeGeometry(1.17, 0.68, 4).rotateY(Math.PI / 4);
   roof.scale(1, 1, 0.8);
-  to.add(paint('accent'), roof, 0, 1.39, z);
+  to.add(paint('bark'), roof, 0, 1.39, z);
   to.box(paint('ink'), [0.16, 0.16, 0.16], 0, 1.62, z);
   panes.window(to, 0.34, 0.36, -0.36, 0.5, z + 0.52);
   panes.window(to, 0.34, 0.34, 0.7, 0.5, z, Math.PI / 2);
@@ -711,14 +713,11 @@ function buildPost(kit: PlaceKit, group: any, panes: Panes) {
   // An envelope for a sign, up on the roof.
   to.box(paint('paper'), [0.72, 0.46, 0.06], 0, 1.14, z + 0.5);
   for (const side of [-1, 1]) {
-    to.add(
-      paint('accent'),
-      new THREE.BoxGeometry(0.4, 0.035, 0.02),
-      side * 0.165,
-      1.47,
-      z + 0.535,
-      [0, 0, side * 0.62]
-    );
+    to.add(paint('slate'), new THREE.BoxGeometry(0.4, 0.035, 0.02), side * 0.165, 1.47, z + 0.535, [
+      0,
+      0,
+      side * 0.62,
+    ]);
   }
   // The mailbox.
   const [x, front] = [-0.42, 0.66];
@@ -798,18 +797,13 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
       -0.0925
     );
   }
-  leaf.box(trim, [across, 0.06, 0.03], 0, FRONT_HEIGHT - 0.06, 0);
+  // Someone's color is only on the board over the door, and on the door.
+  leaf.box(paint('accent'), [across, 0.12, 0.035], 0, FRONT_HEIGHT - 0.12, 0);
   for (const each of [-1, 1]) {
     leaf.box(trim, [0.05, FRONT_HEIGHT, 0.03], each * 0.3, 0, 0);
     panes.window(leaf, 0.44, 0.38, each * (across / 4 + 0.13), 0.4, -0.01);
   }
-  leaf.box(
-    paint(look.wall === 'accent' || look.wall === 'red' ? 'ink' : 'accent'),
-    [0.5, 0.78, 0.035],
-    0,
-    0,
-    0
-  );
+  leaf.box(paint(look.wall === 'red' ? 'ink' : 'accent'), [0.5, 0.78, 0.035], 0, 0, 0);
   leaf.box(trim, [0.58, 0.05, 0.04], 0, 0.78, 0);
   leaf.add(paint('paper'), new THREE.SphereGeometry(0.03, 6, 5), 0.17, 0.38, 0.03);
   leaf.done();
@@ -914,7 +908,7 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
           0.005,
           lean
         );
-      page(indoors('accent'), 0.225, 0.32, 0.014);
+      page(indoors('bark'), 0.225, 0.32, 0.014);
       page(indoors('paper'), 0.205, 0.29, 0.036);
       for (const off of [-0.08, -0.03, 0.02, 0.07]) {
         to.add(
@@ -945,17 +939,17 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
       ]);
     }
     const disc = new THREE.CylinderGeometry(0.1, 0.1, 0.03, 16).rotateX(Math.PI / 2);
-    to.add(indoors('accent'), disc, 0, 0.2, -0.035, [-0.14, 0, 0]);
+    to.add(indoors('sun'), disc, 0, 0.2, -0.035, [-0.14, 0, 0]);
     const inner = new THREE.CylinderGeometry(0.065, 0.065, 0.04, 5).rotateX(Math.PI / 2);
     to.add(indoors('paper'), inner, 0, 0.2, -0.034, [-0.14, 0, 0]);
   } else if (item.shape === 'car') {
     to.rod(indoors('paper'), [0.25, 0.24, 0.03, 20]);
-    smallCar(kit, to.at(0, 0.03, 0, 0.6, 0.42), indoors('accent'), true);
+    smallCar(kit, to.at(0, 0.03, 0, 0.6, 0.42), indoors('sky'), true);
   } else if (item.shape === 'record') {
     // In its sleeve, half out.
     const lean: Turn = [-0.16, 0, 0];
     to.box(indoors('bark'), [0.46, 0.05, 0.2]);
-    to.box(indoors('accent'), [0.36, 0.36, 0.03], -0.05, 0.04, 0, lean);
+    to.box(indoors('slate'), [0.36, 0.36, 0.03], -0.05, 0.04, 0, lean);
     to.box(indoors('sun'), [0.2, 0.2, 0.01], -0.05, 0.12, 0.012, lean);
     const disc = new THREE.CylinderGeometry(0.165, 0.165, 0.012, 24).rotateX(Math.PI / 2);
     to.add(indoors('ink'), disc, 0.09, 0.22, -0.05, lean);

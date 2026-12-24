@@ -395,6 +395,8 @@ const PAINTS = {
   red: '#ad4f38',
   sky: '#7497a8',
   lime: '#818f50',
+  ice: '#a3bcbb',
+  lake: '#43678a',
   trail:
     'color-mix(in srgb, var(--loidolt-color-sequential-1) 60%, var(--loidolt-color-sequential-3))',
 } as const;
@@ -833,21 +835,14 @@ export async function createWorldStage(
     group.add(made);
   }
 
-  /** Each tint's own cloth, because the wind moves everything that is made of it. */
-  const cloths = new Map<string, any>();
+  /** Someone's color is for the buildings. Flags and all else look alike everywhere. */
   function kitFor({ tint }: WorldIsland): typeof kit {
     if (!tint) return kit;
     const css = TINTS[tint];
-    if (!cloths.has(tint)) {
-      const made = cloth(material(css, 'cloth'), wind);
-      made.side = THREE.DoubleSide;
-      cloths.set(tint, made);
-    }
     return {
       ...kit,
       paint: (name: Paint, indoors?: boolean) =>
         name === 'accent' ? material(css, undefined, false, indoors) : paint(name, indoors),
-      fabric: cloths.get(tint),
     };
   }
 
@@ -918,6 +913,14 @@ export async function createWorldStage(
         dock: landing,
         doors,
         site: (id) => sites.find((each) => each.id === id)!,
+        front: (id) => {
+          const spot = sites.find((each) => each.id === id)!;
+          const out = spot.radius * 0.8;
+          return {
+            x: spot.x + Math.sin(facing(spot)) * out,
+            z: spot.z + Math.cos(facing(spot)) * out,
+          };
+        },
         round: (share, points) => {
           const loop = Array.from({ length: points }, (_, at) => {
             const turn = dockAngle + (at / points) * Math.PI * 2;
@@ -949,20 +952,23 @@ export async function createWorldStage(
         },
       }) ?? [];
     const findPath = pathFinder(slopeAt, span);
-    const paths = new Map(
-      routes.map(({ id, width, stops, steep }): [string, Step[]] => {
-        // Right up to the door, where it leads to one.
-        const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
-        const inside = doors[door] && [
-          {
-            x: doors[door].x * 0.4 + spots[door].x * 0.6,
-            z: doors[door].z * 0.4 + spots[door].z * 0.6,
-          },
-        ];
-        const blocks = standing.map((each) => ({ ...each, radius: each.radius + width * 0.5 }));
-        return [id, findPath({ stops: [...stops, ...(inside ?? [])], blocks, steep })];
-      })
-    );
+    const paths = new Map<string, Step[]>();
+    for (const { id, width, stops, steep, off } of routes) {
+      // Right up to the door, where it leads to one.
+      const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
+      const inside = doors[door] && [
+        {
+          x: doors[door].x * 0.4 + spots[door].x * 0.6,
+          z: doors[door].z * 0.4 + spots[door].z * 0.6,
+        },
+      ];
+      const blocks = standing.map((each) => ({ ...each, radius: each.radius + width * 0.5 }));
+      // Not out of the building that another one ends in.
+      const from = off
+        ?.flatMap((other) => paths.get(other) ?? [])
+        .filter(({ x, z }) => spots.every((spot) => Math.hypot(spot.x - x, spot.z - z) > 1.7));
+      paths.set(id, findPath({ stops: [...stops, ...(inside ?? [])], from, blocks, steep }));
+    }
     const flats: Flat[] = [
       ...routes.flatMap(({ id, width }) =>
         paths
