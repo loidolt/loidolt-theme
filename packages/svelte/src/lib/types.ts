@@ -235,6 +235,22 @@ export interface WorldItem {
   /** Shape of the small relief. Defaults to `id`. */
   seed?: string;
   palette?: 'warm' | 'moss' | 'slate';
+  /** `id` of the area of its place where it stands. Defaults to the first one. */
+  area?: string;
+}
+
+/**
+ * A part of a place that people walk through.
+ *
+ * - `bench`: a workbench with things that are being made
+ * - `rack`: steel racks for what has to wait
+ * - `display`: lit shelves for what is done
+ * - `archive`: crates for what is kept
+ */
+export interface WorldArea {
+  id: string;
+  label: string;
+  look: 'bench' | 'rack' | 'display' | 'archive';
 }
 
 /** A heading in a `GameMenu`, with the links under it. */
@@ -279,6 +295,7 @@ export interface WorldPlace {
     | 'firehouse'
     | 'dome'
     | 'stable'
+    | 'fitness'
     | 'lighthouse'
     | 'post'
     | 'tower'
@@ -290,6 +307,11 @@ export interface WorldPlace {
    * `lighthouse` on, they have no inside.
    */
   items?: WorldItem[];
+  /**
+   * For more than fits in a small building. Whoever visits goes in, and walks along all of the
+   * items from one area to the next. Areas without items are left out.
+   */
+  areas?: WorldArea[];
 }
 
 /**

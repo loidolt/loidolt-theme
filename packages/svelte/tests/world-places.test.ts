@@ -52,6 +52,7 @@ const roomy: WorldPlace['kind'][] = [
   'firehouse',
   'dome',
   'stable',
+  'fitness',
 ];
 const placeOf = (kind: WorldPlace['kind'], count: number): WorldPlace => ({
   id: kind,

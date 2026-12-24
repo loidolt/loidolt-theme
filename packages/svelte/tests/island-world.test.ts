@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
 import { createTerrain } from '../src/lib/terrain.js';
 import type { WorldIsland, WorldPlace } from '../src/lib/types.js';
-import { findSpots, isInside, readLoops } from '../src/lib/world-stage.js';
+import { isInside, readLoops } from '../src/lib/world-relief.js';
+import { findSpots } from '../src/lib/world-stage.js';
 
 afterEach(cleanup);
 

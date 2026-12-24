@@ -5,7 +5,8 @@ import type { WorldPlace } from '../src/lib/types.js';
 import { bake, moving, stillParts } from '../src/lib/world-bake.js';
 import { cutSheets, sheetTop } from '../src/lib/world-land.js';
 import { bedOf, headingAt, pathFinder, PACE, ribbon } from '../src/lib/world-paths.js';
-import { findSpots, readLoops } from '../src/lib/world-stage.js';
+import { readLoops } from '../src/lib/world-relief.js';
+import { findSpots } from '../src/lib/world-stage.js';
 import { THEMES, TINTS } from '../src/lib/world-themes.js';
 import { trailsTo } from '../src/lib/world-trails.js';
 

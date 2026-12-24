@@ -2,13 +2,23 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { observeColorScheme } from '../token-colors.svelte.js';
-  import type { WorldIsland, WorldLocation, WorldVehicle, WorldWeather } from '../types.js';
+  import type {
+    WorldIsland,
+    WorldLocation,
+    WorldPlace,
+    WorldVehicle,
+    WorldWeather,
+  } from '../types.js';
   import { cx } from '../utils.js';
+  import type { WorldHall } from '../world-hall.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
+  import { MOST_ITEMS } from '../world-places.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
+  import { planHall } from '../world-hall-plan.js';
+  import IslandWorldHall from '../internal/IslandWorldHall.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import Spinner from './Spinner.svelte';
 
@@ -74,6 +84,8 @@
 
   let status = $state<'loading' | 'ready' | 'error'>('loading');
   let stage = $state.raw<WorldStage | null>(null);
+  /** The inside of a place with areas, while someone is in it. */
+  let hall = $state.raw<WorldHall | null>(null);
   let labels = $state<HTMLElement | null>(null);
   let overlay = $state<HTMLElement | null>(null);
   let heading = $state<HTMLElement | null>(null);
@@ -102,6 +114,10 @@
     return { island, place, item };
   });
   const island = $derived(found.island);
+  /** A place that people go into, rather than one that opens up. */
+  const walkIn = $derived(
+    found.place?.areas?.length && found.place.items?.length ? found.place : null
+  );
   const islandStops = $derived(
     islands.map(({ id, name, description }): Stop => ({ path: id, name, description }))
   );
@@ -112,8 +128,14 @@
       description,
     }))
   );
+  /** In a hall, in the order in which people walk past them. */
+  const itemsInside = $derived.by(() => {
+    const items = found.place?.items ?? [];
+    if (!walkIn) return items;
+    return planHall(items, walkIn.areas!).spots.map(({ index }) => items[index]);
+  });
   const itemStops = $derived(
-    (found.place?.items ?? []).map(({ id, label, description }): Stop => ({
+    itemsInside.map(({ id, label, description }): Stop => ({
       path: `${island!.id}/${found.place!.id}/${id}`,
       name: label,
       description,
@@ -136,8 +158,8 @@
   );
   /** The island that an open page belongs to. */
   const around = $derived({ path: island?.id ?? null, name: island?.name ?? allLabel });
-  /** Labels in the picture: what lies ahead first, then what is beside it. */
-  const ahead = $derived(!path ? islandStops : found.place ? itemStops : placeStops);
+  /** Labels in the picture: what lies ahead first, then what is beside it. In a hall, it has them. */
+  const ahead = $derived(!path ? islandStops : walkIn ? [] : found.place ? itemStops : placeStops);
   const beside = $derived(
     (found.place ? placeStops : island ? islandStops : []).filter(
       (each) => each.path !== path && !path?.startsWith(`${each.path}/`)
@@ -170,12 +192,30 @@
     },
   });
   $effect(() => stage?.inspect(Boolean(inspected)));
+  /** What people see: the islands, or the hall that covers them. */
+  const view = $derived(hall ?? stage);
+  $effect(() => {
+    const covered = hall && stage;
+    if (!covered) return;
+    covered.setPace(0);
+    return () => covered.setPace(Infinity);
+  });
   let sheet = $state<HTMLElement | null>(null);
   /** The part of the picture above a page on a narrow screen. */
   let strip = $state<HTMLElement | null>(null);
 
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
   const content = $derived(JSON.stringify([islands, location]));
+  /** On the islands, a hall is a building like any other, with a few plain things behind its door. */
+  const outside = (each: WorldPlace): WorldPlace =>
+    each.areas?.length && each.items
+      ? {
+          ...each,
+          items: each.items
+            .slice(0, MOST_ITEMS)
+            .map(({ model: _model, poster: _poster, image: _image, ...item }) => item),
+        }
+      : each;
   const mount = (node: HTMLDivElement) => {
     void content;
     return untrack(() => build(node));
@@ -190,7 +230,7 @@
     status = 'loading';
     paused = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     createWorldStage(node, {
-      islands,
+      islands: islands.map((each) => ({ ...each, places: each.places.map(outside) })),
       labels: () => labels,
       location,
       calm: paused,
@@ -291,7 +331,7 @@
     const quiet = first || open;
     shown = next;
     hovered = null;
-    stage.visit(next);
+    stage.visit(untrack(() => (walkIn ? `${found.island!.id}/${walkIn.id}` : next)));
     if (vehicle && next) {
       // Ashore. The boat or the plane waits at the dock.
       vehicle = null;
@@ -339,7 +379,7 @@
   const ASIDE = 30;
   /** Makes room for the page, and stops drawing what it covers. */
   $effect(() => {
-    const drawn = stage;
+    const drawn = view;
     const page = sheet;
     if (!drawn) return;
     if (!open || !page || !strip) return drawn.setPace(Infinity);
@@ -453,12 +493,12 @@
 
   /** Tells the stage what covers the picture, so that it centres things in the rest of it. */
   const measure = (node: HTMLElement) => {
-    const drawn = stage;
+    const drawn = view;
     if (!drawn) return;
     const read = () => {
       if (open) return;
       const { left, top, width, height } = node.getBoundingClientRect();
-      const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
+      const boxes = [...ref!.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
         const box = each.getBoundingClientRect();
         if (box.width === 0) return [];
         return { each, box: [box.left - left, box.top - top, box.right - left, box.bottom - top] };
@@ -482,12 +522,14 @@
     const watch = () => {
       sizes.disconnect();
       sizes.observe(node);
-      for (const each of node.querySelectorAll('[data-covers]')) sizes.observe(each);
+      for (const each of ref!.querySelectorAll('[data-covers]')) sizes.observe(each);
       read();
     };
     watch();
     const parts = new MutationObserver(watch);
     parts.observe(node, { childList: true });
+    // The ways out of a hall lie beside the overlay.
+    parts.observe(ref!, { childList: true });
     return () => {
       sizes.disconnect();
       parts.disconnect();
@@ -604,6 +646,24 @@
       }}
       {@attach mount}
     ></div>
+  {/if}
+  {#if walkIn && status === 'ready' && !asleep}
+    {#key `${island!.id}/${walkIn.id}`}
+      <IslandWorldHall
+        bind:hall
+        bind:hovered
+        place={walkIn}
+        tint={island!.tint}
+        base={`${island!.id}/${walkIn.id}`}
+        item={found.item?.id ?? null}
+        calm={paused}
+        quiet={open}
+        {keys}
+        {hrefFor}
+        ongo={(next) => go(next)}
+        onannounce={(words) => (announced = words)}
+      />
+    {/key}
   {/if}
   <a
     bind:this={guide}
@@ -799,82 +859,84 @@
         </div>
       {/if}
 
-      <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
-        {#if !driving}
-          <IconButton label="Turn left" onclick={() => stage?.turn(-TURN)}>
-            {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+      {#if !walkIn}
+        <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
+          {#if !driving}
+            <IconButton label="Turn left" onclick={() => stage?.turn(-TURN)}>
+              {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+            </IconButton>
+            <IconButton label="Turn right" onclick={() => stage?.turn(TURN)}>
+              {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+            </IconButton>
+          {/if}
+          <IconButton label="Zoom in" onclick={() => stage?.zoom(1.35)}>
+            {@render icon('M5 12h14M12 5v14')}
           </IconButton>
-          <IconButton label="Turn right" onclick={() => stage?.turn(TURN)}>
-            {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+          <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
+            {@render icon('M5 12h14')}
           </IconButton>
-        {/if}
-        <IconButton label="Zoom in" onclick={() => stage?.zoom(1.35)}>
-          {@render icon('M5 12h14M12 5v14')}
-        </IconButton>
-        <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
-          {@render icon('M5 12h14')}
-        </IconButton>
-        {#if !driving}
-          <IconButton label="Reset the view" onclick={() => stage?.reset()}>
-            {@render icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5')}
-          </IconButton>
-        {/if}
-      </div>
+          {#if !driving}
+            <IconButton label="Reset the view" onclick={() => stage?.reset()}>
+              {@render icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5')}
+            </IconButton>
+          {/if}
+        </div>
 
-      <!-- The conditions, and everything that has to do with them. -->
-      <div class="ldt-world__conditions" data-covers="top">
-        {#if location || weather || trying}
-          <p>
-            <span role="status"
-              >{#if trying}Preview: {trying}{/if}</span
-            >
-            {#if !trying}
-              {#if location}{location.name}{#if time}, {time}{/if}.{/if}
-              {#if weather}
-                <span class="ldt-world__summary">{weather.summary}.</span>
-                {#if weather.source}
-                  <a href={weather.source.href}>Weather by {weather.source.name}</a>
+        <!-- The conditions, and everything that has to do with them. -->
+        <div class="ldt-world__conditions" data-covers="top">
+          {#if location || weather || trying}
+            <p>
+              <span role="status"
+                >{#if trying}Preview: {trying}{/if}</span
+              >
+              {#if !trying}
+                {#if location}{location.name}{#if time}, {time}{/if}.{/if}
+                {#if weather}
+                  <span class="ldt-world__summary">{weather.summary}.</span>
+                  {#if weather.source}
+                    <a href={weather.source.href}>Weather by {weather.source.name}</a>
+                  {/if}
                 {/if}
               {/if}
-            {/if}
-          </p>
-        {/if}
-        <div class="ldt-world__buttons">
-          {#if trying}
-            <Button size="sm" variant="ghost" onclick={live}>
-              {location || weather ? 'Back to live' : 'Back'}
-            </Button>
+            </p>
           {/if}
-          <IconButton
-            label="Next time of day"
-            size="sm"
-            onclick={() => (trial = { ...trial, time: stage?.pass() })}
-            bind:ref={later}
-          >
-            {@render icon('M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10')}
-          </IconButton>
-          <IconButton
-            label="Next weather"
-            size="sm"
-            onclick={() =>
-              (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
-          >
-            {@render icon(
-              'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
-            )}
-          </IconButton>
-          <IconButton
-            label={paused ? 'Play motion' : 'Pause motion'}
-            size="sm"
-            onclick={() => {
-              paused = !paused;
-              stage?.setCalm(paused);
-            }}
-          >
-            {@render icon(paused ? 'M8 5v14l11-7z' : 'M9 5v14M15 5v14')}
-          </IconButton>
+          <div class="ldt-world__buttons">
+            {#if trying}
+              <Button size="sm" variant="ghost" onclick={live}>
+                {location || weather ? 'Back to live' : 'Back'}
+              </Button>
+            {/if}
+            <IconButton
+              label="Next time of day"
+              size="sm"
+              onclick={() => (trial = { ...trial, time: stage?.pass() })}
+              bind:ref={later}
+            >
+              {@render icon('M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10')}
+            </IconButton>
+            <IconButton
+              label="Next weather"
+              size="sm"
+              onclick={() =>
+                (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
+            >
+              {@render icon(
+                'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
+              )}
+            </IconButton>
+            <IconButton
+              label={paused ? 'Play motion' : 'Pause motion'}
+              size="sm"
+              onclick={() => {
+                paused = !paused;
+                stage?.setCalm(paused);
+              }}
+            >
+              {@render icon(paused ? 'M8 5v14l11-7z' : 'M9 5v14M15 5v14')}
+            </IconButton>
+          </div>
         </div>
-      </div>
+      {/if}
     {/if}
   </div>
   {#if reading}
@@ -882,16 +944,16 @@
     {#if inspected && status === 'ready'}
       <div class="ldt-world__inspect" role="group" aria-label={`Look at ${found.item?.label}`}>
         <p>Drag to turn it</p>
-        <IconButton label="Turn it left" onclick={() => stage?.turn(-TURN)}>
+        <IconButton label="Turn it left" onclick={() => view?.turn(-TURN)}>
           {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
         </IconButton>
-        <IconButton label="Turn it right" onclick={() => stage?.turn(TURN)}>
+        <IconButton label="Turn it right" onclick={() => view?.turn(TURN)}>
           {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
         </IconButton>
-        <IconButton label="Come closer" onclick={() => stage?.zoom(1.35)}>
+        <IconButton label="Come closer" onclick={() => view?.zoom(1.35)}>
           {@render icon('M5 12h14M12 5v14')}
         </IconButton>
-        <IconButton label="Step back" onclick={() => stage?.zoom(1 / 1.35)}>
+        <IconButton label="Step back" onclick={() => view?.zoom(1 / 1.35)}>
           {@render icon('M5 12h14')}
         </IconButton>
       </div>
