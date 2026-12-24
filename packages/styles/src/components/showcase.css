@@ -2043,7 +2043,7 @@
     flex: none;
     width: calc(100% + var(--loidolt-space-3) + var(--ldt-beside));
     margin-inline-start: calc(-1 * var(--loidolt-space-3) - var(--ldt-beside));
-    border-radius: inherit;
+    border-radius: var(--loidolt-radius-control);
     background: var(--ldt-water);
   }
 }
