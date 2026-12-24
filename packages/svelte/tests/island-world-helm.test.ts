@@ -22,8 +22,11 @@ const { stage, sea } = vi.hoisted(() => ({
     steer: vi.fn(),
     reading: vi.fn((): PlaneReading | null => null),
     log: vi.fn((): BoatReading | null => null),
+    cove: vi.fn(() => 'arm-1'),
+    darkness: vi.fn(() => 0.25),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
+    setDay: vi.fn(),
     live: vi.fn(),
     setWeather: vi.fn(),
     hear: vi.fn((): Heard => ({}) as Heard),
@@ -31,6 +34,7 @@ const { stage, sea } = vi.hoisted(() => ({
   } satisfies WorldStage,
   sea: {
     onnear: (_island: string | null) => {},
+    ondock: (_island: string) => {},
     onpick: (_path: string | null) => {},
     ondrift: (_path: string | null) => {},
   },
@@ -129,6 +133,32 @@ describe('getting around IslandWorld', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('status').map((each) => each.textContent)).toContain('Ann')
     );
+  });
+
+  it('keeps whoever logs a trip up to date, until they leave the helm', async () => {
+    const [ontravel, ondock] = [vi.fn(), vi.fn()];
+    render(IslandWorld, { ...props, ontravel, ondock });
+    const start = await screen.findByRole('button', { name: 'Sail the boat' });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const wind = { angle: 1, speed: 6 };
+    stage.log.mockReturnValue({ speed: -5, motor: false, hoist: 1, wind, caught: false });
+    await fireEvent.click(start);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(ontravel).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        vehicle: 'boat',
+        near: null,
+        cove: 'arm-1',
+        night: 0.25,
+        motor: false,
+      })
+    );
+    expect(ontravel.mock.lastCall![0].speed).toBeCloseTo(4.05);
+    sea.ondock('ann');
+    expect(ondock).toHaveBeenCalledWith('ann', 'boat');
+    await fireEvent.click(screen.getByRole('button', { name: 'Stop sailing' }));
+    expect(ontravel).toHaveBeenLastCalledWith(null);
+    stage.log.mockReturnValue(null);
   });
 
   it('goes one step out on Escape', async () => {

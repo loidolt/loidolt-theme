@@ -1,8 +1,14 @@
-import { createTerrain } from './terrain.js';
 import { createBreather } from './breather.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
-import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
+import type {
+  WorldHoliday,
+  WorldIsland,
+  WorldItem,
+  WorldLocation,
+  WorldPlace,
+  WorldVehicle,
+} from './types.js';
 import { BOAT } from './world-boat.js';
 import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
 import { cloth, createMist, createSmoke, createStreaks, stream, sway } from './world-blown.js';
@@ -17,6 +23,14 @@ import {
   type Cover,
   type Flat,
 } from './world-land.js';
+import {
+  createFireworks,
+  createSparkle,
+  decorate,
+  type Nook,
+  type Yard,
+} from './world-holidays.js';
+import { buildSign, newsOf } from './world-news.js';
 import { bake, stillParts, type Baked } from './world-bake.js';
 import {
   bedOf,
@@ -51,15 +65,29 @@ import {
   type PlaceKit,
 } from './world-places.js';
 import { createFloat, type Hull } from './world-float.js';
+import { createGrowth, frost, inGrove, type Root } from './world-growth.js';
 import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
 import type { Heard } from './world-sound.js';
 import { shoreMapInSteps } from './world-shore.js';
-import { mergeParts } from './world-merge.js';
+import { prepareModel } from './world-models.js';
+import { area, buildRelief, chartOf, isInside, SPAN, type Point } from './world-charts.js';
 import { createPace, guessQuality } from './world-quality.js';
 import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
+import {
+  dayAt,
+  hasFireworks,
+  holidayOn,
+  laterOn,
+  mixSeasons,
+  seasonAt,
+  tintGrass,
+  tintSnow,
+  tintWoods,
+  type Season,
+} from './world-seasons.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { cutFromSheets, FINISHES, finishWith, partsOf, type Finish } from './world-finish.js';
 import { THEMES, TINTS, type Standing, type Theme } from './world-themes.js';
@@ -89,6 +117,8 @@ export interface WorldStageOptions {
   calm: boolean;
   /** Whose time of day it is. Without one, time passes as someone travels. */
   location?: WorldLocation | null;
+  /** The holidays that people decorate for here. Without a `location` nobody knows the date. */
+  holidays?: WorldHoliday[];
   /** Someone picked something, or the space around it, which leads back out. */
   onpick: (path: string | null) => void;
   /** Someone moved the view until it was of something else. It is there already. */
@@ -134,6 +164,10 @@ export interface WorldStage {
   reading(): PlaneReading | null;
   /** What there is to know at the helm of the boat. */
   log(): BoatReading | null;
+  /** `id` of the cove along the shore that the boat or the plane is in. */
+  cove(): string | null;
+  /** How dark it is, from 0 by day to 1 in the dead of night. */
+  darkness(): number;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -141,17 +175,14 @@ export interface WorldStage {
   hear(): Heard;
   /** Moves on to the next time of day, stays there, and says what it is called. */
   pass(): string;
-  /** Goes back to the time it really is. */
+  /** Shows another day of the year at the same hour, or with `null` the one that it is. */
+  setDay(time: number | null): void;
+  /** Goes back to the time and the day it really is. */
   live(): void;
   recolor(): void;
   destroy(): void;
 }
 
-type Point = [number, number];
-
-/** The contour drawing's own units, and how many world units a small island's square covers. */
-const DRAWING = 1000;
-const SPAN = 20;
 /** How large a millimetre of an island's own models is: a car is as long as a door is high. */
 const PART_SCALE = 0.0253;
 /** How long an island waits for them before it does without. */
@@ -173,6 +204,10 @@ const FIELD_OF_VIEW = 34;
 const NEAR = 110;
 /** From behind the plane: wide and close, so that the water rushes by instead of standing still. */
 const FLYING_VIEW = 52;
+/** Seconds for one season to turn into another that someone wants to see. */
+const RIPENING = 1.6;
+/** Where nothing grows that follows the seasons: the moon, and toys. */
+const BARREN = new Set<WorldIsland['theme']>(['cosmos', 'toytown', 'plywood']);
 /** Extra water between neighbouring islands. */
 const CHANNEL = 90;
 /** How far the way out from a dock is free of rocks: what the plane needs to take off and climb out. */
@@ -198,6 +233,8 @@ const TAXI = 2.9;
 const LEVELLING = 3;
 /** How high the land lies where the dock comes ashore: just under its planks. */
 const ASHORE = 0.4;
+/** Up to where the plane counts as being in a cove, not over it. */
+const COVE_TOP = 1;
 /** Up to where it has its landing lights on. */
 const LANDING = 22;
 const BUOY: Hull = { length: 0.4, beam: 0.4, heave: 6, pitch: 3.6, roll: 3.6, steady: 0.14 };
@@ -215,48 +252,6 @@ function randomFrom(seed: string): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-/** Reads the closed `M … Q … Z` loops `createTerrain` writes, centred and in world units. */
-export function readLoops(path: string, span = SPAN): Point[][] {
-  const scale = span / DRAWING;
-  const at = (x: number, y: number): Point => [
-    (x - DRAWING / 2) * scale,
-    (y - DRAWING / 2) * scale,
-  ];
-  return path
-    .split('Z')
-    .filter(Boolean)
-    .map((loop) => {
-      const numbers = loop.match(/-?\d+(\.\d+)?/g)!.map(Number);
-      let from: Point = [numbers[0], numbers[1]];
-      const points: Point[] = [];
-      for (let index = 2; index + 3 < numbers.length; index += 4) {
-        const [cx, cy, x, y] = numbers.slice(index, index + 4);
-        points.push(at(from[0] * 0.25 + cx * 0.5 + x * 0.25, from[1] * 0.25 + cy * 0.5 + y * 0.25));
-        points.push(at(x, y));
-        from = [x, y];
-      }
-      return points;
-    });
-}
-
-export function isInside(loops: Point[][], x: number, y: number): boolean {
-  let inside = false;
-  for (const loop of loops) {
-    for (let index = 0, last = loop.length - 1; index < loop.length; last = index, index += 1) {
-      const [ax, ay] = loop[index];
-      const [bx, by] = loop[last];
-      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
-    }
-  }
-  return inside;
-}
-
-const area = (loop: Point[]) =>
-  loop.reduce((sum, [x, y], index) => {
-    const [nextX, nextY] = loop[(index + 1) % loop.length];
-    return sum + x * nextY - nextX * y;
-  }, 0) / 2;
 
 export interface Spot {
   x: number;
@@ -402,7 +397,7 @@ export function findSpots(
  * Paints the scene uses, as CSS, so presets reach into the world too. The base colours rather than
  * the roles: a wall is the same red at night, there is only less light on it.
  */
-const PAINTS = {
+export const PAINTS = {
   paper: 'color-mix(in srgb, var(--loidolt-color-panel) 88%, var(--loidolt-color-sequential-3))',
   ink: 'color-mix(in srgb, var(--loidolt-color-deep) 86%, var(--loidolt-color-info))',
   accent: 'color-mix(in srgb, var(--loidolt-color-orange) 34%, var(--loidolt-color-sequential-5))',
@@ -566,6 +561,16 @@ export async function createWorldStage(
   let wanted = moment;
   /** Someone looks at another time of day than it is. */
   let held = false;
+  /** And this much later in the year than it is, in whole days. */
+  let later = 0;
+  let season = seasonAt(moment, place.latitude);
+  /** The one it is turning from, and how far along it is: 0 to 1. */
+  let earlier = season;
+  let ripened = 1;
+  /** What the land wears, which follows in steps because it takes longer to change. */
+  let worn: Season = season;
+  /** From this height up the mountains are white. */
+  const snowFrom = { value: 0 };
   /** The weather there is now, on its way to the one that was asked for. */
   const weather: Weather = { ...FAIR };
   let forecast: Weather | null = null;
@@ -578,16 +583,14 @@ export async function createWorldStage(
       probe.className = palette ? `ldt-terrain--${palette}` : '';
       probe.style.color = css;
       target.color.set((normalizeColor(getComputedStyle(probe).color) ?? '#888888').slice(0, 7));
+      meadows.get(target)?.copy(target.color);
     }
-    shore.paint(
-      GROUNDS.map((ground) => {
-        probe.className = 'ldt-terrain--moss';
-        probe.style.color = SHORE[ground];
-        const color = normalizeColor(getComputedStyle(probe).color) ?? '#888888';
-        return new THREE.Color(color.slice(0, 7));
-      })
-    );
-    for (const each of baked) each.recolor();
+    GROUNDS.forEach((ground) => {
+      probe.className = 'ldt-terrain--moss';
+      probe.style.color = SHORE[ground];
+      const color = normalizeColor(getComputedStyle(probe).color) ?? '#888888';
+      banks[ground].set(color.slice(0, 7));
+    });
     probe.style.color = PAINTS.foam;
     foam.set((normalizeColor(getComputedStyle(probe).color) ?? '#eeeeee').slice(0, 7));
     probe.remove();
@@ -596,7 +599,115 @@ export async function createWorldStage(
       scheme = next;
       if (!location) moment = wanted = arrival(next);
     }
+    dress();
     light();
+  }
+
+  /** Everything that grass covers, with its colour in high summer. */
+  const meadows = new Map<any, any>();
+  const banks = Object.fromEntries(GROUNDS.map((ground) => [ground, new THREE.Color()])) as Record<
+    (typeof GROUNDS)[number],
+    any
+  >;
+  /** Puts the colours of the season on the land. */
+  function dress() {
+    worn = season;
+    for (const [target, base] of meadows) tintGrass(target.color.copy(base), season);
+    const copy = (ground: keyof typeof banks) => banks[ground].clone();
+    shore.paint(
+      GROUNDS.map((ground) => {
+        if (ground === 'grass') return tintGrass(copy(ground), season);
+        if (ground === 'wood') return tintWoods(copy(ground), season);
+        return ground === 'snow' ? tintSnow(copy(ground), banks.rock, season) : copy(ground);
+      })
+    );
+    for (const each of baked) each.recolor();
+    ripen();
+    shadows = dirty = true;
+  }
+  /** What takes no work, and so can change in every frame. */
+  function ripen() {
+    snowFrom.value = season.snowLine * waters.highest;
+    growth.grow(season);
+    dirty = true;
+  }
+  /** Goes along with the days. */
+  function age(seconds: number) {
+    const due = seasonAt(moment + later, place.latitude);
+    if (ripened < 1) {
+      ripened = calm ? 1 : Math.min(1, ripened + seconds / RIPENING);
+      season = mixSeasons(earlier, due, ripened * ripened * (3 - 2 * ripened));
+      ripen();
+    } else season = due;
+    const apart = (Object.keys(due) as Array<keyof Season>).reduce(
+      (most, key) => Math.max(most, Math.abs(season[key] - worn[key])),
+      0
+    );
+    if (apart > (ripened < 1 ? 0.12 : 0.01)) dress();
+  }
+
+  function setDay(time: number | null) {
+    const next = time === null ? 0 : laterOn(time, moment, location?.timeZone);
+    if (next === later) return;
+    later = next;
+    [earlier, ripened] = [season, 0];
+    light();
+  }
+
+  // ---------- Holidays ----------
+  const kept = location ? (options.holidays ?? []) : [];
+  let holiday: WorldHoliday | null = null;
+  let party: { group: any; sparkle: ReturnType<typeof createSparkle> | null; done: Baked } | null =
+    null;
+  /** Fireworks go up tonight, as soon as it is dark. */
+  let festive = false;
+  let today = NaN;
+  /** Puts out what belongs to the day, and takes away what doesn't. */
+  function celebrate() {
+    if (!location || kept.length === 0) return;
+    // Dates only change by the hour, wherever it is.
+    const hour = Math.floor((moment + later) / 900_000);
+    if (hour === today) return;
+    today = hour;
+    const day = dayAt(moment + later, location.timeZone);
+    const next = holidayOn(day, kept);
+    festive = hasFireworks(next, day);
+    if (next === holiday) return;
+    // Both have the same decorations.
+    const alike = [next, holiday].every((each) => each === 'christmas' || each === 'new-year');
+    holiday = next;
+    if (alike) return;
+    if (party) {
+      party.group.removeFromParent();
+      party.done.mesh.geometry.dispose();
+      party.sparkle?.points.geometry.dispose();
+      party.sparkle?.points.material.dispose();
+      baked.splice(baked.indexOf(party.done), 1);
+      party = null;
+    }
+    if (next) {
+      const surface = (css: string) => {
+        const made = material(css);
+        made.color.set(css);
+        return made;
+      };
+      const parts = { THREE, surface, bark: paint('bark'), leaf: paint('leaf'), pine };
+      const { group: made, lights } = decorate(parts, next, yards);
+      const group = new THREE.Group();
+      const all = stillParts(made, plain);
+      const done = bake(THREE, all, made, material('white', undefined, true));
+      for (const { geometry } of all) geometry.dispose();
+      done.recolor();
+      done.mesh.castShadow = true;
+      done.mesh.raycast = () => {};
+      baked.push(done);
+      const sparkle = lights.length ? createSparkle(THREE, lights, sky.uniforms.time) : null;
+      group.add(done.mesh);
+      if (sparkle) group.add(sparkle.points);
+      scene.add(group);
+      party = { group, sparkle, done };
+    }
+    shadows = dirty = true;
   }
 
   /** The colour of rain and snow in this light. */
@@ -606,7 +717,7 @@ export async function createWorldStage(
   /** Puts the light of the moment on everything. */
   function light() {
     lit = moment;
-    sky.set({ ...heavensAt(moment, place.latitude, place.longitude), ...weather });
+    sky.set({ ...heavensAt(moment + later, place.latitude, place.longitude), ...weather });
     covered.value = weather.snowCover;
     const { now: there } = sky;
     air.color.copy(there.air);
@@ -642,52 +753,6 @@ export async function createWorldStage(
   const { lamp, glow, signal, spill } = lamps;
   /** Where smoke comes out. */
   const mouths: any[] = [];
-
-  function chart(seed: string, levels: number, span: number, detail: number) {
-    const terrain = createTerrain({
-      seed,
-      levels,
-      width: DRAWING,
-      height: DRAWING,
-      detail,
-      spread: 0.37,
-    });
-    return terrain.layers.map((path) => readLoops(path, span));
-  }
-
-  /** A small relief of cut sheets, for something that has no picture. */
-  function stack(seed: string, palette: string, levels: number, span: number, detail: number) {
-    const layers = chart(seed, levels, span, detail);
-    const group = new THREE.Group();
-    const step = (STEP * span) / SPAN;
-    layers.forEach((loops, index) => {
-      const outward = Math.sign(
-        area(
-          loops.reduce((a, b) => (Math.abs(area(a)) > Math.abs(area(b)) ? a : b), loops[0] ?? [])
-        )
-      );
-      const vectors = (loop: Point[]) => loop.map(([x, y]) => new THREE.Vector2(x, -y));
-      const lands = loops.filter((loop) => Math.sign(area(loop)) === outward);
-      const lakes = loops.filter((loop) => Math.sign(area(loop)) !== outward);
-      const shapes = lands.map((land) => {
-        const shape = new THREE.Shape(vectors(land));
-        for (const lake of lakes) {
-          if (isInside([land], ...lake[0])) shape.holes.push(new THREE.Path(vectors(lake)));
-        }
-        return shape;
-      });
-      const geometry = new THREE.ExtrudeGeometry(shapes, { depth: step, bevelEnabled: false });
-      geometry.rotateX(-Math.PI / 2);
-      const land = mesh(
-        geometry,
-        material(`var(--ldt-land-${index + 1})`, palette),
-        0,
-        index * step
-      );
-      group.add(land);
-    });
-    return group;
-  }
 
   const loader = new THREE.TextureLoader();
   function picture(src: string, ready: (texture: any) => void) {
@@ -745,7 +810,7 @@ export async function createWorldStage(
     signal,
     spill,
     picture,
-    relief: stack,
+    relief: (...asked) => buildRelief(THREE, { mesh, material }, ...asked),
     fabric,
     vanes,
     mouths,
@@ -777,12 +842,28 @@ export async function createWorldStage(
   /** What goes on by itself on an island, for as long as someone is near enough to see it. */
   const lively: Array<{ x: number; z: number; step: (clock: number) => void }> = [];
 
+  /** What follows the seasons, all over the world. It has luck of its own, or the rest would move. */
+  const aspens: Root[] = [];
+  const flowers: Root[] = [];
+  const pines: Yard['pines'] = [];
+  const yards: Yard[] = [];
+  const chance = randomFrom('growth');
+  const rootAt = (x: number, y: number, z: number, size = 1): Root => ({
+    x,
+    y,
+    z,
+    size: size * (0.8 + chance() * 0.45),
+    own: chance(),
+  });
+
   /** Puts shaped land into a group, and a little unevenness into its colours. */
   function settle(
     group: any,
     faces: Record<Cover, number[]>,
     covers: Record<Cover, string>,
     random: () => number,
+    /** Where wildflowers can come up. */
+    open: ((x: number, z: number) => boolean) | null,
     finish?: Finish
   ) {
     for (const [cover, points] of Object.entries(faces) as Array<[Cover, number[]]>) {
@@ -797,33 +878,56 @@ export async function createWorldStage(
       }
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
       geometry.computeVertexNormals();
-      group.add(mesh(geometry, material(covers[cover], undefined, true, false, finish)));
+      const surface = material(covers[cover], undefined, true, false, finish);
+      group.add(mesh(geometry, surface));
+      if (!open || (cover !== 'grass' && cover !== 'top')) continue;
+      meadows.set(surface, new THREE.Color());
+      for (let index = 0; index < points.length; index += 9) {
+        const [x, y, z] = [0, 1, 2].map(
+          (axis) => (points[index + axis] + points[index + 3 + axis] + points[index + 6 + axis]) / 3
+        );
+        const level = Math.min(points[index + 1], points[index + 4], points[index + 7]);
+        if (y - level > 0.12 || chance() > 0.09 || !open(x, z)) continue;
+        flowers.push(rootAt(x + group.position.x, y, z + group.position.z));
+      }
     }
   }
   function plant(
     group: any,
     spots: Array<{ x: number; y: number; z: number }>,
-    random: () => number
+    random: () => number,
+    mixed = true
   ) {
     const needles = new THREE.InstancedMesh(pine.needles, needle, spots.length);
     const trunks = new THREE.InstancedMesh(pine.trunk, paint('bark'), spots.length);
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const tone = new THREE.Color();
-    spots.forEach(({ x, y, z }, at) => {
+    let at = 0;
+    spots.forEach(({ x, y, z }) => {
       const scale = 0.7 + random() * 0.85;
       turn.setFromEuler(
         new THREE.Euler((random() - 0.5) * 0.12, random() * 6, (random() - 0.5) * 0.12)
       );
+      const tall = scale * (0.95 + random() * 0.45);
       matrix.compose(
         new THREE.Vector3(x, y - 0.05, z),
         turn,
-        new THREE.Vector3(scale, scale * (0.95 + random() * 0.45), scale)
+        new THREE.Vector3(scale, tall, scale)
       );
+      tone.setScalar(0.72 + random() * 0.5);
+      const [worldX, worldZ] = [x + group.position.x, z + group.position.z];
+      if (mixed && inGrove(worldX, worldZ)) {
+        aspens.push(rootAt(worldX, y, worldZ));
+        return;
+      }
       needles.setMatrixAt(at, matrix);
       trunks.setMatrixAt(at, matrix);
-      needles.setColorAt(at, tone.setScalar(0.72 + random() * 0.5));
+      needles.setColorAt(at, tone);
+      pines.push({ x: worldX, y: y - 0.05, z: worldZ, wide: scale, tall });
+      at += 1;
     });
+    needles.count = trunks.count = at;
     needles.castShadow = needles.receiveShadow = trunks.castShadow = true;
     group.add(needles, trunks);
   }
@@ -1102,12 +1206,20 @@ export async function createWorldStage(
       heightAt = groundAt = cut.heightAt;
     } else {
       const land = shapeLand(levelAt, span, step, flats, random, theme.land);
+      const clear = [
+        ...standing,
+        ...[...paths.values()].flat().map(({ x, z }) => ({ x, z, radius: 0.6 })),
+        { ...landing, radius: 1.4 },
+      ];
       settle(
         group,
         land.faces,
         theme.covers ?? COVERS[island.palette ?? 'warm'],
         random,
-        theme.finish
+        BARREN.has(island.theme)
+          ? null
+          : (x, z) => clear.every((each) => Math.hypot(each.x - x, each.z - z) > each.radius),
+        theme.ground ?? theme.finish
       );
       heightAt = land.heightAt;
       groundAt = theme.furnish ? surfaceOf(Object.values(land.faces), span * 1.12) : heightAt;
@@ -1227,6 +1339,7 @@ export async function createWorldStage(
         places: standing.slice(0, spots.length).map(toStand),
         path: (id) => paths.get(id)!,
         groundAt,
+        at: (seat) => placed(seat, frame),
         scatter(count, gap, fits = () => true) {
           const open: Array<{ x: number; y: number; z: number }> = [];
           for (let attempt = 0; attempt < count * 30 && open.length < count; attempt += 1) {
@@ -1304,9 +1417,51 @@ export async function createWorldStage(
               (off) => Math.abs(heightAt(x + off, z + off) - y) < (theme.land?.lift ? 0.6 : 0.35)
             )
           ),
-        random
+        random,
+        !BARREN.has(island.theme)
       );
     scene.add(group);
+    {
+      const { x: homeX, z: homeZ } = group.position;
+      const stands = standing.slice(0, spots.length);
+      const trails = [...paths.values()].flat();
+      const high = (x: number, z: number) => heightAt(x - homeX, z - homeZ);
+      /** Level ground beside the inner end of the dock, clear of trails. */
+      const nook = (): Nook | null => {
+        for (const inland of [0.75, 1.1, 1.5, 2, 2.5]) {
+          for (const off of [1.1, 1.35, 1.7]) {
+            const x = outX * (shore - inland) - outZ * off;
+            const z = outZ * (shore - inland) + outX * off;
+            const y = heightAt(x, z);
+            const even = [0.3, -0.3].every(
+              (step) =>
+                Math.abs(heightAt(x + step, z) - y) < 0.2 &&
+                Math.abs(heightAt(x, z + step) - y) < 0.2
+            );
+            if (y < 0.25 || !even) continue;
+            if (stands.some((each) => Math.hypot(each.x - x, each.z - z) < each.radius + 0.4))
+              continue;
+            if (trails.some((each) => Math.hypot(each.x - x, each.z - z) < 0.8)) continue;
+            return { x: x + homeX, y, z: z + homeZ, turn: Math.PI / 2 - dockAngle };
+          }
+        }
+        return null;
+      };
+      const away = (tree: { x: number; z: number }) =>
+        Math.hypot(tree.x - homeX - landing.x, tree.z - homeZ - landing.z);
+      yards.push({
+        dock,
+        corner: nook(),
+        doors: spots.map((spot, at) => ({
+          x: doors[at].x + homeX,
+          y: high(doors[at].x + homeX, doors[at].z + homeZ),
+          z: doors[at].z + homeZ,
+          turn: facing(spot),
+        })),
+        pines: pines.splice(0).sort((one, other) => away(one) - away(other)),
+        heightAt: high,
+      });
+    }
     const top = heightOf(layers.length);
     const reach = coast
       .filter((_, at) => at % 6 === 0)
@@ -1348,7 +1503,7 @@ export async function createWorldStage(
   await breathe();
   const shore = createShore(THREE, {
     lake: waters,
-    land: material('#ffffff', 'lake', true),
+    land: frost(material('#ffffff', 'lake', true), snowFrom),
     needles: sway(material(PAINTS.leaf, 'lake'), wind),
     quality,
     random: randomFrom('lake'),
@@ -1390,12 +1545,12 @@ export async function createWorldStage(
       const span = 8 + random() * 5;
       const spot = somewhere(span * 0.45);
       if (!spot) continue;
-      const layers = chart(`islet-${index}`, 4, span, 30);
+      const layers = chartOf(`islet-${index}`, 4, span, 30);
       const levelAt = levelMap(layers, span);
       const { heightAt, faces } = shapeLand(levelAt, span, 0.7, [], random);
       const group = new THREE.Group();
       group.position.set(spot.x, 0, spot.z);
-      settle(group, faces, COVERS[index % 3 === 0 ? 'warm' : 'moss'], random);
+      settle(group, faces, COVERS[index % 3 === 0 ? 'warm' : 'moss'], random, () => true);
       const trees: Array<{ x: number; y: number; z: number }> = [];
       for (let tree = 0; tree < 26; tree += 1) {
         const [x, z] = [(random() - 0.5) * span * 0.6, (random() - 0.5) * span * 0.6];
@@ -1442,6 +1597,60 @@ export async function createWorldStage(
       scene.add(made);
     });
   }
+  await breathe();
+  {
+    // More aspens and flowers by the lake, below where hills make way for the camera.
+    const most = quality === 'low' ? 320 : 700;
+    const wide = waters.shore.widest + 25;
+    for (let attempt = 0, count = 0; attempt < most * 30 && count < most; attempt += 1) {
+      const [x, z] = [waters.x, waters.z].map((from) => from + (chance() * 2 - 1) * wide);
+      const inland = -leftOf(waters, x, z);
+      if (inland < 3 || inland > 30) continue;
+      const y = waters.shore.heightAt(x, z);
+      if (y < 0.95 || y > 2.6) continue;
+      if (inGrove(x, z)) aspens.push(rootAt(x, y - 0.1, z, 1.5));
+      else if (chance() < 0.5) flowers.push(rootAt(x, y, z, 1.7));
+      else continue;
+      count += 1;
+    }
+  }
+  const growth = createGrowth(THREE, {
+    wind,
+    leaves: sway(material(PAINTS.leaf, 'aspen'), wind),
+    stems: material('#d9d5c6', 'stem'),
+    petals: material('#ffffff', 'petal'),
+    aspens,
+    flowers,
+    time: sky.uniforms.time,
+    fog: scene.fog,
+    quality,
+  });
+  scene.add(growth.group);
+  const fireworks = createFireworks(THREE, middle, world + 30);
+  scene.add(fireworks.points);
+  {
+    const fonts = getComputedStyle(container);
+    const read = (name: string) => fonts.getPropertyValue(name).trim() || 'sans-serif';
+    const signs = {
+      THREE,
+      wood: paint('wood'),
+      bark: paint('bark'),
+      board: (map: any) => {
+        const made = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
+        cover(made);
+        return made;
+      },
+      fonts: {
+        display: read('--loidolt-font-display'),
+        body: read('--loidolt-font-utility'),
+      },
+    };
+    islands.forEach((island, index) => {
+      const news = newsOf(island);
+      if (news.length) yards[index].dock.add(buildSign(signs, news, Boolean(island.isNew)));
+    });
+  }
+
   const markers = harbours.flatMap(({ angle, berths }) =>
     [-1, 1].map((side) => {
       const made = buildBuoy(kit, side < 0);
@@ -1764,6 +1973,8 @@ export async function createWorldStage(
         ? wanted
         : Math.min(wanted, moment + Math.max(720_000, (wanted - moment) * 1.6) * seconds);
     }
+    age(seconds);
+    celebrate();
     if (turning && forecast) {
       turning = false;
       for (const key of Object.keys(weather) as Array<keyof Weather>) {
@@ -2241,43 +2452,16 @@ export async function createWorldStage(
       stand.loaded = true;
       try {
         const { scene: loaded } = await new GLTFLoader().loadAsync(stand.item.model!);
-        const model = mergeParts(THREE, loaded);
-        if (destroyed) return dispose(model);
-        const size = new THREE.Box3().setFromObject(model);
-        const extent = size.getSize(new THREE.Vector3());
-        const scale = ITEM_SIZE / Math.max(extent.x, extent.y, extent.z, 1e-6);
-        const centre = size.getCenter(new THREE.Vector3());
-        model.position.set(-centre.x * scale, -size.min.y * scale, -centre.z * scale);
-        model.scale.multiplyScalar(scale);
-        model.traverse((part: any) => {
-          if (!part.isMesh) return;
-          part.castShadow = part.receiveShadow = true;
-          part.material = [part.material].flat().map((surface: any) => {
-            if (surface.metalness === 1 && surface.roughness === 1 && !surface.metalnessMap) {
-              surface.metalness = 0;
-              surface.roughness = 0.62;
-            }
-            surface.side = THREE.DoubleSide;
-            // Pure white would burn out in the sun, and lose its shape with it.
-            const { r = 0, g = 0, b = 0 } = surface.map ? {} : (surface.color ?? {});
-            const glare = Math.max(r, g, b) / 0.5;
-            // Bare CAD shapes take the accent, as in ModelViewer.
-            surface.envMap = mirror();
-            mirrors.push(surface);
-            const bare =
-              !surface.name && !surface.map && surface.color?.getHexString() === 'ffffff';
-            if (glare > 1) surface.color.multiplyScalar(1 / glare);
-            return bare ? paint('accent', true) : surface;
-          });
-          if (part.material.length === 1) part.material = part.material[0];
+        if (destroyed) return dispose(loaded);
+        const turned = prepareModel(THREE, loaded, {
+          environment: mirror(),
+          bare: paint('accent', true),
+          onsurface: (surface) => mirrors.push(surface),
         });
-        sky.dressAll(model);
-        const turned = new THREE.Group();
-        turned.rotation.y = 0.6;
-        turned.add(model);
+        sky.dressAll(turned);
         // Compiled before it is shown, so that the way there doesn't stutter.
         await renderer.compileAsync(turned, camera, scene);
-        if (destroyed) return dispose(model);
+        if (destroyed) return dispose(turned);
         for (const still of [...stand.group.children]) stand.group.remove(still);
         stand.group.add(turned);
         stand.furnished = turned;
@@ -2841,6 +3025,13 @@ export async function createWorldStage(
     }
     catchWind();
     smoke.update(sky.now, renderer.domElement.height);
+    const pixels = renderer.domElement.height;
+    growth.update(sky.now, pixels);
+    party?.sparkle?.update(sky.now, scene.fog, pixels);
+    if (!calm) {
+      const dark = sky.now.lamps > 0.75 && weather.rain + weather.snow + weather.fog < 0.5;
+      fireworks.step(seconds, festive && dark, camera, pixels);
+    } else fireworks.points.visible = false;
     mist.update(sky.now, weather.fog, wind.now.speed, camera.position);
     const sailing = vehicle === 'boat' && driving();
     streaks.update(seconds, sailing, pilots.boat.craft, sky.now, scene.fog);
@@ -2876,6 +3067,7 @@ export async function createWorldStage(
     sea.setQuality(quality);
     shore.setQuality(quality);
     mist.setQuality(quality);
+    growth.setQuality(quality);
     streaks.setQuality(quality);
     const size = quality === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
@@ -3144,6 +3336,7 @@ export async function createWorldStage(
       wind.setCalm(next);
       sea.setCalm(next);
       streaks.setCalm(next);
+      growth.setCalm(next);
       // Whatever began still has none of these yet.
       if (!next) mist.mist.visible = true;
       dirty = true;
@@ -3191,6 +3384,16 @@ export async function createWorldStage(
     },
     reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
     log: () => (vehicle === 'boat' ? (pilots.boat.log?.() ?? null) : null),
+    cove() {
+      if (!vehicle) return null;
+      const { x, y, z } = pilots[vehicle].craft;
+      // Flying over it is not the same as being there.
+      if (y > COVE_TOP) return null;
+      const within = (each: (typeof waters.coves)[number]) =>
+        Math.hypot(each.x - x, each.z - z) < each.radius;
+      return waters.coves.find(within)?.id ?? null;
+    },
+    darkness: () => sky.uniforms.night.value,
     sailTo,
     setWeather(next) {
       const first = !forecast;
@@ -3203,13 +3406,15 @@ export async function createWorldStage(
     },
     pass() {
       held = true;
-      const next = nextTime(wanted, place);
-      wanted = next.time;
+      const next = nextTime(wanted + later, place);
+      wanted = next.time - later;
       dirty = true;
       return next.name;
     },
+    setDay,
     live() {
       held = false;
+      setDay(null);
       dirty = true;
     },
     hear,

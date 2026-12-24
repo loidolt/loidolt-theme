@@ -2,16 +2,38 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
   import { observeColorScheme } from '../token-colors.svelte.js';
-  import type { WorldIsland, WorldLocation, WorldVehicle, WorldWeather } from '../types.js';
+  import type {
+    WorldHoliday,
+    WorldIsland,
+    WorldLocation,
+    WorldPlace,
+    WorldTravel,
+    WorldVehicle,
+    WorldWeather,
+  } from '../types.js';
   import { cx } from '../utils.js';
   import { createWorldSound, type WorldSound } from '../world-sound.js';
+  import type { WorldHall } from '../world-hall.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
+  import { MOST_ITEMS } from '../world-places.js';
+  import { newsOf } from '../world-news.js';
+  import {
+    dayAt,
+    HOLIDAY_NAMES,
+    holidayOn,
+    usualWeather,
+    yearAhead,
+    type YearStop,
+  } from '../world-seasons.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import { setWorldPage } from '../internal/world-page.js';
   import IconButton from './IconButton.svelte';
+  import { planHall } from '../world-hall-plan.js';
+  import IslandWorldHall from '../internal/IslandWorldHall.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import IslandWorldTips from '../internal/IslandWorldTips.svelte';
+  import AdventureBookButton from '../internal/AdventureBookButton.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
@@ -39,6 +61,8 @@
     location?: WorldLocation | null;
     /** The weather on the islands. It can change at any time. */
     weather?: WorldWeather | null;
+    /** The holidays that the islands are decorated for, by the date at the `location`. */
+    holidays?: WorldHoliday[];
     /** Shown behind the islands until they are there. */
     fallback?: Snippet;
     /**
@@ -52,6 +76,15 @@
     readingOnly?: boolean;
     /** `id` of a `GameMenu`. Shows the button that opens it. */
     menuId?: string;
+    /** `id` of an `AdventureBook`. Shows the button that opens it, next to the one of the menu. */
+    bookId?: string;
+    /**
+     * Called twice a second while someone steers, for whoever keeps a log, and with null when they
+     * leave the helm.
+     */
+    ontravel?: (travel: WorldTravel | null) => void;
+    /** Called when the boat or the plane has docked at an island. */
+    ondock?: (island: string, vehicle: WorldVehicle) => void;
     class?: string;
     ref?: HTMLElement | null;
   }
@@ -67,11 +100,15 @@
     vehicles = true,
     location = null,
     weather = null,
+    holidays = [],
     fallback,
     reading,
     readingKey = '',
     readingOnly = false,
     menuId,
+    bookId,
+    ontravel,
+    ondock,
     class: className,
     ref = $bindable(null),
     ...rest
@@ -82,6 +119,8 @@
 
   let status = $state<'loading' | 'ready' | 'error'>('loading');
   let stage = $state.raw<WorldStage | null>(null);
+  /** The inside of a place with areas, while someone is in it. */
+  let hall = $state.raw<WorldHall | null>(null);
   let labels = $state<HTMLElement | null>(null);
   let overlay = $state<HTMLElement | null>(null);
   let heading = $state<HTMLElement | null>(null);
@@ -102,6 +141,8 @@
     path: string;
     name: string;
     description?: string;
+    /** There is something new there. */
+    fresh?: boolean;
   }
   /** What is being visited, from the island inwards. Anything unknown leads to what is around it. */
   const found = $derived.by(() => {
@@ -112,21 +153,38 @@
     return { island, place, item };
   });
   const island = $derived(found.island);
-  const islandStops = $derived(
-    islands.map(({ id, name, description }): Stop => ({ path: id, name, description }))
+  /** A place that people go into, rather than one that opens up. */
+  const walkIn = $derived(
+    found.place?.areas?.length && found.place.items?.length ? found.place : null
   );
+  const islandStops = $derived(
+    islands.map((each): Stop => {
+      const { id, name, description } = each;
+      return { path: id, name, description, fresh: newsOf(each).length > 0 };
+    })
+  );
+  /** What is new on the island someone is on. A new island is new as a whole. */
+  const news = $derived(island && !island.isNew ? newsOf(island) : []);
   const placeStops = $derived(
-    (island?.places ?? []).map(({ id, label, description }): Stop => ({
+    (island?.places ?? []).map(({ id, label, description, isNew, items }): Stop => ({
       path: `${island!.id}/${id}`,
       name: label,
       description,
+      fresh: isNew || items?.some((item) => item.isNew),
     }))
   );
+  /** In a hall, in the order in which people walk past them. */
+  const itemsInside = $derived.by(() => {
+    const items = found.place?.items ?? [];
+    if (!walkIn) return items;
+    return planHall(items, walkIn.areas!).spots.map(({ index }) => items[index]);
+  });
   const itemStops = $derived(
-    (found.place?.items ?? []).map(({ id, label, description }): Stop => ({
+    itemsInside.map(({ id, label, description, isNew }): Stop => ({
       path: `${island!.id}/${found.place!.id}/${id}`,
       name: label,
       description,
+      fresh: isNew,
     }))
   );
   const path = $derived(
@@ -146,8 +204,8 @@
   );
   /** The island that an open page belongs to. */
   const around = $derived({ path: island?.id ?? null, name: island?.name ?? allLabel });
-  /** Labels in the picture: what lies ahead first, then what is beside it. */
-  const ahead = $derived(!path ? islandStops : found.place ? itemStops : placeStops);
+  /** Labels in the picture: what lies ahead first, then what is beside it. In a hall, it has them. */
+  const ahead = $derived(!path ? islandStops : walkIn ? [] : found.place ? itemStops : placeStops);
   const beside = $derived(
     (found.place ? placeStops : island ? islandStops : []).filter(
       (each) => each.path !== path && !path?.startsWith(`${each.path}/`)
@@ -181,12 +239,30 @@
     },
   });
   $effect(() => stage?.inspect(Boolean(inspected)));
+  /** What people see: the islands, or the hall that covers them. */
+  const view = $derived(hall ?? stage);
+  $effect(() => {
+    const covered = hall && stage;
+    if (!covered) return;
+    covered.setPace(0);
+    return () => covered.setPace(Infinity);
+  });
   let sheet = $state<HTMLElement | null>(null);
   /** The part of the picture above a page on a narrow screen. */
   let strip = $state<HTMLElement | null>(null);
 
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
-  const content = $derived(JSON.stringify([islands, location]));
+  const content = $derived(JSON.stringify([islands, location, holidays]));
+  /** On the islands, a hall is a building like any other, with a few plain things behind its door. */
+  const outside = (each: WorldPlace): WorldPlace =>
+    each.areas?.length && each.items
+      ? {
+          ...each,
+          items: each.items
+            .slice(0, MOST_ITEMS)
+            .map(({ model: _model, poster: _poster, image: _image, ...item }) => item),
+        }
+      : each;
   const mount = (node: HTMLDivElement) => {
     void content;
     return untrack(() => build(node));
@@ -201,9 +277,10 @@
     status = 'loading';
     paused = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     createWorldStage(node, {
-      islands,
+      islands: islands.map((each) => ({ ...each, places: each.places.map(outside) })),
       labels: () => labels,
       location,
+      holidays,
       calm: paused,
       onpick: (next) => go(next),
       ondrift: (next) => {
@@ -213,7 +290,10 @@
       },
       onboard: (next) => vehicles && drive(next),
       onnear: (id) => (near = id),
-      ondock: (id) => go(id),
+      ondock: (id) => {
+        if (vehicle) ondock?.(id, vehicle);
+        go(id);
+      },
       onhover: (next) => (hovered = next),
     })
       .then((next) => {
@@ -302,7 +382,7 @@
     const quiet = first || open;
     shown = next;
     hovered = null;
-    stage.visit(next);
+    stage.visit(untrack(() => (walkIn ? `${found.island!.id}/${walkIn.id}` : next)));
     if (vehicle && next) {
       // Ashore. The boat or the plane waits at the dock.
       vehicle = null;
@@ -350,7 +430,7 @@
   const ASIDE = 30;
   /** Makes room for the page, and stops drawing what it covers. */
   $effect(() => {
-    const drawn = stage;
+    const drawn = view;
     const page = sheet;
     if (!drawn) return;
     if (!open || !page || !strip) return drawn.setPace(Infinity);
@@ -478,9 +558,13 @@
   }
 
   /** What someone tries out instead of the real time and weather. */
-  let trial = $state<{ time?: string; weather?: number }>({});
+  let trial = $state<{ time?: string; weather?: number; day?: YearStop }>({});
   const trying = $derived(
-    [trial.time, trial.weather === undefined ? undefined : WEATHERS[trial.weather].name]
+    [
+      trial.day?.name,
+      trial.time,
+      trial.weather === undefined ? undefined : WEATHERS[trial.weather].name,
+    ]
       .filter(Boolean)
       .join(', ')
   );
@@ -492,21 +576,63 @@
   }
   let later = $state<HTMLButtonElement | null>(null);
   $effect(() => {
-    const tried = trial.weather;
-    stage?.setWeather(tried === undefined ? readWeather(weather) : WEATHERS[tried].weather);
+    const { weather: tried, day } = trial;
+    if (tried !== undefined) stage?.setWeather(WEATHERS[tried].weather);
+    // Today's snow says nothing about July.
+    else if (day) stage?.setWeather(usualWeather(day.time, location?.latitude));
+    else stage?.setWeather(readWeather(weather));
+  });
+  /** Goes on to the next season or holiday in the year, and round. */
+  function turnYear() {
+    const stops = yearAhead(Date.now(), location ? holidays : [], location?.latitude);
+    const next = stops.find(({ time }) => time > (trial.day?.time ?? 0)) ?? stops[0];
+    trial = { ...trial, day: next };
+    stage?.setDay(next.time);
+  }
+
+  /** What a knot is in the world's units a second, and in miles an hour. */
+  const KNOTS = { boat: 0.81, plane: 0.869 };
+  $effect(() => {
+    const [drawn, steered] = [stage, vehicle];
+    if (!drawn || !steered || !driving || !ontravel) return;
+    const ticking = setInterval(() => {
+      const [flown, sailed] = [drawn.reading(), drawn.log()];
+      ontravel?.({
+        vehicle: steered,
+        near,
+        cove: drawn.cove(),
+        speed: flown ? flown.airspeed * KNOTS.plane : Math.abs(sailed?.speed ?? 0) * KNOTS.boat,
+        altitude: flown?.altitude ?? 0,
+        motor: sailed?.motor ?? false,
+        mishap: flown?.mishap ?? false,
+        night: drawn.darkness(),
+        weather:
+          trial.weather === undefined ? readWeather(weather) : WEATHERS[trial.weather].weather,
+      });
+    }, 500);
+    return () => {
+      clearInterval(ticking);
+      ontravel?.(null);
+    };
   });
 
   /** The time at the location. Only known in the browser: a page can come from a cache. */
   let time = $state('');
+  /** The holiday that the islands are decorated for. */
+  let holiday = $state('');
   $effect(() => {
     if (!location) return;
     const { timeZone } = location;
-    const tell = () =>
-      (time = new Date().toLocaleTimeString('en-US', {
+    const kept = holidays;
+    const tell = () => {
+      time = new Date().toLocaleTimeString('en-US', {
         timeZone,
         hour: 'numeric',
         minute: '2-digit',
-      }));
+      });
+      const today = holidayOn(dayAt(Date.now(), timeZone), kept);
+      holiday = today ? HOLIDAY_NAMES[today] : '';
+    };
     tell();
     const ticking = setInterval(tell, 10_000);
     return () => clearInterval(ticking);
@@ -514,12 +640,12 @@
 
   /** Tells the stage what covers the picture, so that it centres things in the rest of it. */
   const measure = (node: HTMLElement) => {
-    const drawn = stage;
+    const drawn = view;
     if (!drawn) return;
     const read = () => {
       if (open) return;
       const { left, top, width, height } = node.getBoundingClientRect();
-      const boxes = [...node.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
+      const boxes = [...ref!.querySelectorAll<HTMLElement>('[data-covers]')].flatMap((each) => {
         const box = each.getBoundingClientRect();
         if (box.width === 0) return [];
         return { each, box: [box.left - left, box.top - top, box.right - left, box.bottom - top] };
@@ -543,12 +669,14 @@
     const watch = () => {
       sizes.disconnect();
       sizes.observe(node);
-      for (const each of node.querySelectorAll('[data-covers]')) sizes.observe(each);
+      for (const each of ref!.querySelectorAll('[data-covers]')) sizes.observe(each);
       read();
     };
     watch();
     const parts = new MutationObserver(watch);
     parts.observe(node, { childList: true });
+    // The ways out of a hall lie beside the overlay.
+    parts.observe(ref!, { childList: true });
     return () => {
       sizes.disconnect();
       parts.disconnect();
@@ -581,11 +709,18 @@
   <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>
 {/snippet}
 
+{#snippet badge(fresh: boolean | undefined)}
+  {#if fresh}{@const gap = ' '}{gap}<span class="ldt-world__new">New</span>{/if}
+{/snippet}
+
 {#snippet menu()}
   {#if menuId}
     <button type="button" class="ldt-game-menu-button" popovertarget={menuId}>
       {@render icon('M4 7h16M4 12h16M4 17h16')}<span>Menu</span>
     </button>
+  {/if}
+  {#if bookId}
+    <AdventureBookButton id={bookId} />
   {/if}
 {/snippet}
 
@@ -615,7 +750,7 @@
       onpointerenter={() => (hovered = each.path)}
       onpointerleave={() => (hovered = null)}
       onfocus={() => (hovered = each.path)}
-      onblur={() => (hovered = null)}>{each.name}</a
+      onblur={() => (hovered = null)}>{each.name}{@render badge(each.fresh)}</a
     >
   </li>
 {/snippet}
@@ -668,6 +803,24 @@
       {@attach mount}
     ></div>
   {/if}
+  {#if walkIn && status === 'ready' && !asleep}
+    {#key `${island!.id}/${walkIn.id}`}
+      <IslandWorldHall
+        bind:hall
+        bind:hovered
+        place={walkIn}
+        tint={island!.tint}
+        base={`${island!.id}/${walkIn.id}`}
+        item={found.item?.id ?? null}
+        calm={paused}
+        quiet={open}
+        {keys}
+        {hrefFor}
+        ongo={(next) => go(next)}
+        onannounce={(words) => (announced = words)}
+      />
+    {/key}
+  {/if}
   <a
     bind:this={guide}
     hidden
@@ -690,8 +843,10 @@
     }}
     {@attach measure}
   >
-    {#if menuId}
-      <div class="ldt-world__menu" data-covers="menu">{@render menu()}</div>
+    {#if menuId || bookId}
+      <div class="ldt-world__menu" data-both={menuId && bookId ? '' : undefined} data-covers="menu">
+        {@render menu()}
+      </div>
     {/if}
     <div
       class="ldt-world__card"
@@ -725,6 +880,24 @@
       </h1>
       {#if current.description}
         <p class="ldt-world__description">{current.description}</p>
+      {/if}
+      {#if news.length > 0 && !found.place}
+        <div class="ldt-world__news">
+          <h2>New here</h2>
+          <ul>
+            {#each news.slice(0, 3) as each (each.path)}
+              <li>
+                <a
+                  data-sveltekit-noscroll
+                  data-sveltekit-keepfocus
+                  href={hrefFor(each.path)}
+                  onclick={() => (drifted = undefined)}>{each.name}</a
+                >
+              </li>
+            {/each}
+          </ul>
+          {#if news.length > 3}<p>and {news.length - 3} more</p>{/if}
+        </div>
       {/if}
       {#if status === 'error'}
         <p class="ldt-world__description" role="status">
@@ -777,17 +950,20 @@
                 <h2>
                   {#if each.href}<a href={each.href} data-sveltekit-reload={reload}>{each.name}</a
                     >{:else}{each.name}{/if}
+                  {@render badge(each.isNew)}
                 </h2>
                 {#if each.description}<p>{each.description}</p>{/if}
                 <ul>
                   {#each each.places as place (place.id)}
                     <li>
-                      <a href={place.href} data-sveltekit-reload={reload}>{place.label}</a>
+                      <a href={place.href} data-sveltekit-reload={reload}>{place.label}</a
+                      >{@render badge(place.isNew && !place.items?.some((item) => item.isNew))}
                       {#if place.items?.length}
                         <ul>
                           {#each place.items as item (item.id)}
                             <li>
-                              <a href={item.href} data-sveltekit-reload={reload}>{item.label}</a>
+                              <a href={item.href} data-sveltekit-reload={reload}>{item.label}</a
+                              >{@render badge(item.isNew)}
                             </li>
                           {/each}
                         </ul>
@@ -864,91 +1040,104 @@
         </div>
       {/if}
 
-      <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
-        {#if !driving}
-          <IconButton label="Turn left" data-does="look" onclick={() => stage?.turn(-TURN)}>
-            {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+      {#if !walkIn}
+        <div class="ldt-world__view" data-covers="view" role="group" aria-label="View">
+          {#if !driving}
+            <IconButton label="Turn left" data-does="look" onclick={() => stage?.turn(-TURN)}>
+              {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
+            </IconButton>
+            <IconButton label="Turn right" data-does="look" onclick={() => stage?.turn(TURN)}>
+              {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+            </IconButton>
+          {/if}
+          <IconButton label="Zoom in" data-does="closer" onclick={() => stage?.zoom(1.35)}>
+            {@render icon('M5 12h14M12 5v14')}
           </IconButton>
-          <IconButton label="Turn right" data-does="look" onclick={() => stage?.turn(TURN)}>
-            {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
+          <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
+            {@render icon('M5 12h14')}
           </IconButton>
-        {/if}
-        <IconButton label="Zoom in" data-does="closer" onclick={() => stage?.zoom(1.35)}>
-          {@render icon('M5 12h14M12 5v14')}
-        </IconButton>
-        <IconButton label="Zoom out" onclick={() => stage?.zoom(1 / 1.35)}>
-          {@render icon('M5 12h14')}
-        </IconButton>
-        {#if !driving}
-          <IconButton label="Reset the view" onclick={() => stage?.reset()}>
-            {@render icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5')}
-          </IconButton>
-        {/if}
-      </div>
+          {#if !driving}
+            <IconButton label="Reset the view" onclick={() => stage?.reset()}>
+              {@render icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5')}
+            </IconButton>
+          {/if}
+        </div>
 
-      <!-- The conditions, and everything that has to do with them. -->
-      <div class="ldt-world__conditions" data-covers="top">
-        {#if location || weather || trying}
-          <p>
-            <span role="status"
-              >{#if trying}Preview: {trying}{/if}</span
-            >
-            {#if !trying}
-              {#if location}{location.name}{#if time}, {time}{/if}.{/if}
-              {#if weather}
-                <span class="ldt-world__summary">{weather.summary}.</span>
-                {#if weather.source}
-                  <a href={weather.source.href}>Weather by {weather.source.name}</a>
+        <!-- The conditions, and everything that has to do with them. -->
+        <div class="ldt-world__conditions" data-covers="top">
+          {#if location || weather || trying}
+            <p>
+              <span role="status"
+                >{#if trying}Preview: {trying}{/if}</span
+              >
+              {#if !trying}
+                {#if location}{location.name}{#if time}, {time}{/if}.{/if}
+                {#if holiday}<span class="ldt-world__holiday">{holiday}.</span>{/if}
+                {#if weather}
+                  <span class="ldt-world__summary">{weather.summary}.</span>
+                  {#if weather.source}
+                    <a href={weather.source.href}>Weather by {weather.source.name}</a>
+                  {/if}
                 {/if}
               {/if}
-            {/if}
-          </p>
-        {/if}
-        <div class="ldt-world__buttons">
-          {#if trying}
-            <Button size="sm" variant="ghost" onclick={live}>
-              {location || weather ? 'Back to live' : 'Back'}
-            </Button>
+            </p>
           {/if}
-          <IconButton
-            label="Next time of day"
-            size="sm"
-            onclick={() => (trial = { ...trial, time: stage?.pass() })}
-            bind:ref={later}
-          >
-            {@render icon('M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10')}
-          </IconButton>
-          <IconButton
-            label="Next weather"
-            size="sm"
-            onclick={() =>
-              (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
-          >
-            {@render icon(
-              'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
-            )}
-          </IconButton>
-          <IconButton
-            label={sound ? 'Turn sound off' : 'Turn sound on'}
-            size="sm"
-            onclick={() => setSound(!sound)}
-          >
-            {@render icon(
-              `M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z${sound ? 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M16 9.5l5 5M21 9.5l-5 5'}`
-            )}
-          </IconButton>
-          <IconButton
-            label={paused ? 'Play motion' : 'Pause motion'}
-            size="sm"
-            onclick={() => {
-              paused = !paused;
-              stage?.setCalm(paused);
-            }}
-          >
-            {@render icon(paused ? 'M8 5v14l11-7z' : 'M9 5v14M15 5v14')}
-          </IconButton>
+          <div class="ldt-world__buttons">
+            {#if trying}
+              <Button size="sm" variant="ghost" data-tries onclick={live}>
+                {location || weather ? 'Back to live' : 'Back'}
+              </Button>
+            {/if}
+            <IconButton
+              label="Next time of day"
+              data-tries
+              size="sm"
+              onclick={() => (trial = { ...trial, time: stage?.pass() })}
+              bind:ref={later}
+            >
+              {@render icon('M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5.5 11.5 4 10M18.5 11.5 20 10')}
+            </IconButton>
+            <IconButton
+              label="Next weather"
+              data-tries
+              size="sm"
+              onclick={() =>
+                (trial = { ...trial, weather: ((trial.weather ?? -1) + 1) % WEATHERS.length })}
+            >
+              {@render icon(
+                'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
+              )}
+            </IconButton>
+            <IconButton
+              label={holidays.length && location ? 'Next season or holiday' : 'Next season'}
+              data-tries
+              size="sm"
+              onclick={turnYear}
+            >
+              {@render icon('M6 19C5 10 10 5 19 5c.5 8-4 14-12 13M5 21c2-5 5-8 9-10')}
+            </IconButton>
+            <IconButton
+              label={sound ? 'Turn sound off' : 'Turn sound on'}
+              size="sm"
+              onclick={() => setSound(!sound)}
+            >
+              {@render icon(
+                `M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z${sound ? 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M16 9.5l5 5M21 9.5l-5 5'}`
+              )}
+            </IconButton>
+            <IconButton
+              label={paused ? 'Play motion' : 'Pause motion'}
+              size="sm"
+              onclick={() => {
+                paused = !paused;
+                stage?.setCalm(paused);
+              }}
+            >
+              {@render icon(paused ? 'M8 5v14l11-7z' : 'M9 5v14M15 5v14')}
+            </IconButton>
+          </div>
         </div>
-      </div>
+      {/if}
     {/if}
   </div>
   {#if reading}
@@ -956,16 +1145,16 @@
     {#if inspected && status === 'ready'}
       <div class="ldt-world__inspect" role="group" aria-label={`Look at ${found.item?.label}`}>
         <p>Drag to turn it</p>
-        <IconButton label="Turn it left" onclick={() => stage?.turn(-TURN)}>
+        <IconButton label="Turn it left" onclick={() => view?.turn(-TURN)}>
           {@render icon('M5 13a7 7 0 1 0 3-6.2M8.5 2.5 7.5 7l4.6.8')}
         </IconButton>
-        <IconButton label="Turn it right" onclick={() => stage?.turn(TURN)}>
+        <IconButton label="Turn it right" onclick={() => view?.turn(TURN)}>
           {@render icon('M19 13a7 7 0 1 1-3-6.2M15.5 2.5l1 4.5-4.6.8')}
         </IconButton>
-        <IconButton label="Come closer" onclick={() => stage?.zoom(1.35)}>
+        <IconButton label="Come closer" onclick={() => view?.zoom(1.35)}>
           {@render icon('M5 12h14M12 5v14')}
         </IconButton>
-        <IconButton label="Step back" onclick={() => stage?.zoom(1 / 1.35)}>
+        <IconButton label="Step back" onclick={() => view?.zoom(1 / 1.35)}>
           {@render icon('M5 12h14')}
         </IconButton>
       </div>

@@ -1,5 +1,6 @@
 /** Rock, sand and grass: the faceted land of an island, and the loose rocks around it. */
 
+import { UNIT } from './world-relief.js';
 import { traceContours } from './terrain.js';
 
 export interface Land {
@@ -34,11 +35,15 @@ export interface LandShape {
   terrace?: number;
   /** How rough it is, next to 1 for most islands. */
   rough?: number;
+  /** Where the land stays under a cover of its own, whatever is next to it: as in its drawing. */
+  shelf?: (right: number, front: number) => boolean;
   /** Above this height it is bare, or under snow. Usually only the very top. */
   crest?: number;
 }
 
 const CELLS = 64;
+/** How high a shelf is: just above the water. */
+const SHELF = 0.15;
 
 /**
  * Turns the layers of a contour drawing into land with cliffs between its levels. It keeps the
@@ -50,9 +55,12 @@ export function shapeLand(
   step: number,
   flats: Flat[],
   random: () => number,
-  { lift, terrace = 1, rough = 1, crest }: LandShape = {}
+  { lift, terrace = 1, rough = 1, shelf, crest }: LandShape = {}
 ): Land {
   const size = span * 1.12;
+  const unit = span * UNIT;
+  // The last one is where the dock ends, from which there is always a way up.
+  const landing = flats.at(-1)!;
   const cell = size / CELLS;
   const count = CELLS + 1;
   const at = (index: number) => index * cell - size / 2;
@@ -115,6 +123,9 @@ export function shapeLand(
       const x = at(column);
       const z = at(row);
       heights[index] = flat(x, z, height);
+      if (shelf?.(x / unit, z / unit) && Math.hypot(x - landing.x, z - landing.z) > 1.8) {
+        heights[index] = Math.min(heights[index], SHELF);
+      }
       sides[index * 2] = x + (random() - 0.5) * cell * 0.6;
       sides[index * 2 + 1] = z + (random() - 0.5) * cell * 0.6;
     }

@@ -10,7 +10,15 @@ import { smallAnimal, smallCar, smallRocket } from './world-toys.js';
 
 export type ThemedKind = Extract<
   WorldPlace['kind'],
-  'lodge' | 'hangar' | 'garage' | 'bandstand' | 'cutshop' | 'firehouse' | 'dome' | 'stable'
+  | 'lodge'
+  | 'hangar'
+  | 'garage'
+  | 'bandstand'
+  | 'cutshop'
+  | 'firehouse'
+  | 'dome'
+  | 'stable'
+  | 'fitness'
 >;
 
 interface Site {
@@ -259,14 +267,45 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     }
   },
 
-  /** A barn with someone tall behind it. */
+  /** A gym: a flat roof with a barbell on it, and kettlebells by the door. */
+  fitness(kit, { width, lid, yard }) {
+    const { paint } = kit;
+    flat(kit, lid, width, 'slate');
+    // A barbell on the roof, as if someone had just put it down.
+    const along: Turn = [0, 0, Math.PI / 2];
+    const y = 0.74;
+    lid.rod(paint('foam'), [0.055, 0.055, 2.7, 10], 1.35, y, HALF, along);
+    for (const side of [-1, 1]) {
+      for (const [index, [r, thick]] of [
+        [0.56, 0.16],
+        [0.44, 0.14],
+        [0.28, 0.12],
+      ].entries()) {
+        const x = side * (0.72 + index * 0.17) + thick / 2;
+        lid.rod(paint(index === 1 ? 'accent' : 'ink'), [r, r, thick, 20], x, y, HALF, along);
+      }
+      lid.rod(paint('foam'), [0.1, 0.1, 0.08, 10], side * 1.2 + 0.04, y, HALF, along);
+      lid.box(paint('bark'), [0.2, 0.5, 0.5], side * 0.42, 0.14, HALF);
+    }
+    // Kettlebells and a box to jump on beside the door.
+    const x = width / 2 + 0.26;
+    yard.box(paint('wood'), [0.4, 0.34, 0.4], x, 0, -0.9);
+    for (const [index, z] of [-0.42, -0.14, 0.1].entries()) {
+      const r = 0.12 - index * 0.018;
+      yard.ball(paint(index === 1 ? 'accent' : 'ink'), r, x, r, z);
+      yard.add(paint('ink'), new kit.THREE.TorusGeometry(r * 0.6, 0.02, 5, 12), x, r * 2.1, z);
+    }
+  },
+
+  /** A barn with someone tall beside it. */
   stable(kit, { width, lid, yard }) {
     const { paint } = kit;
     const side = width / 2;
     gable(kit, lid, width, 0.95, 'bark', 'sun');
     // A door to the hay, with some of it left outside.
     lid.box(paint('paper'), [0.62, 0.1, 0.06], 0, 0.02, DEPTH + 0.02);
-    smallAnimal(kit, yard.at(-side - 0.2, 0, -1.05, 1.1, 1.75), 'giraffe');
+    // Clear of the wall, also with its head.
+    smallAnimal(kit, yard.at(-side - 0.4, 0, -0.72, -1.62, 1.65), 'giraffe');
     yard.rod(paint('sun'), [0.2, 0.2, 0.4, 12], side + 0.1, 0.2, -0.95, [0, 0, -Math.PI / 2]);
     yard.box(paint('bark'), [0.3, 0.2, 0.62], side + 0.25, 0, -0.2);
     yard.box(paint('sky'), [0.22, 0.03, 0.54], side + 0.25, 0.18, -0.2);

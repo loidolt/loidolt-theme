@@ -182,6 +182,7 @@ const LOOKS: Record<
   firehouse: { wall: 'red', trim: 'paper', height: 3.7 },
   dome: { wall: 'foam', trim: 'slate', height: 3.1 },
   stable: { wall: 'sun', trim: 'bark', height: 3.2 },
+  fitness: { wall: 'foam', trim: 'slate', height: 2.7 },
 };
 
 /** The roof of a kind and what makes it known from the sea. The roof turns with the lid. */
@@ -463,7 +464,7 @@ const LARGE = 0.9;
  * How large something is shown. A knob and a bed can't share a room at their real sizes, so the
  * difference stays visible without being all of it.
  */
-function scaleFor(size: number | undefined): number {
+export function scaleFor(size: number | undefined): number {
   if (!size) return 1;
   if (size < LARGE) return Math.max(0.6, 1 + 0.3 * Math.log10(size / LARGE));
   return Math.min(1.7, 1.25 + 0.7 * Math.log10(size));
@@ -620,7 +621,7 @@ function furnishRoom(
         to.rod(indoors('ink'), [0.075, 0.075, 0.015, 10], each.x, each.y + 0.075, at + 0.1, turned);
       }
     }
-  } else if (kind === 'clubhouse' || kind === 'bandstand') {
+  } else if (kind === 'clubhouse' || kind === 'bandstand' || kind === 'fitness') {
     for (const off of [-0.17, 0.12]) cup(kit, to, left.x, left.y, left.z + off, 0.5);
     books(right);
   } else if (kind === 'station') {

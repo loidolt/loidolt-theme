@@ -15,6 +15,8 @@
 .ldt-site-footer,
 .ldt-game-menu,
 .ldt-game-menu-button,
+.ldt-adventure,
+.ldt-adventure-notice,
 .ldt-media-card__frame {
   --ldt-water: light-dark(
     var(--loidolt-info),
@@ -514,6 +516,26 @@
   display: inline-block;
   padding-block: var(--loidolt-space-1);
 }
+.ldt-world__news {
+  margin-block-start: var(--loidolt-space-3);
+}
+.ldt-world__news h2 {
+  margin: 0;
+  font-size: var(--loidolt-font-size-md);
+}
+.ldt-world__news ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__news a {
+  display: inline-block;
+  padding-block: var(--loidolt-space-1);
+}
+.ldt-world__news p {
+  margin: 0;
+  color: var(--loidolt-text-muted);
+}
 .ldt-world__actions {
   display: flex;
   flex-wrap: wrap;
@@ -942,6 +964,7 @@
   cursor: pointer;
 }
 .ldt-game-menu-button svg,
+.ldt-game-menu__close svg,
 .ldt-game-menu svg {
   width: 1.25rem;
   height: 1.25rem;
@@ -952,11 +975,15 @@
 .ldt-world__menu {
   grid-area: top;
   place-self: start;
+  display: flex;
+  gap: var(--loidolt-space-2);
 }
 .ldt-world__menu ~ .ldt-world__conditions {
   max-width: calc(100% - 7.5rem);
 }
-/* Under the button. */
+.ldt-world__menu[data-both] ~ .ldt-world__conditions {
+  max-width: calc(100% - 14.5rem);
+}
 .ldt-game-menu {
   width: min(26rem, 100vw - 2 * var(--loidolt-space-3));
   max-height: calc(100dvh - 2 * var(--loidolt-space-3));
@@ -1045,6 +1072,250 @@
   }
 }
 
+/* ---------- The adventure book ---------- */
+@container ldt-world-page (max-width: 30rem) {
+  .ldt-adventure-button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (scripting: none) {
+  /* Stamps are for what someone does, and nothing here knows of it without scripts. */
+  .ldt-adventure-button {
+    display: none;
+  }
+}
+/* Its cover belongs to the game, and its pages are paper. */
+.ldt-adventure {
+  width: min(62rem, 100vw - 2 * var(--loidolt-space-3));
+  max-height: calc(100dvh - 2 * var(--loidolt-space-3));
+  margin: auto;
+  padding: 0 var(--loidolt-space-2) var(--loidolt-space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: ldt-adventure / inline-size;
+  border: 0;
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--ldt-water);
+  box-shadow: var(--loidolt-shadow-popover);
+  color: var(--loidolt-text);
+}
+.ldt-adventure::backdrop {
+  background: color-mix(in srgb, var(--loidolt-shadow-color) 55%, transparent);
+}
+.ldt-adventure__head {
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-3);
+  padding: var(--loidolt-space-2) 0 var(--loidolt-space-2) var(--loidolt-space-3);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-adventure__title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--loidolt-font-size-xl);
+  line-height: 1.1;
+}
+.ldt-adventure__title:focus {
+  outline-color: transparent;
+}
+.ldt-adventure__head p {
+  margin: 0;
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-adventure__pages {
+  display: grid;
+  background: var(--loidolt-background);
+}
+.ldt-adventure__pages > section {
+  padding: var(--loidolt-space-5) var(--loidolt-space-4);
+}
+.ldt-adventure__pages h3 {
+  margin: 0 0 var(--loidolt-space-4);
+  font-size: var(--loidolt-font-size-lg);
+}
+.ldt-adventure__pages ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--loidolt-space-5) var(--loidolt-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-adventure__pages li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.ldt-adventure__pages li > .ldt-stamp {
+  width: 6rem;
+  margin-block-end: var(--loidolt-space-2);
+}
+.ldt-adventure__name {
+  font-family: var(--loidolt-font-display);
+  font-size: var(--loidolt-font-size-md);
+  line-height: 1.2;
+}
+.ldt-adventure__how {
+  color: var(--loidolt-text-muted);
+  font-size: var(--loidolt-font-size-sm);
+  line-height: 1.3;
+}
+@container ldt-adventure (min-width: 44rem) {
+  .ldt-adventure__pages {
+    grid-template-columns: 1fr 1fr;
+  }
+  /* The fold, where one page bends down to the other. */
+  .ldt-adventure__pages > section:nth-child(odd) {
+    border-inline-end: var(--loidolt-border-width) solid var(--loidolt-border);
+  }
+}
+.ldt-adventure__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loidolt-space-2) var(--loidolt-space-4);
+  padding: var(--loidolt-space-3) var(--loidolt-space-4);
+  border-block-start: var(--loidolt-border-width) solid var(--loidolt-border);
+  background: var(--loidolt-background);
+  font-size: var(--loidolt-font-size-sm);
+}
+.ldt-adventure__foot > [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loidolt-space-2);
+}
+
+.ldt-stamp {
+  position: relative;
+  display: block;
+  flex: none;
+  aspect-ratio: 1;
+  color: var(--loidolt-text-muted);
+}
+.ldt-stamp[data-earned] {
+  color: var(--loidolt-text-accent);
+  rotate: var(--tilt);
+}
+.ldt-stamp > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+}
+/* Where a stamp goes. */
+.ldt-stamp__edge {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.ldt-stamp[data-earned] .ldt-stamp__edge {
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+.ldt-stamp__line {
+  stroke-width: 1;
+}
+.ldt-stamp__contour {
+  fill: currentColor;
+  fill-opacity: 0.16;
+  stroke-width: 2.4;
+}
+.ldt-stamp text {
+  fill: currentColor;
+  stroke: none;
+  font-family: var(--loidolt-font-display);
+  font-size: 11px; /* @literal in the drawing's own units */
+}
+.ldt-stamp__mark {
+  position: absolute;
+  inset: 22% 32% 42%;
+  display: grid;
+  place-items: center;
+}
+.ldt-stamp__mark > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* At the top, where nothing is steered and nothing is read. */
+.ldt-adventure-notice {
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  position: fixed;
+  z-index: 30;
+  inset-block-start: calc(2.75rem + 2 * var(--loidolt-space-3));
+  inset-inline: var(--loidolt-space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--loidolt-space-3);
+  width: fit-content;
+  max-width: min(30rem, 100% - 2 * var(--loidolt-space-3));
+  margin-inline: auto;
+  padding: var(--loidolt-space-1) var(--loidolt-space-1) var(--loidolt-space-1)
+    var(--loidolt-space-3);
+  border-radius: var(--loidolt-radius-surface);
+  background: var(--ldt-water);
+  box-shadow: var(--loidolt-shadow-popover);
+  color: var(--ldt-on-water);
+}
+.ldt-adventure-notice > .ldt-stamp {
+  width: 3rem;
+  color: inherit;
+}
+.ldt-adventure-notice > p {
+  margin: 0;
+  line-height: 1.3;
+}
+.ldt-adventure-notice__open {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--loidolt-space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-adventure:popover-open {
+    animation: ldt-game-menu 200ms var(--loidolt-motion-easing);
+  }
+  .ldt-adventure-notice {
+    animation: ldt-adventure-notice 300ms var(--loidolt-motion-easing);
+  }
+  .ldt-adventure__pages [data-fresh] > .ldt-stamp {
+    animation: ldt-stamp 380ms 260ms var(--loidolt-motion-easing) backwards;
+  }
+}
+@keyframes ldt-adventure-notice {
+  from {
+    opacity: 0;
+    translate: 0 -1rem;
+  }
+}
+@keyframes ldt-stamp {
+  from {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+
 /* Names of things, where they are. The stage puts them there. */
 .ldt-world .ldt-world__labels {
   position: absolute;
@@ -1085,6 +1356,24 @@
 .ldt-world__label[data-quiet] {
   background: var(--ldt-water);
   color: var(--ldt-on-water);
+}
+/* Next to the name of what is new. */
+.ldt-world__new {
+  flex: none;
+  padding: 0 var(--loidolt-space-2);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--loidolt-accent);
+  color: var(--loidolt-on-accent);
+  font-family: var(--loidolt-font-utility);
+  font-size: var(--loidolt-font-size-xs);
+  line-height: 1.5;
+}
+.ldt-world__label > .ldt-world__new {
+  margin-inline: var(--loidolt-space-2) calc(-1 * var(--loidolt-space-1));
+}
+.ldt-world__label:is(:hover, :focus-visible, [data-active]) > .ldt-world__new {
+  background: var(--loidolt-on-accent);
+  color: var(--loidolt-accent);
 }
 .ldt-world__label[data-edge='left']::before {
   content: '←' / '';
@@ -1537,6 +1826,7 @@
     min-height: 2.125rem;
   }
   .ldt-world__trail a,
+  .ldt-world__news a,
   .ldt-world__plain a {
     min-height: 2.75rem;
     align-content: center;
@@ -1547,6 +1837,181 @@
   .ldt-world .ldt-icon-button {
     width: 2.75rem;
     height: 2.75rem;
+  }
+}
+
+/* ---- The inside of a place with areas ---- */
+.ldt-world__hall {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ldt-world__hall[data-ready] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ldt-world__hall > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.ldt-world__hall > canvas:active {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-world__hall {
+    transition: opacity 350ms var(--loidolt-motion-easing);
+  }
+}
+.ldt-world[data-reading] .ldt-world__hall {
+  position: fixed;
+  inset: 0;
+  inset-block-start: var(--ldt-world-top);
+}
+.ldt-world__names {
+  --wide: 9rem;
+
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+
+  /* Not hidden: that would scroll to a name that gets the focus before the hall is there. */
+  overflow: clip;
+  pointer-events: none;
+}
+.ldt-world__names ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__name {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: max-content;
+  max-width: var(--wide);
+  min-height: 1.5rem;
+  padding: 0.125rem var(--loidolt-space-2);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--loidolt-surface);
+  color: var(--loidolt-text);
+  font-size: var(--loidolt-font-size-sm);
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  pointer-events: auto;
+  user-select: none;
+}
+.ldt-world__name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ldt-world__name[data-tucked] {
+  opacity: 0;
+  pointer-events: none;
+}
+.ldt-world__name:hover,
+.ldt-world__name:focus-visible,
+.ldt-world__name[data-active] {
+  z-index: 1;
+  background: var(--loidolt-accent);
+  color: var(--loidolt-on-accent);
+}
+.ldt-world__name:focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--ldt-water); /* @literal a dark ring around the light one */
+}
+.ldt-world__ways {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: var(--loidolt-space-3);
+  inset-inline: var(--loidolt-space-3);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--loidolt-space-2);
+  pointer-events: none;
+}
+.ldt-world__ways > * {
+  pointer-events: auto;
+}
+.ldt-world__areas,
+.ldt-world .ldt-world__out {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__areas {
+  display: flex;
+  min-width: 0;
+}
+.ldt-world__areas > div {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ldt-world__areas button:not(.ldt-icon-button) {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--loidolt-space-3);
+  border: 0;
+  border-block-end: var(--loidolt-stroke-indicator) solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--loidolt-font-size-sm);
+  cursor: pointer;
+}
+.ldt-world__areas button:not(.ldt-icon-button):hover {
+  background: var(--loidolt-surface-alt);
+}
+.ldt-world__areas button:not(.ldt-icon-button):focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: calc(-1 * var(--loidolt-stroke-indicator));
+}
+.ldt-world__areas button[aria-current] {
+  border-block-end-color: currentColor;
+}
+.ldt-world__areas button > span {
+  font-family: var(--loidolt-font-utility);
+}
+@container ldt-world (max-width: 60rem) {
+  .ldt-world__out {
+    order: -1;
+  }
+}
+@container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
+  .ldt-world__ways {
+    inset-block-start: var(--loidolt-space-2);
+    inset-inline: var(--loidolt-space-2);
+  }
+  .ldt-world__areas {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .ldt-world__areas > .ldt-icon-button {
+    display: none;
+  }
+  .ldt-world__name {
+    padding-inline: var(--loidolt-space-1);
+    font-size: var(--loidolt-font-size-xs, 0.75rem);
   }
 }
 
@@ -1580,6 +2045,18 @@
   .ldt-world__menu ~ .ldt-world__conditions {
     max-width: none;
     margin-inline-start: calc(2.75rem + var(--loidolt-space-2));
+  }
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions {
+    max-width: none;
+    margin-inline-start: calc(2 * (2.75rem + var(--loidolt-space-2)));
+  }
+  /* Beside two buttons, spelled-out weather would take seven lines. The sky shows it too. */
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions .ldt-world__summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   /* Up here the thumbs don't cover it. */
   .ldt-world .ldt-world__helm {
@@ -1625,22 +2102,21 @@
       margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
     }
   }
-  /* The words first, and the buttons below them where they don't fit beside them. */
+  /* The words above the buttons, which have to fit beside the menu and the book. */
   .ldt-world__conditions {
     justify-self: stretch;
     flex-wrap: wrap;
-    justify-content: end;
-    gap: 0;
-
-    > p {
-      margin-inline-end: auto;
-      padding-block-start: var(--loidolt-space-1);
-    }
+    row-gap: 0;
+    padding-block-start: var(--loidolt-space-1);
+  }
+  .ldt-world__conditions p {
+    flex: 1 1 100%;
+    padding-inline-end: var(--loidolt-space-2);
   }
   .ldt-world__buttons {
-    flex: 0 1 auto;
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: end;
+    margin-inline-start: calc(-1 * var(--loidolt-space-3));
   }
   .ldt-world__title {
     font-size: var(--loidolt-font-size-xl);
@@ -1650,6 +2126,45 @@
   }
   .ldt-world__tips li {
     padding-block: 0;
+  }
+}
+
+/* Five buttons don't fit beside two others here, so they get a row of their own below all of them. */
+@container ldt-world (max-width: 22rem) {
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions {
+    --ldt-beside: calc(2 * (2.75rem + var(--loidolt-space-2)));
+  }
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions p {
+    min-height: 2.75rem;
+  }
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions .ldt-world__buttons {
+    flex: none;
+    width: calc(100% + var(--loidolt-space-3) + var(--ldt-beside));
+    margin-inline-start: calc(-1 * var(--loidolt-space-3) - var(--ldt-beside));
+    border-radius: var(--loidolt-radius-control);
+    background: var(--ldt-water);
+  }
+}
+
+/* On a phone, whoever steers sees where they go. Trying out other weather can wait until they stop. */
+@container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
+  .ldt-world:has(.ldt-world__helm) .ldt-world__menu ~ .ldt-world__conditions,
+  .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
+    flex-wrap: nowrap;
+
+    > p {
+      flex: 1;
+      min-height: 0;
+    }
+    > .ldt-world__buttons {
+      flex: none;
+      width: auto;
+      margin: 0;
+      background: transparent;
+    }
+    [data-tries] {
+      display: none;
+    }
   }
 }
 
@@ -1697,7 +2212,7 @@
   }
   .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
     justify-self: end;
-    max-width: none;
+    max-width: calc(100% - 14.5rem);
   }
   /* Between the thumbs. */
   .ldt-world__panel {
