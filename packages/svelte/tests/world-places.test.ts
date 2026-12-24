@@ -10,6 +10,7 @@ import {
   showItem,
   type PlaceKit,
 } from '../src/lib/world-places.js';
+import { clashes } from './same-plane.js';
 
 const paints = new Map<string, THREE.Material>();
 const createKit = (): PlaceKit => ({
@@ -163,4 +164,43 @@ describe('layOut', () => {
       'bench',
     ]);
   });
+});
+
+describe('surfaces in different paints never share a plane, which shimmers', () => {
+  const closed: WorldPlace['kind'][] = [
+    'lighthouse',
+    'post',
+    'tower',
+    'lookout',
+    'rocket',
+    'crane',
+  ];
+  const glass = new THREE.MeshStandardMaterial();
+  const kit = { ...createKit(), lamp: () => glass };
+
+  it.each([...roomy, ...closed])('on a %s, closed, opening and open', (kind) => {
+    // Pedestals, plinths and a bench, and large things on the floor.
+    for (const [count, size] of [
+      [3, undefined],
+      [8, undefined],
+      [3, 1.5],
+    ] as const) {
+      const place = placeOf(kind, count);
+      for (const item of place.items!) item.size = size;
+      const built = buildPlace(kit, place);
+      for (const amount of [0, 0.6, 1]) {
+        built.open(amount);
+        expect(clashes(built.group)).toEqual([]);
+      }
+    }
+  });
+
+  it.each(['book', 'trophy', 'medal', 'car', 'record', 'rocket', 'animal'] as const)(
+    'on a %s',
+    (shape) => {
+      const stand = new THREE.Group();
+      showItem(kit, { id: 'fox', label: 'Fox', href: '#', shape }, stand);
+      expect(clashes(stand)).toEqual([]);
+    }
+  );
 });

@@ -59,7 +59,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     mouth.position.set(x, 3.1, -0.5);
     yard.parent.add(mouth);
     kit.mouths.push(mouth);
-    for (const [index, z] of [-1.1, -0.98, -0.6, -0.48].entries()) {
+    for (const [index, z] of [-1.26, -1.14, -0.98, -0.86].entries()) {
       yard.box(
         paint(index < 2 ? 'red' : 'sun'),
         [0.03, 0.95, 0.07],
@@ -96,7 +96,8 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
         paint(index % 2 ? 'slate' : 'stone'),
         bow(half + more, high + more, deep),
         0,
-        0,
+        // Above the ceiling, or both would lie in one plane.
+        0.012,
         -0.1 + index * deep
       );
     }
@@ -205,7 +206,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     lid.box(paint('ink'), [0.3, 0.08, 0.02], -0.4, 0.29, DEPTH + 0.115);
     lid.box(paint('ink'), [0.3, 0.08, 0.02], 0.4, 0.29, DEPTH + 0.115);
     lid.ball(paint('sun'), 0.1, 0, 0.33, DEPTH + 0.1, [1, 1, 0.4]);
-    const x = side + 0.3;
+    const x = side + 0.31;
     const z = -0.75;
     yard.box(paint('stone'), [0.64, 0.5, 0.64], x, -0.4, z);
     yard.box(paint('red'), [0.58, 2.5, 0.58], x, 0.1, z);
