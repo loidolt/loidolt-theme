@@ -371,18 +371,18 @@ export function findSpots(
 const PAINTS = {
   paper: 'color-mix(in srgb, var(--loidolt-color-panel) 88%, var(--loidolt-color-sequential-3))',
   ink: 'color-mix(in srgb, var(--loidolt-color-deep) 86%, var(--loidolt-color-info))',
-  accent: 'color-mix(in srgb, var(--loidolt-color-orange) 84%, var(--loidolt-color-sequential-5))',
+  accent: 'color-mix(in srgb, var(--loidolt-color-orange) 34%, var(--loidolt-color-sequential-5))',
   wood: 'color-mix(in srgb, var(--loidolt-color-sequential-3) 58%, var(--loidolt-color-deep))',
   bark: 'color-mix(in srgb, var(--loidolt-color-sequential-5) 42%, var(--loidolt-color-deep))',
   leaf: 'color-mix(in srgb, var(--loidolt-color-series-3) 58%, var(--loidolt-color-deep))',
   slate: 'color-mix(in srgb, var(--loidolt-color-info) 72%, var(--loidolt-color-deep))',
   stone: 'color-mix(in srgb, var(--loidolt-color-deep) 58%, var(--loidolt-color-panel-alt))',
   foam: 'var(--loidolt-color-panel)',
-  // The plain colors of toys and machines.
-  sun: '#efb52f',
-  red: '#cf4030',
-  sky: '#5fa3cf',
-  lime: '#86b048',
+  // Toys and machines, in the colors of ochre, brick, rain and moss.
+  sun: '#cf9d3f',
+  red: '#ad4f38',
+  sky: '#7497a8',
+  lime: '#818f50',
   trail:
     'color-mix(in srgb, var(--loidolt-color-sequential-1) 60%, var(--loidolt-color-sequential-3))',
 } as const;
@@ -810,7 +810,7 @@ export async function createWorldStage(
       group.add(mesh(geometry, [wood, edge], 0, sheetTop(sheet + 1, thick) - deep));
     });
     if (!lake) return;
-    const acrylic = new THREE.MeshStandardMaterial({ color: 0x2b86c9, roughness: 0.12 });
+    const acrylic = new THREE.MeshStandardMaterial({ color: 0x477c8c, roughness: 0.12 });
     cover(acrylic);
     const water = new THREE.CylinderGeometry(lake.radius + 0.7, lake.radius + 0.7, thick * 0.7, 40);
     const made = mesh(water, acrylic, lake.x, sheetTop(lake.level, thick) + thick * 0.35, lake.z);

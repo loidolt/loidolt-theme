@@ -297,6 +297,7 @@ export interface WorldPlace {
  * the buildings, and what moves there.
  *
  * - `village`: an island with pines, like any other
+ * - `homestead`: the same with a family's campsite, their trailer, and a small chapel
  * - `airfield`: a taxiway with lights, a wind rose, a workshop yard and a camp
  * - `resort`: a snowy peak with a trail to the top, a chairlift and a finish line
  * - `cosmos`: craters, a launch pad and planets, and animals among them
@@ -306,7 +307,15 @@ export interface WorldPlace {
  * - `campfire`: a fire with string lights, tents and a songbook
  */
 export type WorldTheme =
-  'village' | 'airfield' | 'resort' | 'cosmos' | 'worksite' | 'plywood' | 'toytown' | 'campfire';
+  | 'village'
+  | 'homestead'
+  | 'airfield'
+  | 'resort'
+  | 'cosmos'
+  | 'worksite'
+  | 'plywood'
+  | 'toytown'
+  | 'campfire';
 /** Someone's own color, on roofs, flags and doors. */
 export type WorldTint = 'teal' | 'purple' | 'blue' | 'pink';
 
