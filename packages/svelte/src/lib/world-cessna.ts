@@ -465,21 +465,6 @@ export function buildCessna({ THREE, mesh, paint, lamp, signal }: WorldKit) {
       level,
       true
     );
-    // The extra fins that a 195 needs with floats.
-    airframe.plate(
-      'paper',
-      [
-        [6.96, 2.12],
-        [7.1, 2.54],
-        [7.42, 2.68],
-        [7.68, 2.48],
-        [7.7, 2.08],
-        [7.46, 1.82],
-        [7.12, 1.83],
-      ],
-      0.04,
-      1.75 * side
-    );
   }
 
   // ---------- Floats ----------
