@@ -16,14 +16,21 @@ export interface Block extends Waypoint {
 /** How far apart the points of a path are. */
 export const PACE = 0.3;
 
+/** A place to go to, and how high it lies if that is known. */
+export interface Stop extends Waypoint {
+  level?: number;
+}
+
 export interface Way {
-  stops: Waypoint[];
+  stops: Stop[];
   /** Where it may start instead, wherever that is nearest: it branches off there. */
-  from?: Waypoint[];
+  from?: Stop[];
   /** What it goes around. */
   blocks: Block[];
   /** How much further it goes to spare a climb. */
   steep?: number;
+  /** The most layers it climbs in a step, by cutting into the ground or filling it up. */
+  grade?: number;
 }
 
 /** Looks at an island once, and then finds the easiest dry way from stop to stop on it. */
@@ -56,7 +63,7 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
     }
   }
 
-  return ({ stops: asked, from: starts, blocks, steep = 1 }: Way): Step[] => {
+  return ({ stops: asked, from: starts, blocks, steep = 1, grade }: Way): Step[] => {
     const costs = shores.map((shore, index) => {
       const [x, z] = [place(index % count), place(Math.floor(index / count))];
       let most = 0;
@@ -71,7 +78,7 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
     const branch = Boolean(starts?.length);
     // Branching off, its first point is only known once the way to the first stop is.
     const stops = branch ? [starts![0], ...asked] : asked;
-    const way: Waypoint[] = [stops[0]];
+    const way: Stop[] = [stops[0]];
     stops.slice(1).forEach((stop, index) => {
       const sources = branch && index === 0 ? starts! : [stops[index]];
       const to = at(stop.z) * count + at(stop.x);
@@ -125,7 +132,7 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
     const heights = soft.map(({ x, z }) => levels[at(z) * count + at(x)]);
     // It climbs little by little, also where the ground doesn't.
     const reach = 5;
-    return soft.map(({ x, z }, index) => {
+    const path = soft.map(({ x, z }, index) => {
       let [sum, many] = [0, 0];
       for (let off = -reach; off <= reach; off += 1) {
         const other = closed
@@ -136,8 +143,40 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
       }
       return { x, z, level: sum / many };
     });
+    if (!closed) {
+      // It starts and ends as high as what it leads to.
+      path[0].level = way[0].level ?? path[0].level;
+      path.at(-1)!.level = way.at(-1)!.level ?? path.at(-1)!.level;
+    }
+    if (grade) ease(path, closed, grade);
+    return path;
   };
 }
+
+/** Steps from there up to a path's own end, which is not one of them. */
+export function between(from: Waypoint, to: Step): Step[] {
+  const count = Math.floor(Math.hypot(to.x - from.x, to.z - from.z) / PACE);
+  return Array.from({ length: count }, (_, at) => ({
+    x: from.x + ((to.x - from.x) * at) / count,
+    z: from.z + ((to.z - from.z) * at) / count,
+    level: to.level,
+  }));
+}
+
+/** Spreads climbs that are too steep over what comes before and after them. */
+function ease(path: Step[], closed: boolean, grade: number) {
+  const last = path.length - 1;
+  for (let round = 0; round < 400; round += 1) {
+    const steep = path.some((step, at) => at && Math.abs(step.level - path[at - 1].level) > grade);
+    if (!steep) return;
+    const levels = path.map(({ level }) => level);
+    for (let at = closed ? 0 : 1; at < last; at += 1) {
+      path[at].level = (levels[at ? at - 1 : last - 1] + levels[at] * 2 + levels[at + 1]) / 4;
+    }
+    if (closed) path[last].level = path[0].level;
+  }
+}
+
 const OFFS = [-3, -2, -1, 0, 1, 2, 3];
 /** In 32 directions: with fewer, it could only go straight up a hill or level along it. */
 const MOVES = OFFS.flatMap((dx) => OFFS.map((dz) => [dx, dz]))
@@ -283,11 +322,15 @@ export function bedOf(
 ): number[] {
   const highest = path.map((point, index) => {
     const heading = headingAt(path, index);
+    const [ahead, across] = [Math.cos(heading), Math.sin(heading)];
     return Math.max(
-      ...[-1, -0.5, 0, 0.5, 1].map((side) => {
-        const off = (side * width) / 2;
-        return heightAt(point.x - Math.sin(heading) * off, point.z + Math.cos(heading) * off);
-      })
+      // Also halfway to the points before and after it.
+      ...[-PACE / 2, 0, PACE / 2].flatMap((on) =>
+        [-1, -0.5, 0, 0.5, 1].map((side) => {
+          const off = (side * width) / 2;
+          return heightAt(point.x + ahead * on - across * off, point.z + across * on + ahead * off);
+        })
+      )
     );
   });
   const last = path.length - 1;

@@ -31,6 +31,10 @@ export type PlacePaint =
 export interface PlaceKit {
   THREE: any;
   mesh(geometry: any, surface: any, x?: number, y?: number, z?: number): any;
+  /** Cuts a shape from sheets, where the island is made of them. */
+  cut?(geometry: any, surface: any): any;
+  /** One of the island's own models by name, if it has it. */
+  part?(name: string): any;
   /** `indoors` gives a material that snow never covers. */
   paint(name: PlacePaint, indoors?: boolean): any;
   /** Glass that shines at night, and what color it has by day. */

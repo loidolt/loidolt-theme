@@ -1,20 +1,22 @@
 /** What each kind of island is made of: its land, what stands on it, and where its paths go. */
 import type { WorldTheme, WorldTint } from './types.js';
 import type { Cover, LandShape } from './world-land.js';
+import type { Finish } from './world-finish.js';
 import type { Joiner } from './world-join.js';
-import type { Step, Waypoint } from './world-paths.js';
+import type { Step, Stop, Waypoint } from './world-paths.js';
 import type { PlaceKit } from './world-places.js';
 import { paveTrails, trailsTo } from './world-trails.js';
+import type { Seat } from './world-relief.js';
 import { homestead } from './world-homestead.js';
 import { airfield, campfire, cosmos, plywood, resort, toytown, worksite } from './world-scenery.js';
-
-/** Where something wants to stand. */
-export type Where = 'summit' | 'high' | 'low' | 'shore' | 'front';
 
 export interface SiteWish {
   id: string;
   radius: number;
-  where?: Where;
+  /** Where it stands in the drawing of the land in `world-relief.ts`. */
+  at: Seat;
+  /** Exactly there, however steep it is. */
+  firm?: boolean;
   /** Depth of a hollow. */
   bowl?: number;
 }
@@ -30,7 +32,7 @@ export interface Standing extends Waypoint {
 export interface Route {
   id: string;
   width: number;
-  stops: Waypoint[];
+  stops: Stop[];
   /** How much further it goes to spare a climb. */
   steep?: number;
   /** The routes before it that it branches off, wherever that is easiest. */
@@ -39,12 +41,14 @@ export interface Route {
 
 /** What is known before the land is shaped. */
 export interface Plan {
-  dock: Waypoint;
-  site(id: string): Waypoint;
-  /** Where someone who comes to a site stops, before the things on it. */
-  front(id: string): Waypoint;
+  dock: Stop;
+  site(id: string): Stop;
+  /** A point in the drawing of the land. */
+  at(seat: Seat): Stop;
+  /** Where someone who comes to a site stops: before the things on it, or that far into it. */
+  front(id: string, share?: number): Stop;
   /** In front of the doors, from the dock on. */
-  doors: Waypoint[];
+  doors: Stop[];
   /** Points around the island, with its middle on the right. */
   round(share: number, points: number): Waypoint[];
 }
@@ -76,6 +80,11 @@ export interface Scene {
   ): void;
   /** Lays a round patch on the ground. */
   cover(surface: any, middle: Waypoint, radius: number): void;
+  /**
+   * Puts one of the island's own models there, and gives it back: it stands on the ground, `turn`
+   * the way a joiner turns. Null when the island has none of that name.
+   */
+  put(name: string, x: number, y: number, z: number, turn?: number, scale?: number): any;
   /** Something that goes on by itself for as long as someone is near. */
   move(step: (clock: number) => void): void;
 }
@@ -85,6 +94,8 @@ export interface Theme {
   /** Width it needs besides that for its buildings. */
   room: number;
   land?: LandShape;
+  /** What everything on it is made of, if it isn't painted like the others. */
+  finish?: Finish;
   /** Cut from sheets instead of grown. */
   sheets?: boolean;
   sites: SiteWish[];
