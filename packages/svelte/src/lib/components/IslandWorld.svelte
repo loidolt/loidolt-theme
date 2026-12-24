@@ -3,6 +3,7 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import { observeColorScheme } from '../token-colors.svelte.js';
   import type {
+    WorldHoliday,
     WorldIsland,
     WorldLocation,
     WorldPlace,
@@ -15,6 +16,15 @@
   import type { WorldHall } from '../world-hall.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
   import { MOST_ITEMS } from '../world-places.js';
+  import { newsOf } from '../world-news.js';
+  import {
+    dayAt,
+    HOLIDAY_NAMES,
+    holidayOn,
+    usualWeather,
+    yearAhead,
+    type YearStop,
+  } from '../world-seasons.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
   import { setWorldPage } from '../internal/world-page.js';
@@ -51,6 +61,8 @@
     location?: WorldLocation | null;
     /** The weather on the islands. It can change at any time. */
     weather?: WorldWeather | null;
+    /** The holidays that the islands are decorated for, by the date at the `location`. */
+    holidays?: WorldHoliday[];
     /** Shown behind the islands until they are there. */
     fallback?: Snippet;
     /**
@@ -88,6 +100,7 @@
     vehicles = true,
     location = null,
     weather = null,
+    holidays = [],
     fallback,
     reading,
     readingKey = '',
@@ -128,6 +141,8 @@
     path: string;
     name: string;
     description?: string;
+    /** There is something new there. */
+    fresh?: boolean;
   }
   /** What is being visited, from the island inwards. Anything unknown leads to what is around it. */
   const found = $derived.by(() => {
@@ -143,13 +158,19 @@
     found.place?.areas?.length && found.place.items?.length ? found.place : null
   );
   const islandStops = $derived(
-    islands.map(({ id, name, description }): Stop => ({ path: id, name, description }))
+    islands.map((each): Stop => {
+      const { id, name, description } = each;
+      return { path: id, name, description, fresh: newsOf(each).length > 0 };
+    })
   );
+  /** What is new on the island someone is on. A new island is new as a whole. */
+  const news = $derived(island && !island.isNew ? newsOf(island) : []);
   const placeStops = $derived(
-    (island?.places ?? []).map(({ id, label, description }): Stop => ({
+    (island?.places ?? []).map(({ id, label, description, isNew, items }): Stop => ({
       path: `${island!.id}/${id}`,
       name: label,
       description,
+      fresh: isNew || items?.some((item) => item.isNew),
     }))
   );
   /** In a hall, in the order in which people walk past them. */
@@ -159,10 +180,11 @@
     return planHall(items, walkIn.areas!).spots.map(({ index }) => items[index]);
   });
   const itemStops = $derived(
-    itemsInside.map(({ id, label, description }): Stop => ({
+    itemsInside.map(({ id, label, description, isNew }): Stop => ({
       path: `${island!.id}/${found.place!.id}/${id}`,
       name: label,
       description,
+      fresh: isNew,
     }))
   );
   const path = $derived(
@@ -230,7 +252,7 @@
   let strip = $state<HTMLElement | null>(null);
 
   /** Every visit can bring the same islands as new objects; only a real change builds them anew. */
-  const content = $derived(JSON.stringify([islands, location]));
+  const content = $derived(JSON.stringify([islands, location, holidays]));
   /** On the islands, a hall is a building like any other, with a few plain things behind its door. */
   const outside = (each: WorldPlace): WorldPlace =>
     each.areas?.length && each.items
@@ -258,6 +280,7 @@
       islands: islands.map((each) => ({ ...each, places: each.places.map(outside) })),
       labels: () => labels,
       location,
+      holidays,
       calm: paused,
       onpick: (next) => go(next),
       ondrift: (next) => {
@@ -535,9 +558,13 @@
   }
 
   /** What someone tries out instead of the real time and weather. */
-  let trial = $state<{ time?: string; weather?: number }>({});
+  let trial = $state<{ time?: string; weather?: number; day?: YearStop }>({});
   const trying = $derived(
-    [trial.time, trial.weather === undefined ? undefined : WEATHERS[trial.weather].name]
+    [
+      trial.day?.name,
+      trial.time,
+      trial.weather === undefined ? undefined : WEATHERS[trial.weather].name,
+    ]
       .filter(Boolean)
       .join(', ')
   );
@@ -549,9 +576,19 @@
   }
   let later = $state<HTMLButtonElement | null>(null);
   $effect(() => {
-    const tried = trial.weather;
-    stage?.setWeather(tried === undefined ? readWeather(weather) : WEATHERS[tried].weather);
+    const { weather: tried, day } = trial;
+    if (tried !== undefined) stage?.setWeather(WEATHERS[tried].weather);
+    // Today's snow says nothing about July.
+    else if (day) stage?.setWeather(usualWeather(day.time, location?.latitude));
+    else stage?.setWeather(readWeather(weather));
   });
+  /** Goes on to the next season or holiday in the year, and round. */
+  function turnYear() {
+    const stops = yearAhead(Date.now(), location ? holidays : [], location?.latitude);
+    const next = stops.find(({ time }) => time > (trial.day?.time ?? 0)) ?? stops[0];
+    trial = { ...trial, day: next };
+    stage?.setDay(next.time);
+  }
 
   /** What a knot is in the world's units a second, and in miles an hour. */
   const KNOTS = { boat: 0.81, plane: 0.869 };
@@ -581,15 +618,21 @@
 
   /** The time at the location. Only known in the browser: a page can come from a cache. */
   let time = $state('');
+  /** The holiday that the islands are decorated for. */
+  let holiday = $state('');
   $effect(() => {
     if (!location) return;
     const { timeZone } = location;
-    const tell = () =>
-      (time = new Date().toLocaleTimeString('en-US', {
+    const kept = holidays;
+    const tell = () => {
+      time = new Date().toLocaleTimeString('en-US', {
         timeZone,
         hour: 'numeric',
         minute: '2-digit',
-      }));
+      });
+      const today = holidayOn(dayAt(Date.now(), timeZone), kept);
+      holiday = today ? HOLIDAY_NAMES[today] : '';
+    };
     tell();
     const ticking = setInterval(tell, 10_000);
     return () => clearInterval(ticking);
@@ -666,6 +709,10 @@
   <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>
 {/snippet}
 
+{#snippet badge(fresh: boolean | undefined)}
+  {#if fresh}{@const gap = ' '}{gap}<span class="ldt-world__new">New</span>{/if}
+{/snippet}
+
 {#snippet menu()}
   {#if menuId}
     <button type="button" class="ldt-game-menu-button" popovertarget={menuId}>
@@ -703,7 +750,7 @@
       onpointerenter={() => (hovered = each.path)}
       onpointerleave={() => (hovered = null)}
       onfocus={() => (hovered = each.path)}
-      onblur={() => (hovered = null)}>{each.name}</a
+      onblur={() => (hovered = null)}>{each.name}{@render badge(each.fresh)}</a
     >
   </li>
 {/snippet}
@@ -834,6 +881,24 @@
       {#if current.description}
         <p class="ldt-world__description">{current.description}</p>
       {/if}
+      {#if news.length > 0 && !found.place}
+        <div class="ldt-world__news">
+          <h2>New here</h2>
+          <ul>
+            {#each news.slice(0, 3) as each (each.path)}
+              <li>
+                <a
+                  data-sveltekit-noscroll
+                  data-sveltekit-keepfocus
+                  href={hrefFor(each.path)}
+                  onclick={() => (drifted = undefined)}>{each.name}</a
+                >
+              </li>
+            {/each}
+          </ul>
+          {#if news.length > 3}<p>and {news.length - 3} more</p>{/if}
+        </div>
+      {/if}
       {#if status === 'error'}
         <p class="ldt-world__description" role="status">
           The 3D islands can't be shown here, so this is all of it as a list.
@@ -885,17 +950,20 @@
                 <h2>
                   {#if each.href}<a href={each.href} data-sveltekit-reload={reload}>{each.name}</a
                     >{:else}{each.name}{/if}
+                  {@render badge(each.isNew)}
                 </h2>
                 {#if each.description}<p>{each.description}</p>{/if}
                 <ul>
                   {#each each.places as place (place.id)}
                     <li>
-                      <a href={place.href} data-sveltekit-reload={reload}>{place.label}</a>
+                      <a href={place.href} data-sveltekit-reload={reload}>{place.label}</a
+                      >{@render badge(place.isNew && !place.items?.some((item) => item.isNew))}
                       {#if place.items?.length}
                         <ul>
                           {#each place.items as item (item.id)}
                             <li>
-                              <a href={item.href} data-sveltekit-reload={reload}>{item.label}</a>
+                              <a href={item.href} data-sveltekit-reload={reload}>{item.label}</a
+                              >{@render badge(item.isNew)}
                             </li>
                           {/each}
                         </ul>
@@ -1004,6 +1072,7 @@
               >
               {#if !trying}
                 {#if location}{location.name}{#if time}, {time}{/if}.{/if}
+                {#if holiday}<span class="ldt-world__holiday">{holiday}.</span>{/if}
                 {#if weather}
                   <span class="ldt-world__summary">{weather.summary}.</span>
                   {#if weather.source}
@@ -1036,6 +1105,13 @@
               {@render icon(
                 'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
               )}
+            </IconButton>
+            <IconButton
+              label={holidays.length && location ? 'Next season or holiday' : 'Next season'}
+              size="sm"
+              onclick={turnYear}
+            >
+              {@render icon('M6 19C5 10 10 5 19 5c.5 8-4 14-12 13M5 21c2-5 5-8 9-10')}
             </IconButton>
             <IconButton
               label={sound ? 'Turn sound off' : 'Turn sound on'}

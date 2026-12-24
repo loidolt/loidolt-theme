@@ -26,6 +26,7 @@ const { stage, sea } = vi.hoisted(() => ({
     darkness: vi.fn(() => 0.25),
     sailTo: vi.fn(),
     pass: vi.fn(() => 'Sunset'),
+    setDay: vi.fn(),
     live: vi.fn(),
     setWeather: vi.fn(),
     hear: vi.fn((): Heard => ({}) as Heard),
