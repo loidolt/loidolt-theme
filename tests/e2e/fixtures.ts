@@ -1,6 +1,6 @@
-import { test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 
-export { expect } from '@playwright/test';
+export { expect };
 
 /**
  * The OpenFreeMap TileJSON, pointing tile requests back at the same (intercepted) host. Real
@@ -55,3 +55,9 @@ export const stubPresetPreviews = (page: Page) =>
       body: '<!doctype html><html lang="en"><title>Preset preview</title><main></main></html>',
     })
   );
+
+/** A world of islands is built in steps, and has its names and buttons only after that. */
+export async function untilBuilt(page: Page) {
+  const world = page.locator('.ldt-world[data-status="loading"]');
+  await expect(world).toHaveCount(0, { timeout: 20_000 });
+}
