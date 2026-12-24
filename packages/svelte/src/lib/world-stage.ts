@@ -785,7 +785,7 @@ export async function createWorldStage(
       group.add(mesh(geometry, [wood, edge], 0, sheetTop(sheet + 1, thick) - deep));
     });
     if (!lake) return;
-    const acrylic = new THREE.MeshStandardMaterial({ color: 0x2b86c9, roughness: 0.12 });
+    const acrylic = new THREE.MeshStandardMaterial({ color: 0x477c8c, roughness: 0.12 });
     cover(acrylic);
     const water = new THREE.CylinderGeometry(lake.radius + 0.7, lake.radius + 0.7, thick * 0.7, 40);
     const made = mesh(water, acrylic, lake.x, sheetTop(lake.level, thick) + thick * 0.35, lake.z);
