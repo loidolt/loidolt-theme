@@ -158,8 +158,8 @@ describe('the boat at the shore', () => {
 describe('the plane at the shore', () => {
   const hands: Array<[string, Helm]> = [
     ['nothing', still],
-    ['the nose down', { turn: 0, push: -1 }],
-    ['the nose up', { turn: 0, push: 1 }],
+    ['the nose down', { turn: 0, push: 1 }],
+    ['the nose up', { turn: 0, push: -1 }],
     ['a turn', { turn: 1, push: 0 }],
     ['a turn the other way', { turn: -1, push: 0 }],
   ];

@@ -89,7 +89,7 @@ it('lifts the plane over a hill', () => {
   const pilot = createPilot('plane', harbours, sea);
   pilot.place({ x: 22, z: 0, y: 3, heading: Math.PI, speed: 9 });
   for (let time = 0; time < 4; time += TICK) {
-    pilot.step(TICK, { turn: 0, push: -1 });
+    pilot.step(TICK, { turn: 0, push: 1 });
     const { x, y, z } = pilot.craft;
     expect(y).toBeGreaterThan(harbours[0].levelAt(x, z) * 0.5);
   }

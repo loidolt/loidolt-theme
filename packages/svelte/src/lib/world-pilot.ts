@@ -89,7 +89,8 @@ export interface Helm {
   /** −1 is left, 1 is right. */
   turn: number;
   /**
-   * Forward and back in the boat, up and down in the plane. Under sail, back lets the sails out to
+   * Forward and back in the boat, and on the yoke of the plane: forward, 1, lowers the nose, and
+   * back, −1, raises it. Under sail, back lets the sails out to
    * slow down, and forward takes them in again.
    */
   push: number;
@@ -97,7 +98,7 @@ export interface Helm {
   motor?: boolean;
   /** Trims the boat's sails by hand, 0 all the way in to 1 all the way out. */
   sheet?: number;
-  /** Flies the plane by its own controls, where `push` is the yoke: forward is nose down. */
+  /** Flies the plane by its own controls, without help. */
   real?: boolean;
   /** Moves the power lever of the plane, −1 to 1. It stays where it is let go. */
   power?: number;
