@@ -94,6 +94,12 @@ const BACK = -1.55;
 const FRONT = BACK + DEPTH;
 const FRONT_HEIGHT = WALL - 0.04;
 
+/**
+ * How far one part has to end before or beyond another that it goes through. With their faces in one
+ * plane, both show in turns and shimmer.
+ */
+const LAP = 0.01;
+
 const isClosed = (kind: Kind): kind is 'lighthouse' | 'post' | keyof typeof LANDMARKS =>
   kind === 'lighthouse' || kind === 'post' || kind in LANDMARKS;
 const widthOf = (kind: Kind, items: number) => (kind === 'cabin' && items <= 3 ? 2.5 : 3);
@@ -132,8 +138,8 @@ function glazier(kit: PlaceKit) {
       const frame = kit.paint('paper');
       put(frame, [w + 0.1, h + 0.1, 0.05], -0.05, 0.01);
       put(glass, [w, h, 0.05], 0, 0.025);
-      put(frame, [0.03, h, 0.03], 0, 0.05);
-      put(frame, [w, 0.03, 0.03], h / 2 - 0.015, 0.05);
+      put(frame, [0.03, h - LAP, 0.03], LAP / 2, 0.05);
+      put(frame, [w - LAP, 0.03, 0.03], h / 2 - 0.015, 0.05);
       put(kit.paint('wood'), [w + 0.18, 0.05, 0.12], -0.09, 0.04);
       const pane = new THREE.PlaneGeometry(w, h);
       pane.rotateY(turn);
@@ -373,7 +379,7 @@ function crown(kit: PlaceKit, kind: Kind, width: number, lid: Joiner, yard: Join
       );
     }
     // A cup on the ridge.
-    lid.box(paint('wood'), [0.3, 0.14, 0.3], 0, 0.8, half);
+    lid.box(paint('wood'), [0.3, 0.14 + LAP, 0.3], 0, 0.8 - LAP, half);
     cup(kit, lid, 0, 0.94, half, 1.35);
     // The flag has its own pole beside it.
     const [px, pz] = [-side - 0.3, -0.3];
@@ -531,8 +537,8 @@ function furnishRoom(
   // Panelled walls: pale above, boards below.
   const wainscot = 0.4;
   const line = (w: number, x: number, z: number, turn: number) => {
-    to.box(indoors('paper'), [w, WALL - 0.02, 0.02], x, FLOOR, z, [0, turn, 0]);
-    to.box(indoors('wood'), [w, wainscot, 0.035], x, FLOOR, z, [0, turn, 0]);
+    to.box(indoors('paper'), [w - 2 * LAP, WALL - 0.02, 0.02], x, FLOOR, z, [0, turn, 0]);
+    to.box(indoors('wood'), [w - LAP, wainscot, 0.035], x, FLOOR, z, [0, turn, 0]);
     to.box(indoors('bark'), [w, 0.035, 0.055], x, FLOOR + wainscot, z, [0, turn, 0]);
   };
   line(inner, 0, BACK + THICK + 0.01, 0);
@@ -606,7 +612,7 @@ function furnishRoom(
         const at = each.z + off;
         const colour = colours[(index + (each === left ? 0 : 1)) % 3];
         to.rod(indoors(colour), [0.055, 0.055, 0.1, 10], each.x, each.y + 0.075, at, turned);
-        to.rod(indoors('ink'), [0.075, 0.075, 0.015, 10], each.x, each.y + 0.075, at, turned);
+        to.rod(indoors('ink'), [0.075, 0.075, 0.015, 10], each.x, each.y + 0.075, at - LAP, turned);
         to.rod(indoors('ink'), [0.075, 0.075, 0.015, 10], each.x, each.y + 0.075, at + 0.1, turned);
       }
     }
@@ -771,11 +777,11 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
   for (const each of [-1, 1]) {
     shell.box(wall, [THICK, WALL, DEPTH - THICK], each * (side - THICK / 2), FLOOR, middle);
     for (const z of [BACK + 0.03, FRONT - 0.05]) {
-      shell.box(trim, [0.11, WALL, 0.11], each * (side - 0.03), FLOOR, z);
+      shell.box(trim, [0.11, WALL - LAP, 0.11], each * (side - 0.03), FLOOR, z);
     }
     for (let index = 1; index < 5; index += 1) {
       const z = BACK + (index * DEPTH) / 5;
-      shell.box(trim, [0.025, WALL, 0.035], each * (side + 0.008), FLOOR, z);
+      shell.box(trim, [0.025, WALL - LAP, 0.035], each * (side + 0.008), FLOOR, z);
     }
     panes.window(shell, 0.42, 0.36, each * side, FLOOR + 0.42, middle, (each * Math.PI) / 2);
   }
@@ -798,12 +804,12 @@ export function buildPlace(kit: PlaceKit, place: WorldPlace): BuiltPlace {
     );
   }
   // Someone's color is only on the board over the door, and on the door.
-  leaf.box(paint('accent'), [across, 0.12, 0.035], 0, FRONT_HEIGHT - 0.12, 0);
+  leaf.box(paint('accent'), [across + LAP, 0.12 + LAP / 2, 0.035], 0, FRONT_HEIGHT - 0.12, 0);
   for (const each of [-1, 1]) {
-    leaf.box(trim, [0.05, FRONT_HEIGHT, 0.03], each * 0.3, 0, 0);
+    leaf.box(trim, [0.05, FRONT_HEIGHT - LAP / 2, 0.03], each * 0.3, -LAP / 2, 0);
     panes.window(leaf, 0.44, 0.38, each * (across / 4 + 0.13), 0.4, -0.01);
   }
-  leaf.box(paint(look.wall === 'red' ? 'ink' : 'accent'), [0.5, 0.78, 0.035], 0, 0, 0);
+  leaf.box(paint(look.wall === 'red' ? 'ink' : 'accent'), [0.5, 0.78 + LAP, 0.035], 0, -LAP, 0);
   leaf.box(trim, [0.58, 0.05, 0.04], 0, 0.78, 0);
   leaf.add(paint('paper'), new THREE.SphereGeometry(0.03, 6, 5), 0.17, 0.38, 0.03);
   leaf.done();
@@ -948,7 +954,7 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
   } else if (item.shape === 'record') {
     // In its sleeve, half out.
     const lean: Turn = [-0.16, 0, 0];
-    to.box(indoors('bark'), [0.46, 0.05, 0.2]);
+    to.box(indoors('bark'), [0.48, 0.05, 0.2]);
     to.box(indoors('slate'), [0.36, 0.36, 0.03], -0.05, 0.04, 0, lean);
     to.box(indoors('sun'), [0.2, 0.2, 0.01], -0.05, 0.12, 0.012, lean);
     const disc = new THREE.CylinderGeometry(0.165, 0.165, 0.012, 24).rotateX(Math.PI / 2);
@@ -957,7 +963,7 @@ export function showItem(kit: PlaceKit, item: WorldItem, stand: any): void {
     to.add(indoors('sun'), label, 0.09, 0.22, -0.05, lean);
   } else if (item.shape === 'rocket') {
     to.rod(indoors('stone'), [0.2, 0.17, 0.05, 10]);
-    smallRocket(kit, to.at(0, 0.05, 0, 0.3, 0.19), true);
+    smallRocket(kit, to.at(0, 0.055, 0, 0.3, 0.19), true);
   } else if (item.shape === 'animal') {
     to.rod(indoors('leaf'), [0.24, 0.22, 0.04, 10]);
     smallAnimal(kit, to.at(0, 0.04, 0, 0.5, 0.42), item.seed ?? item.id, true);
