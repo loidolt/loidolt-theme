@@ -14,11 +14,11 @@
         label: 'Islands',
         items: [
           { label: 'All islands', href: HOME, current: true },
-          { label: 'Robin', href: `${HOME}-robin` },
-          { label: 'Ann', href: `${HOME}-ann` },
+          { label: 'Robin', href: HOME },
+          { label: 'Ann', href: HOME },
         ],
       },
-      { label: 'Account', items: [{ label: 'Sign in', href: `${HOME}-sign-in` }] },
+      { label: 'Account', items: [{ label: 'Sign in', href: HOME }] },
     ]}
   >
     <span>Light or dark</span>
