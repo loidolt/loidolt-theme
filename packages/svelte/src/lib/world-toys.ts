@@ -202,7 +202,7 @@ export function smallPlane(kit: PlaceKit, to: Joiner) {
   to.box(paint('ink'), [0.02, 0.8, 0.07], 0.82, 0.1, 0, [0.6, 0, 0]);
   to.box(paint('ink'), [0.46, 0.18, 0.42], 0.05, 0.62);
   to.box(paint('sun'), [0.5, 0.05, 2.6], 0.06, 0.8);
-  for (const side of [-1, 1]) to.box(paint('paper'), [0.51, 0.055, 0.3], 0.06, 0.797, side * 1.02);
+  for (const side of [-1, 1]) to.box(paint('paper'), [0.52, 0.066, 0.3], 0.06, 0.792, side * 1.02);
   for (const side of [-1, 1]) {
     to.bar(paint('ink'), 0.03, [0.06, 0.42, side * 0.2], [0.06, 0.81, side * 0.8]);
     to.bar(paint('ink'), 0.035, [0.25, 0.4, side * 0.12], [0.25, 0.1, side * 0.36]);

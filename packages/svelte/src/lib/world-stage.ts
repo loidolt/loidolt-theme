@@ -5,7 +5,7 @@ import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
 import { BOAT } from './world-boat.js';
 import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
-import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
+import { cloth, createMist, createSmoke, createStreaks, stream, sway } from './world-blown.js';
 import { joiner } from './world-join.js';
 import {
   buildPine,
@@ -1213,17 +1213,15 @@ export async function createWorldStage(
   );
   // Room to sail round the islands, and to take off from each dock.
   const waters = layLake(
-    middle,
-    Math.max(
-      world + 60,
-      ...harbours.map(({ angle, berths: { plane } }) =>
-        Math.hypot(
-          plane.x + Math.cos(angle) * LANE - middle.x,
-          plane.z + Math.sin(angle) * LANE - middle.z
-        )
-      )
-    )
+    harbours.map(({ x, z, radius, angle, berths: { plane } }) => ({
+      x,
+      z,
+      radius,
+      lane: { ...plane, angle, length: LANE },
+    })),
+    randomFrom('shore')
   );
+  await breathe();
   const shore = createShore(THREE, {
     lake: waters,
     land: material('#ffffff', 'lake', true),
@@ -1258,9 +1256,9 @@ export async function createWorldStage(
     const somewhere = (radius: number) => {
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const angle = random() * Math.PI * 2;
-        const out = Math.sqrt(random()) * waters.widest;
+        const out = Math.sqrt(random()) * waters.shore.widest;
         const [x, z] = [waters.x + Math.cos(angle) * out, waters.z + Math.sin(angle) * out];
-        if (leftOf(waters, x, z) > radius + 9 && free(x, z, radius)) return { x, z };
+        if (leftOf(waters, x, z) > radius + 15 && free(x, z, radius)) return { x, z };
       }
       return null;
     };
@@ -1335,7 +1333,7 @@ export async function createWorldStage(
   );
 
   await breathe();
-  const size = (waters.widest + 16) * 2;
+  const size = (waters.shore.widest + 16) * 2;
   const shores = await shoreMapInSteps(
     breathe,
     (x, z) =>
@@ -1373,6 +1371,8 @@ export async function createWorldStage(
   const mist = createMist(THREE, wind, quality);
   mist.mist.visible = !calm;
   scene.add(mist.mist);
+  const streaks = createStreaks(THREE, wind, quality, calm);
+  scene.add(streaks.streaks);
 
   // Gulls.
   const wing = new THREE.BufferGeometry();
@@ -1951,7 +1951,7 @@ export async function createWorldStage(
   function roam(towards: { x: number; z: number } = goal) {
     dirty = true;
     roaming = true;
-    const out = Math.hypot(goal.x - waters.x, goal.z - waters.z) / world;
+    const out = Math.hypot(goal.x - waters.x, goal.z - waters.z) / Math.max(world, waters.radius);
     if (out > 1) {
       goal.x = waters.x + (goal.x - waters.x) / out;
       goal.z = waters.z + (goal.z - waters.z) / out;
@@ -2654,6 +2654,8 @@ export async function createWorldStage(
     catchWind();
     smoke.update(sky.now, renderer.domElement.height);
     mist.update(sky.now, weather.fog, wind.now.speed, camera.position);
+    const sailing = vehicle === 'boat' && driving();
+    streaks.update(seconds, sailing, pilots.boat.craft, sky.now, scene.fog);
     if (vehicle === 'plane') {
       const { x, z, heading } = pilots.plane.craft;
       const { x: ahead, y, slope } = CESSNA.lights;
@@ -2686,6 +2688,7 @@ export async function createWorldStage(
     sea.setQuality(quality);
     shore.setQuality(quality);
     mist.setQuality(quality);
+    streaks.setQuality(quality);
     const size = quality === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.setScalar(size);
@@ -2933,6 +2936,7 @@ export async function createWorldStage(
       calm = next;
       wind.setCalm(next);
       sea.setCalm(next);
+      streaks.setCalm(next);
       // Whatever began still has none of these yet.
       if (!next) mist.mist.visible = true;
       dirty = true;
