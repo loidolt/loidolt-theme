@@ -75,7 +75,7 @@ const SEGMENTS: Record<number, readonly string[]> = {
 const MIN_POINTS = 6;
 
 /** Traces every closed contour at `level`. The grid's rim must lie below it. */
-function trace(grid: number[][], level: number): Array<Array<[number, number]>> {
+export function traceContours(grid: number[][], level: number): Array<Array<[number, number]>> {
   const next = new Map<string, string>();
   const points = new Map<string, [number, number]>();
 
@@ -168,7 +168,7 @@ export function createTerrain({
   const crest = 0.88;
   const layers = Array.from({ length: levels }, (_, index) => {
     const level = peak * (shore + ((crest - shore) * index) / Math.max(1, levels - 1));
-    return trace(grid, level)
+    return traceContours(grid, level)
       .map((loop) => {
         const at = (index: number) => {
           const [x, y] = loop[index % loop.length];

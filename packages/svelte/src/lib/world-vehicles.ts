@@ -18,6 +18,8 @@ export interface WorldKit {
   ) => void;
   /** A light only seen from some directions, and the switch to turn it up and down with. */
   signal: (parent: any, light: Signal) => { on: number };
+  /** Lets the light of a signal fall on the water around it. */
+  spill: (parent: any, light: Signal, set: { on: number }) => void;
 }
 
 /** A buoy that marks the way to a dock: red on one side, dark on the other. */

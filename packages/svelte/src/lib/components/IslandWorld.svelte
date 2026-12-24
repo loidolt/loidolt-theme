@@ -131,7 +131,10 @@
       const { href, label, action = `Open ${label}` } = found.place;
       return { href, text: action, of: '' };
     }
-    if (island?.href) return { href: island.href, text: `Open ${island.name}'s site`, of: '' };
+    if (island?.href) {
+      const { href, name, action = `Open ${name}'s site` } = island;
+      return { href, text: action, of: '' };
+    }
     return null;
   });
   const reload = $derived(island?.external ? '' : undefined);

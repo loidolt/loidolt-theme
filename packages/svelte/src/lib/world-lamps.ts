@@ -38,6 +38,8 @@ export interface Signal {
   z: number;
   color: number;
   size: number;
+  /** How big its glass is. */
+  lens?: number;
   /** The middle of where it is seen from: 0 is ahead along x, and more is to the right. */
   facing?: number;
   /** How far around it is seen; all the way if left out. */
@@ -85,8 +87,8 @@ export function createLamps(THREE: any, sky: Sky) {
   let clock = 0;
 
   /** Glass that lights up when it gets dark. Windows do so one after the other. */
-  function lamp(color = 0xffc46b, when?: number) {
-    const glass = new THREE.MeshStandardMaterial({ color: 0x2f4a55, emissive: color });
+  function lamp(color = 0xffc46b, unlit = 0x2f4a55, when?: number) {
+    const glass = new THREE.MeshStandardMaterial({ color: unlit, emissive: color });
     const onset = when ?? (color === 0xffc46b ? 0.12 + ((glasses.length * 0.618) % 1) * 0.5 : 0.22);
     glasses.push({ glass, onset });
     return glass;
@@ -127,10 +129,10 @@ export function createLamps(THREE: any, sky: Sky) {
    */
   function signal(parent: any, light: Signal): { on: number } {
     const { x, y, z, color, size, always } = light;
-    const glass = lamp(color, always ? -1 : SIGNALS);
+    const glass = lamp(color, undefined, always ? -1 : SIGNALS);
     // Out, it is still colored glass.
     glass.color.set(color).multiplyScalar(0.2);
-    const made = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), glass);
+    const made = new THREE.Mesh(new THREE.SphereGeometry(light.lens ?? 0.035, 6, 4), glass);
     made.position.set(x, y, z);
     parent.add(made);
     if (!halos.has(color)) {
@@ -162,13 +164,78 @@ export function createLamps(THREE: any, sky: Sky) {
   }
   /** How much of a lamp is to be seen from where the eye is. */
   function facing({ made, signal: light }: Glow, eye: any) {
-    if (!light?.arc) return 1;
-    const seen = made.parent.worldToLocal(spot.copy(eye)).sub(made.position);
+    if (!light) return 1;
+    const seen = made.parent.worldToLocal(spot.copy(eye)).sub(made.position.copy(light));
     const off = Math.atan2(seen.z, seen.x) - (light.facing ?? 0);
+    // In front of whatever it is fixed to, which would swallow half of it.
+    made.position.addScaledVector(seen.normalize(), 0.3);
+    if (!light.arc) return 1;
     const aside = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
     return Math.min(1, Math.max(0, (light.arc / 2 - aside) / 0.1 + 1));
   }
   const spot = new THREE.Vector3();
+
+  const pools: Array<{ pool: any; of: Signal; set: { on: number }; parent: any }> = [];
+  /** Lets the light of a signal fall on the water around it, for whoever can't see it directly. */
+  function spill(parent: any, of: Signal, set: { on: number }) {
+    const { color, facing = 0, arc = 2 * Math.PI } = of;
+    const geometry = new THREE.CircleGeometry(2.8, 20, -facing - arc / 2, arc);
+    geometry.rotateX(-Math.PI / 2);
+    const pool = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(color) }, on: { value: 0 } },
+        defines: { ARC: arc.toFixed(4), FACING: facing.toFixed(4) },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: /* glsl */ `
+          varying vec2 off;
+          void main() {
+            off = position.xz;
+            vec4 seen = modelViewMatrix * vec4(position, 1.0);
+            // A little closer than it is, so that no wave cuts through it.
+            seen.xyz *= 1.0 - min(0.5 / length(seen.xyz), 0.1);
+            gl_Position = projectionMatrix * seen;
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform vec3 color;
+          uniform float on;
+          varying vec2 off;
+          void main() {
+            float far = length(off) / 2.8;
+            vec2 ahead = vec2(cos(FACING), sin(FACING));
+            float angle = acos(clamp(dot(off / max(length(off), 0.001), ahead), -1.0, 1.0));
+            float edge = 1.0 - smoothstep(ARC * 0.2, ARC * 0.5, angle);
+            float near = smoothstep(0.02, 0.2, far) * pow(max(1.0 - far, 0.0), 1.7);
+            gl_FragColor = vec4(color * near * edge * on, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      })
+    );
+    pool.matrixAutoUpdate = false;
+    pool.visible = false;
+    pool.raycast = () => {};
+    pool.renderOrder = 2;
+    parent.add(pool);
+    pools.push({ pool, of, set, parent });
+  }
+  const [level, turned] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  function showPools() {
+    for (const { pool, of, set, parent } of pools) {
+      const on = lit(SIGNALS) * set.on * Math.min(1, dark) * 0.42;
+      pool.visible = on > 0.02;
+      if (!pool.visible) continue;
+      pool.material.uniforms.on.value = on;
+      // Level on the water, however far the craft leans.
+      const { elements: way } = parent.matrixWorld;
+      const heading = Math.atan2(-way[2], way[0]);
+      const place = spot.set(of.x, of.y, of.z).applyMatrix4(parent.matrixWorld);
+      level.makeRotationY(heading).setPosition(place.x, way[13] + 0.24, place.z);
+      pool.matrix.multiplyMatrices(turned.copy(parent.matrixWorld).invert(), level);
+    }
+  }
 
   /** Light on its way through the air: soft at the edges, and more of it the hazier it is. */
   const rays = (strength: number, map: 'lampReach' | 'boatReach') =>
@@ -383,6 +450,7 @@ export function createLamps(THREE: any, sky: Sky) {
       if (each && (!near.includes(each) || index >= sky.defines.AIR_LAMPS)) places[index] = null;
     });
     for (const each of near) if (!places.includes(each)) places[places.indexOf(null)] = each;
+    showPools();
     sky.uniforms.lantern.value = flown ? -1 : places.findIndex((each) => each?.aboard);
     survey(from);
     for (let index = 0; index < LAMPS; index += 1) {
@@ -398,7 +466,20 @@ export function createLamps(THREE: any, sky: Sky) {
     sky.uniforms.boatReach.value.dispose();
   }
 
-  return { lamp, glow, signal, sweep, headlamp, landing, enclose, obstruct, light, step, dispose };
+  return {
+    lamp,
+    glow,
+    signal,
+    spill,
+    sweep,
+    headlamp,
+    landing,
+    enclose,
+    obstruct,
+    light,
+    step,
+    dispose,
+  };
 }
 
 /**

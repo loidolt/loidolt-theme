@@ -48,6 +48,29 @@
   --ldt-land-6: light-dark(var(--loidolt-accent), var(--loidolt-chart-sequential-5));
   --ldt-land-7: light-dark(var(--loidolt-surface), var(--loidolt-text));
 }
+/* With someone's own accent, the land is made of that color instead */
+[data-accent]:not([data-accent='']) .ldt-terrain--warm {
+  --ldt-land-2: light-dark(
+    var(--loidolt-surface-alt),
+    color-mix(in srgb, var(--loidolt-accent) 26%, var(--loidolt-background))
+  );
+  --ldt-land-3: light-dark(
+    color-mix(in srgb, var(--loidolt-accent) 24%, var(--loidolt-surface-alt)),
+    color-mix(in srgb, var(--loidolt-accent) 40%, var(--loidolt-background))
+  );
+  --ldt-land-4: light-dark(
+    color-mix(in srgb, var(--loidolt-accent) 48%, var(--loidolt-surface-alt)),
+    color-mix(in srgb, var(--loidolt-accent) 58%, var(--loidolt-background))
+  );
+  --ldt-land-5: light-dark(
+    color-mix(in srgb, var(--loidolt-accent) 74%, var(--loidolt-surface-alt)),
+    color-mix(in srgb, var(--loidolt-accent) 80%, var(--loidolt-background))
+  );
+  --ldt-land-6: light-dark(
+    var(--loidolt-accent),
+    color-mix(in srgb, var(--loidolt-accent) 70%, var(--loidolt-text))
+  );
+}
 .ldt-terrain--moss {
   --ldt-land-1: color-mix(in srgb, var(--ldt-water) 76%, var(--loidolt-chart-3));
   --ldt-land-2: light-dark(
