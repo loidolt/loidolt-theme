@@ -70,6 +70,8 @@ export interface Craft {
   surfaces?: Surfaces;
   /** The sails of the boat. */
   rig?: Rig;
+  /** It is tied up, or left lying somewhere. */
+  moored?: boolean;
 }
 
 /** −1 to 1, and 0 to 1 for the flaps. */

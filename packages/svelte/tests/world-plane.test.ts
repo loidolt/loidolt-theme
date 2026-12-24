@@ -40,10 +40,9 @@ const land = (x: number, z: number) =>
   Math.max(...harbours.map((each) => each.levelAt(x, z) * each.step));
 
 describe('the easy plane', () => {
-  it('takes off within ten seconds of one press up, and then flies level', () => {
+  it('takes off within ten seconds of setting the power, and then flies level', () => {
     const pilot = plane();
-    fly(pilot, 0.4, { turn: 0, push: 1 });
-    fly(pilot, 10, still);
+    fly(pilot, 10, { ...still, throttle: 0.75 });
     expect(pilot.reading!().afloat).toBe(false);
     fly(pilot, 6, still);
     const { y } = pilot.craft;
@@ -54,7 +53,7 @@ describe('the easy plane', () => {
 
   it('comes round without losing height or its wing', () => {
     const pilot = plane();
-    fly(pilot, 14, { turn: 0, push: 1 });
+    fly(pilot, 14, { turn: 0, push: 1, throttle: 0.75 });
     fly(pilot, 5, still);
     const { y, heading } = pilot.craft;
     fly(pilot, 10, { turn: 1, push: 0 }, 60, () => {
@@ -64,10 +63,10 @@ describe('the easy plane', () => {
     expect(pilot.craft.heading - heading).toBeGreaterThan(2);
   });
 
-  it('lands by itself when held down, and comes to a stop', () => {
+  it('lands softly when held down without power, and comes to a stop', () => {
     const pilot = plane();
     pilot.place({ x: 60, z: 80, y: 8, heading: 0, speed: 10 * PACE });
-    fly(pilot, 30, { turn: 0, push: -1 });
+    fly(pilot, 30, { turn: 0, push: -1, throttle: 0 });
     expect(pilot.reading!().afloat).toBe(true);
     expect(pilot.craft.speed).toBeLessThan(1.5);
     expect(pilot.reading!().mishap).toBe(false);
@@ -137,10 +136,10 @@ describe('the easy plane', () => {
   it('takes off and lands in a storm', () => {
     let gust = 0;
     const pilot = plane(() => ({ x: 9, y: Math.sin((gust += 0.05)) * 2, z: 12 }));
-    fly(pilot, 14, { turn: 0, push: 1 });
+    fly(pilot, 14, { turn: 0, push: 1, throttle: 0.75 });
     expect(pilot.craft.y).toBeGreaterThan(3);
     pilot.place({ x: 160, z: 60 });
-    fly(pilot, 40, { turn: 0, push: -1 });
+    fly(pilot, 40, { turn: 0, push: -1, throttle: 0 });
     expect(pilot.reading!().afloat).toBe(true);
     expect(pilot.reading!().mishap).toBe(false);
   });
@@ -303,6 +302,40 @@ it.each([false, true])('pulls to the left on takeoff until right is held (real: 
   expect(drifted).toBeGreaterThan(-0.4);
   expect(held).toBeGreaterThan(drifted!);
   expect(run(0)[1]).toBeLessThan(held!);
+});
+
+it.each([false, true])('never moves the power with up and down (real: %s)', (real) => {
+  for (const [throttle, y] of [
+    [0, 0],
+    [0.3, 0],
+    [0.7, 0],
+    [0, 12],
+    [0.35, 12],
+    [0.7, 12],
+  ]) {
+    for (const push of [1, -1]) {
+      const pilot = plane();
+      pilot.place({ x: 60, z: 80, y, heading: 0, speed: y ? 9 * PACE : 0 });
+      fly(pilot, 0.1, { ...still, real, throttle });
+      fly(pilot, 5, { turn: 0, push, real }, 60, () => {
+        if (!pilot.reading!().mishap) expect(pilot.reading!().throttle).toBeCloseTo(throttle!);
+      });
+      if (!y && throttle! < 0.5) expect(pilot.reading!().afloat).toBe(true);
+    }
+  }
+});
+
+it('stays on the water under power while down is held, and flies off once it is let go', () => {
+  const pilot = plane();
+  pilot.place({ x: 60, z: 80, y: 6, heading: 0, speed: 9 * PACE });
+  let hardest = 0;
+  fly(pilot, 9, { turn: 0, push: -1, throttle: 0.7 }, 60, () => {
+    hardest = Math.max(hardest, pilot.craft.slam ?? 0);
+  });
+  expect(pilot.craft.y).toBeLessThan(0.4);
+  expect(hardest).toBeLessThan(0.6);
+  fly(pilot, 8, still);
+  expect(pilot.craft.y).toBeGreaterThan(1.5);
 });
 
 it('keeps the power where it was set, and trades height and speed for it', () => {
