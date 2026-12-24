@@ -1448,6 +1448,181 @@
   }
 }
 
+/* ---- The inside of a place with areas ---- */
+.ldt-world__hall {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.ldt-world__hall[data-ready] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ldt-world__hall > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.ldt-world__hall > canvas:active {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-world__hall {
+    transition: opacity 350ms var(--loidolt-motion-easing);
+  }
+}
+.ldt-world[data-reading] .ldt-world__hall {
+  position: fixed;
+  inset: 0;
+  inset-block-start: var(--ldt-world-top);
+}
+.ldt-world__names {
+  --wide: 9rem;
+
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+
+  /* Not hidden: that would scroll to a name that gets the focus before the hall is there. */
+  overflow: clip;
+  pointer-events: none;
+}
+.ldt-world__names ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ldt-world__name {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: max-content;
+  max-width: var(--wide);
+  min-height: 1.5rem;
+  padding: 0.125rem var(--loidolt-space-2);
+  border-radius: var(--loidolt-radius-control);
+  background: var(--loidolt-surface);
+  color: var(--loidolt-text);
+  font-size: var(--loidolt-font-size-sm);
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  pointer-events: auto;
+  user-select: none;
+}
+.ldt-world__name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ldt-world__name[data-tucked] {
+  opacity: 0;
+  pointer-events: none;
+}
+.ldt-world__name:hover,
+.ldt-world__name:focus-visible,
+.ldt-world__name[data-active] {
+  z-index: 1;
+  background: var(--loidolt-accent);
+  color: var(--loidolt-on-accent);
+}
+.ldt-world__name:focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: 0;
+  box-shadow: 0 0 0 5px var(--ldt-water); /* @literal a dark ring around the light one */
+}
+.ldt-world__ways {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: var(--loidolt-space-3);
+  inset-inline: var(--loidolt-space-3);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--loidolt-space-2);
+  pointer-events: none;
+}
+.ldt-world__ways > * {
+  pointer-events: auto;
+}
+.ldt-world__areas,
+.ldt-world .ldt-world__out {
+  --loidolt-text: var(--ldt-on-water);
+  --loidolt-surface-alt: color-mix(in srgb, var(--ldt-on-water) 16%, transparent);
+  --loidolt-focus-ring: var(--ldt-on-water);
+
+  border-radius: var(--loidolt-radius-control);
+  background: var(--ldt-water);
+  color: var(--ldt-on-water);
+}
+.ldt-world__areas {
+  display: flex;
+  min-width: 0;
+}
+.ldt-world__areas > div {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ldt-world__areas button:not(.ldt-icon-button) {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--loidolt-space-3);
+  border: 0;
+  border-block-end: var(--loidolt-stroke-indicator) solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--loidolt-font-size-sm);
+  cursor: pointer;
+}
+.ldt-world__areas button:not(.ldt-icon-button):hover {
+  background: var(--loidolt-surface-alt);
+}
+.ldt-world__areas button:not(.ldt-icon-button):focus-visible {
+  outline: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  outline-offset: calc(-1 * var(--loidolt-stroke-indicator));
+}
+.ldt-world__areas button[aria-current] {
+  border-block-end-color: currentColor;
+}
+.ldt-world__areas button > span {
+  font-family: var(--loidolt-font-utility);
+}
+@container ldt-world (max-width: 60rem) {
+  .ldt-world__out {
+    order: -1;
+  }
+}
+@container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
+  .ldt-world__ways {
+    inset-block-start: var(--loidolt-space-2);
+    inset-inline: var(--loidolt-space-2);
+  }
+  .ldt-world__areas {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .ldt-world__areas > .ldt-icon-button {
+    display: none;
+  }
+  .ldt-world__name {
+    padding-inline: var(--loidolt-space-1);
+    font-size: var(--loidolt-font-size-xs, 0.75rem);
+  }
+}
+
 /* A phone, unless it is on its side. */
 @container ldt-world (max-width: 30rem) or ((max-width: 44rem) and (min-height: 26rem)) {
   .ldt-world:not([data-status='error']) {

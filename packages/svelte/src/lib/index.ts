@@ -272,6 +272,7 @@ export type {
   WorldIsland,
   WorldTheme,
   WorldTint,
+  WorldArea,
   WorldItem,
   WorldLocation,
   WorldPlace,

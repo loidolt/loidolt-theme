@@ -10,7 +10,15 @@ import { smallAnimal, smallCar, smallRocket } from './world-toys.js';
 
 export type ThemedKind = Extract<
   WorldPlace['kind'],
-  'lodge' | 'hangar' | 'garage' | 'bandstand' | 'cutshop' | 'firehouse' | 'dome' | 'stable'
+  | 'lodge'
+  | 'hangar'
+  | 'garage'
+  | 'bandstand'
+  | 'cutshop'
+  | 'firehouse'
+  | 'dome'
+  | 'stable'
+  | 'fitness'
 >;
 
 interface Site {
@@ -256,6 +264,36 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     for (const z of [-1.1, -0.7]) {
       yard.rod(paint('foam'), [0.14, 0.14, 0.62, 10], side + 0.22, 0, z);
       yard.ball(paint('stone'), 0.14, side + 0.22, 0.62, z);
+    }
+  },
+
+  /** A gym: a flat roof with a barbell on it, and kettlebells by the door. */
+  fitness(kit, { width, lid, yard }) {
+    const { paint } = kit;
+    flat(kit, lid, width, 'slate');
+    // A barbell on the roof, as if someone had just put it down.
+    const along: Turn = [0, 0, Math.PI / 2];
+    const y = 0.74;
+    lid.rod(paint('foam'), [0.055, 0.055, 2.7, 10], 1.35, y, HALF, along);
+    for (const side of [-1, 1]) {
+      for (const [index, [r, thick]] of [
+        [0.56, 0.16],
+        [0.44, 0.14],
+        [0.28, 0.12],
+      ].entries()) {
+        const x = side * (0.72 + index * 0.17) + thick / 2;
+        lid.rod(paint(index === 1 ? 'accent' : 'ink'), [r, r, thick, 20], x, y, HALF, along);
+      }
+      lid.rod(paint('foam'), [0.1, 0.1, 0.08, 10], side * 1.2 + 0.04, y, HALF, along);
+      lid.box(paint('bark'), [0.2, 0.5, 0.5], side * 0.42, 0.14, HALF);
+    }
+    // Kettlebells and a box to jump on beside the door.
+    const x = width / 2 + 0.26;
+    yard.box(paint('wood'), [0.4, 0.34, 0.4], x, 0, -0.9);
+    for (const [index, z] of [-0.42, -0.14, 0.1].entries()) {
+      const r = 0.12 - index * 0.018;
+      yard.ball(paint(index === 1 ? 'accent' : 'ink'), r, x, r, z);
+      yard.add(paint('ink'), new kit.THREE.TorusGeometry(r * 0.6, 0.02, 5, 12), x, r * 2.1, z);
     }
   },
 

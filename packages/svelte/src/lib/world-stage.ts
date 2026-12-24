@@ -1,4 +1,3 @@
-import { createTerrain } from './terrain.js';
 import { createBreather } from './breather.js';
 import { loadThree } from './three.js';
 import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
@@ -55,7 +54,8 @@ import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
 import type { Heard } from './world-sound.js';
 import { shoreMapInSteps } from './world-shore.js';
-import { mergeParts } from './world-merge.js';
+import { prepareModel } from './world-models.js';
+import { area, buildRelief, chartOf, isInside, SPAN, type Point } from './world-charts.js';
 import { createPace, guessQuality } from './world-quality.js';
 import { disturb } from './world-wake.js';
 import { heavensAt } from './world-heavens.js';
@@ -147,11 +147,6 @@ export interface WorldStage {
   destroy(): void;
 }
 
-type Point = [number, number];
-
-/** The contour drawing's own units, and how many world units a small island's square covers. */
-const DRAWING = 1000;
-const SPAN = 20;
 /** How large a millimetre of an island's own models is: a car is as long as a door is high. */
 const PART_SCALE = 0.0253;
 /** How long an island waits for them before it does without. */
@@ -215,48 +210,6 @@ function randomFrom(seed: string): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-/** Reads the closed `M … Q … Z` loops `createTerrain` writes, centred and in world units. */
-export function readLoops(path: string, span = SPAN): Point[][] {
-  const scale = span / DRAWING;
-  const at = (x: number, y: number): Point => [
-    (x - DRAWING / 2) * scale,
-    (y - DRAWING / 2) * scale,
-  ];
-  return path
-    .split('Z')
-    .filter(Boolean)
-    .map((loop) => {
-      const numbers = loop.match(/-?\d+(\.\d+)?/g)!.map(Number);
-      let from: Point = [numbers[0], numbers[1]];
-      const points: Point[] = [];
-      for (let index = 2; index + 3 < numbers.length; index += 4) {
-        const [cx, cy, x, y] = numbers.slice(index, index + 4);
-        points.push(at(from[0] * 0.25 + cx * 0.5 + x * 0.25, from[1] * 0.25 + cy * 0.5 + y * 0.25));
-        points.push(at(x, y));
-        from = [x, y];
-      }
-      return points;
-    });
-}
-
-export function isInside(loops: Point[][], x: number, y: number): boolean {
-  let inside = false;
-  for (const loop of loops) {
-    for (let index = 0, last = loop.length - 1; index < loop.length; last = index, index += 1) {
-      const [ax, ay] = loop[index];
-      const [bx, by] = loop[last];
-      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
-    }
-  }
-  return inside;
-}
-
-const area = (loop: Point[]) =>
-  loop.reduce((sum, [x, y], index) => {
-    const [nextX, nextY] = loop[(index + 1) % loop.length];
-    return sum + x * nextY - nextX * y;
-  }, 0) / 2;
 
 export interface Spot {
   x: number;
@@ -402,7 +355,7 @@ export function findSpots(
  * Paints the scene uses, as CSS, so presets reach into the world too. The base colours rather than
  * the roles: a wall is the same red at night, there is only less light on it.
  */
-const PAINTS = {
+export const PAINTS = {
   paper: 'color-mix(in srgb, var(--loidolt-color-panel) 88%, var(--loidolt-color-sequential-3))',
   ink: 'color-mix(in srgb, var(--loidolt-color-deep) 86%, var(--loidolt-color-info))',
   accent: 'color-mix(in srgb, var(--loidolt-color-orange) 34%, var(--loidolt-color-sequential-5))',
@@ -643,52 +596,6 @@ export async function createWorldStage(
   /** Where smoke comes out. */
   const mouths: any[] = [];
 
-  function chart(seed: string, levels: number, span: number, detail: number) {
-    const terrain = createTerrain({
-      seed,
-      levels,
-      width: DRAWING,
-      height: DRAWING,
-      detail,
-      spread: 0.37,
-    });
-    return terrain.layers.map((path) => readLoops(path, span));
-  }
-
-  /** A small relief of cut sheets, for something that has no picture. */
-  function stack(seed: string, palette: string, levels: number, span: number, detail: number) {
-    const layers = chart(seed, levels, span, detail);
-    const group = new THREE.Group();
-    const step = (STEP * span) / SPAN;
-    layers.forEach((loops, index) => {
-      const outward = Math.sign(
-        area(
-          loops.reduce((a, b) => (Math.abs(area(a)) > Math.abs(area(b)) ? a : b), loops[0] ?? [])
-        )
-      );
-      const vectors = (loop: Point[]) => loop.map(([x, y]) => new THREE.Vector2(x, -y));
-      const lands = loops.filter((loop) => Math.sign(area(loop)) === outward);
-      const lakes = loops.filter((loop) => Math.sign(area(loop)) !== outward);
-      const shapes = lands.map((land) => {
-        const shape = new THREE.Shape(vectors(land));
-        for (const lake of lakes) {
-          if (isInside([land], ...lake[0])) shape.holes.push(new THREE.Path(vectors(lake)));
-        }
-        return shape;
-      });
-      const geometry = new THREE.ExtrudeGeometry(shapes, { depth: step, bevelEnabled: false });
-      geometry.rotateX(-Math.PI / 2);
-      const land = mesh(
-        geometry,
-        material(`var(--ldt-land-${index + 1})`, palette),
-        0,
-        index * step
-      );
-      group.add(land);
-    });
-    return group;
-  }
-
   const loader = new THREE.TextureLoader();
   function picture(src: string, ready: (texture: any) => void) {
     loader.load(src, (texture: any) => {
@@ -745,7 +652,7 @@ export async function createWorldStage(
     signal,
     spill,
     picture,
-    relief: stack,
+    relief: (...asked) => buildRelief(THREE, { mesh, material }, ...asked),
     fabric,
     vanes,
     mouths,
@@ -1390,7 +1297,7 @@ export async function createWorldStage(
       const span = 8 + random() * 5;
       const spot = somewhere(span * 0.45);
       if (!spot) continue;
-      const layers = chart(`islet-${index}`, 4, span, 30);
+      const layers = chartOf(`islet-${index}`, 4, span, 30);
       const levelAt = levelMap(layers, span);
       const { heightAt, faces } = shapeLand(levelAt, span, 0.7, [], random);
       const group = new THREE.Group();
@@ -2241,43 +2148,16 @@ export async function createWorldStage(
       stand.loaded = true;
       try {
         const { scene: loaded } = await new GLTFLoader().loadAsync(stand.item.model!);
-        const model = mergeParts(THREE, loaded);
-        if (destroyed) return dispose(model);
-        const size = new THREE.Box3().setFromObject(model);
-        const extent = size.getSize(new THREE.Vector3());
-        const scale = ITEM_SIZE / Math.max(extent.x, extent.y, extent.z, 1e-6);
-        const centre = size.getCenter(new THREE.Vector3());
-        model.position.set(-centre.x * scale, -size.min.y * scale, -centre.z * scale);
-        model.scale.multiplyScalar(scale);
-        model.traverse((part: any) => {
-          if (!part.isMesh) return;
-          part.castShadow = part.receiveShadow = true;
-          part.material = [part.material].flat().map((surface: any) => {
-            if (surface.metalness === 1 && surface.roughness === 1 && !surface.metalnessMap) {
-              surface.metalness = 0;
-              surface.roughness = 0.62;
-            }
-            surface.side = THREE.DoubleSide;
-            // Pure white would burn out in the sun, and lose its shape with it.
-            const { r = 0, g = 0, b = 0 } = surface.map ? {} : (surface.color ?? {});
-            const glare = Math.max(r, g, b) / 0.5;
-            // Bare CAD shapes take the accent, as in ModelViewer.
-            surface.envMap = mirror();
-            mirrors.push(surface);
-            const bare =
-              !surface.name && !surface.map && surface.color?.getHexString() === 'ffffff';
-            if (glare > 1) surface.color.multiplyScalar(1 / glare);
-            return bare ? paint('accent', true) : surface;
-          });
-          if (part.material.length === 1) part.material = part.material[0];
+        if (destroyed) return dispose(loaded);
+        const turned = prepareModel(THREE, loaded, {
+          environment: mirror(),
+          bare: paint('accent', true),
+          onsurface: (surface) => mirrors.push(surface),
         });
-        sky.dressAll(model);
-        const turned = new THREE.Group();
-        turned.rotation.y = 0.6;
-        turned.add(model);
+        sky.dressAll(turned);
         // Compiled before it is shown, so that the way there doesn't stutter.
         await renderer.compileAsync(turned, camera, scene);
-        if (destroyed) return dispose(model);
+        if (destroyed) return dispose(turned);
         for (const still of [...stand.group.children]) stand.group.remove(still);
         stand.group.add(turned);
         stand.furnished = turned;
