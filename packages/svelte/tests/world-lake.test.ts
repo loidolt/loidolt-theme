@@ -180,7 +180,7 @@ describe('the plane at the shore', () => {
         const { x, y, z } = pilot.craft;
         const where = `${name}, side ${side}, after ${time.toFixed(1)} s`;
         expect(y + 0.7, where).toBeGreaterThan(heightAt(x, z));
-        expect(leftOf(lake, x, z), where).toBeGreaterThan(-30);
+        expect(leftOf(lake, x, z), where).toBeGreaterThan(-15);
         expect(pilot.reading!().mishap, where).toBe(false);
       }
     }
@@ -205,7 +205,8 @@ describe('the plane at the shore', () => {
             pilot.step(TICK, { ...still, real: true, throttle });
             const { x, y: height, z, roll } = pilot.craft;
             const where = `side ${side}, lake ${water.radius}, after ${time.toFixed(1)} s`;
-            expect(leftOf(water, x, z), where).toBeGreaterThan(-30);
+            // It is put down here closer to the shore than so fast a plane would get by itself.
+            expect(leftOf(water, x, z), where).toBeGreaterThan(-20);
             expect(height, where).toBeGreaterThan(water.shore.heightAt(x, z) + 0.2);
             expect(Math.abs(roll!), where).toBeLessThan(1.05);
           }
@@ -239,6 +240,28 @@ describe('the plane at the shore', () => {
       }
     }
   );
+
+  it('keeps over the water in easy mode, and well above the trees where it does not', () => {
+    for (const throttle of [0, 0.2, 0.5, 0.7, 1]) {
+      for (const push of [0, -1, 1]) {
+        for (let side = 0; side < 16; side += 1) {
+          const angle = side * 0.393 + throttle;
+          const pilot = createPlanePilot([], lake);
+          const [x, z] = [Math.cos(angle) * 130, Math.sin(angle) * 130];
+          const y = 8 + (side % 4) * 6;
+          pilot.place({ x, z, y, heading: angle + (side % 3) * 0.35, speed: 9 * PACE });
+          for (let time = 0; time < 28; time += TICK) {
+            pilot.step(TICK, { turn: 0, push, throttle });
+            const { craft } = pilot;
+            const over = -leftOf(lake, craft.x, craft.z);
+            const where = `power ${throttle}, push ${push}, side ${side}, ${time.toFixed(1)} s`;
+            expect(over, where).toBeLessThan(8);
+            if (over > 0) expect(craft.y - heightAt(craft.x, craft.z), where).toBeGreaterThan(8);
+          }
+        }
+      }
+    }
+  });
 
   it.each([false, true])('taxies freely near the shore, but not onto it (real: %s)', (real) => {
     for (let side = 0; side < 16; side += 1) {
