@@ -44,7 +44,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
   lodge(kit, { width, lid, yard }) {
     const { paint, THREE } = kit;
     const side = width / 2;
-    gable(kit, lid, width, 1.55, 'accent');
+    gable(kit, lid, width, 1.55, 'bark');
     // Boards crossed over the ends of the ridge.
     for (const x of [-side - 0.1, side + 0.1]) {
       for (const lean of [-0.6, 0.6]) {
@@ -61,7 +61,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     kit.mouths.push(mouth);
     for (const [index, z] of [-1.1, -0.98, -0.6, -0.48].entries()) {
       yard.box(
-        paint(index < 2 ? 'accent' : 'sun'),
+        paint(index < 2 ? 'red' : 'sun'),
         [0.03, 0.95, 0.07],
         side + 0.17,
         -0.05,
@@ -93,7 +93,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
       const deep = (DEPTH + 0.2) / ribs;
       const more = index % 2 ? 0.05 : 0.085;
       lid.add(
-        paint(index % 2 ? 'slate' : 'accent'),
+        paint(index % 2 ? 'slate' : 'stone'),
         bow(half + more, high + more, deep),
         0,
         0,
@@ -108,7 +108,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
       const blade = new THREE.BoxGeometry(0.1, 0.36, 0.03).translate(0, 0.2, 0);
       lid.add(paint('ink'), blade, 0, 0.42, front + 0.03, [0, 0, (turn / 3) * Math.PI * 2]);
     }
-    lid.rod(paint('accent'), [0.09, 0.06, 0.09, 10], 0, 0.42, front + 0.01, ACROSS);
+    lid.rod(paint('ink'), [0.09, 0.06, 0.09, 10], 0, 0.42, front + 0.01, ACROSS);
   },
 
   /** A toy car as big as the roof. */
@@ -116,7 +116,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     const { paint } = kit;
     flat(kit, lid, width, 'red');
     lid.rod(paint('paper'), [0.98, 0.98, 0.09, 20], 0, 0.15, HALF);
-    smallCar(kit, lid.at(0, 0.24, HALF, -0.35, 1.65), paint('accent'));
+    smallCar(kit, lid.at(0, 0.24, HALF, -0.35, 1.65), paint('sky'));
     // A pump, and a stack of tires.
     const side = width / 2;
     yard.box(paint('stone'), [0.32, 0.5, 0.4], side + 0.22, -0.4, -0.3);
@@ -142,7 +142,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     guitar.rod(paint('ink'), [0.14, 0.14, 0.02, 14], 0, 0.78, 0.09, lean);
     guitar.box(paint('bark'), [0.32, 0.05, 0.04], 0, 0.36, 0.1);
     guitar.box(paint('bark'), [0.11, 0.86, 0.07], 0, 0.9, 0.09);
-    guitar.box(paint('accent'), [0.2, 0.26, 0.08], 0, 1.72, 0.07);
+    guitar.box(paint('red'), [0.2, 0.26, 0.08], 0, 1.72, 0.07);
     for (const each of [-1, 1]) {
       for (const y of [1.77, 1.87]) guitar.ball(paint('paper'), 0.032, each * 0.13, y, 0.07);
     }
@@ -150,7 +150,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
       guitar.box(paint('paper'), [0.008, 1.36, 0.01], x, 0.38, 0.135);
     }
     // A drum by the wall.
-    yard.rod(paint('accent'), [0.2, 0.2, 0.3, 14], side + 0.24, 0.02, -0.8);
+    yard.rod(paint('red'), [0.2, 0.2, 0.3, 14], side + 0.24, 0.02, -0.8);
     for (const y of [0, 0.3])
       yard.rod(paint('paper'), [0.215, 0.215, 0.04, 14], side + 0.24, y, -0.8);
   },
@@ -179,7 +179,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
       lid.box(paint('slate'), [0.12, 0.62, 0.12], x, 0.3, HALF + 0.2);
     }
     lid.box(paint('slate'), [2.3, 0.12, 0.12], 0, 0.86, HALF + 0.2);
-    lid.box(paint('accent'), [0.26, 0.32, 0.26], 0.32, 0.76, HALF + 0.24);
+    lid.box(paint('stone'), [0.26, 0.32, 0.26], 0.32, 0.76, HALF + 0.24);
     lid.rod(paint('ink'), [0.02, 0.06, 0.12, 8], 0.32, 0.64, HALF + 0.24);
     lid.rod(paint('red'), [0.012, 0.012, 0.36, 5], 0.32, 0.32, HALF + 0.24);
     // Sheets of plywood against the wall.
@@ -202,8 +202,8 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     const side = width / 2;
     flat(kit, lid, width, 'slate');
     board(kit, lid, 1.5, 0.42, 'red');
-    lid.box(paint('accent'), [0.3, 0.08, 0.02], -0.4, 0.29, DEPTH + 0.115);
-    lid.box(paint('accent'), [0.3, 0.08, 0.02], 0.4, 0.29, DEPTH + 0.115);
+    lid.box(paint('ink'), [0.3, 0.08, 0.02], -0.4, 0.29, DEPTH + 0.115);
+    lid.box(paint('ink'), [0.3, 0.08, 0.02], 0.4, 0.29, DEPTH + 0.115);
     lid.ball(paint('sun'), 0.1, 0, 0.33, DEPTH + 0.1, [1, 1, 0.4]);
     const x = side + 0.3;
     const z = -0.75;
@@ -242,13 +242,13 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     }
     const x = 0.95;
     lid.rod(paint('ink'), [0.05, 0.03, 0.6, 8], x, 0.14, HALF - 0.2);
-    lid.ball(paint('accent'), 0.38, x, 1.05, HALF - 0.2);
+    lid.ball(paint('sky'), 0.38, x, 1.05, HALF - 0.2);
     const ring = new THREE.TorusGeometry(0.58, 0.05, 4, 24).scale(1, 1, 0.35).rotateX(1.25);
     lid.add(paint('sun'), ring, x, 1.05, HALF - 0.2, [0, 0, 0.35]);
     const side = width / 2;
     for (const z of [-1.1, -0.7]) {
       yard.rod(paint('foam'), [0.14, 0.14, 0.62, 10], side + 0.22, 0, z);
-      yard.ball(paint('accent'), 0.14, side + 0.22, 0.62, z);
+      yard.ball(paint('stone'), 0.14, side + 0.22, 0.62, z);
     }
   },
 
@@ -256,7 +256,7 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
   stable(kit, { width, lid, yard }) {
     const { paint } = kit;
     const side = width / 2;
-    gable(kit, lid, width, 0.95, 'accent', 'sun');
+    gable(kit, lid, width, 0.95, 'bark', 'sun');
     // A door to the hay, with some of it left outside.
     lid.box(paint('paper'), [0.62, 0.1, 0.06], 0, 0.02, DEPTH + 0.02);
     smallAnimal(kit, yard.at(-side - 0.2, 0, -1.05, 1.1, 1.75), 'giraffe');
@@ -280,13 +280,13 @@ export const LANDMARKS: Record<
       const { paint } = kit;
       to.rod(paint('stone'), [0.95, 0.85, 0.5, 8], 0, -0.4);
       to.box(paint('paper'), [1.5, 0.72, 1], 0, 0.05, 0);
-      to.box(paint('accent'), [1.6, 0.09, 1.1], 0, 0.77, 0);
+      to.box(paint('slate'), [1.6, 0.09, 1.1], 0, 0.77, 0);
       panes.window(to, 0.5, 0.3, -0.42, 0.3, 0.5);
       to.box(paint('ink'), [0.3, 0.56, 0.05], 0.4, 0.06, 0.5);
       for (let band = 0; band < 4; band += 1) {
         const at = (level: number) => 0.44 - level * 0.035;
         to.rod(
-          paint(band % 2 ? 'accent' : 'paper'),
+          paint(band % 2 ? 'slate' : 'paper'),
           [at(band), at(band + 1), 0.52, 8],
           0,
           0.86 + band * 0.52
@@ -341,7 +341,8 @@ export const LANDMARKS: Record<
       to.box(kit.lamp(), [1.04, 0.42, 1.04], 0, 2.12);
       for (const [x, z] of legs)
         to.box(paint('paper'), [0.09, 0.44, 0.09], x * 0.52, 2.11, z * 0.52);
-      to.rod(paint('accent'), [1.12, 0.05, 0.62, 4], 0, 2.54, 0, [0, Math.PI / 4, 0]);
+      to.box(paint('accent'), [1.2, 0.09, 1.2], 0, 2.48);
+      to.rod(paint('bark'), [1.12, 0.05, 0.62, 4], 0, 2.54, 0, [0, Math.PI / 4, 0]);
       to.rod(paint('ink'), [0.02, 0.02, 0.5, 5], 0, 3.1);
       // The ladder up.
       for (const x of [-0.13, 0.13]) {
@@ -406,7 +407,7 @@ export const LANDMARKS: Record<
       }
       // The arm reaches along x, with its weight behind.
       const arm = to.at(0, 4.1, 0, 0.55);
-      arm.box(paint('accent'), [0.46, 0.12, 0.46], 0, -0.02);
+      arm.box(paint('stone'), [0.46, 0.12, 0.46], 0, -0.02);
       for (const [z, y] of [
         [-0.13, 0.12],
         [0.13, 0.12],
@@ -427,7 +428,7 @@ export const LANDMARKS: Record<
       arm.box(paint('stone'), [0.42, 0.4, 0.4], -0.95, -0.16);
       arm.box(paint('ink'), [0.24, 0.08, 0.3], 1.9, 0.06);
       arm.bar(paint('ink'), 0.018, [1.9, 0.08, 0], [1.9, -1.5, 0]);
-      arm.box(paint('accent'), [0.12, 0.14, 0.1], 1.9, -1.6);
+      arm.box(paint('ink'), [0.12, 0.14, 0.1], 1.9, -1.6);
       for (const x of [-0.42, 0.42]) {
         arm.bar(paint('ink'), 0.014, [1.9, -1.56, 0], [1.9 + x, -1.9, 0]);
       }
@@ -436,7 +437,7 @@ export const LANDMARKS: Record<
       arm.box(paint('accent'), [0.42, 0.44, 0.36], 0.32, -0.4, 0.34);
       arm.box(kit.lamp(), [0.3, 0.22, 0.38], 0.4, -0.24, 0.34);
       to.box(paint('paper'), [0.62, 0.44, 0.42], 0.62, 0.02, 0.62);
-      to.box(paint('accent'), [0.68, 0.05, 0.48], 0.62, 0.46, 0.62);
+      to.box(paint('slate'), [0.68, 0.05, 0.48], 0.62, 0.46, 0.62);
       panes.window(to, 0.26, 0.2, 0.62, 0.18, 0.83);
       to.ball(kit.lamp(0xff9a80), 0.07, 0, 5.12, 0);
       kit.glow(group, 0, 5.12, 0, 1.8, 0, 3.3);

@@ -18,6 +18,8 @@ export const PACE = 0.3;
 
 export interface Way {
   stops: Waypoint[];
+  /** Where it may start instead, wherever that is nearest: it branches off there. */
+  from?: Waypoint[];
   /** What it goes around. */
   blocks: Block[];
   /** How much further it goes to spare a climb. */
@@ -54,53 +56,67 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
     }
   }
 
-  return ({ stops, blocks, steep = 1 }: Way): Step[] => {
+  return ({ stops: asked, from: starts, blocks, steep = 1 }: Way): Step[] => {
     const costs = shores.map((shore, index) => {
       const [x, z] = [place(index % count), place(Math.floor(index / count))];
       let most = 0;
       for (const block of blocks) {
-        most = Math.max(most, block.radius - Math.hypot(x - block.x, z - block.z));
+        const [dx, dz] = [x - block.x, z - block.z];
+        most = Math.max(most, block.radius - Math.sqrt(dx * dx + dz * dz));
       }
-      return shore + most * 12;
+      return shore + most * 40;
     });
 
+    const cellOf = ({ x, z }: Waypoint) => at(z) * count + at(x);
+    const branch = Boolean(starts?.length);
+    // Branching off, its first point is only known once the way to the first stop is.
+    const stops = branch ? [starts![0], ...asked] : asked;
     const way: Waypoint[] = [stops[0]];
     stops.slice(1).forEach((stop, index) => {
-      const from = at(stops[index].z) * count + at(stops[index].x);
+      const sources = branch && index === 0 ? starts! : [stops[index]];
       const to = at(stop.z) * count + at(stop.x);
       const far = new Float32Array(count * count).fill(Infinity);
       const back = new Int32Array(count * count).fill(-1);
       const done = new Uint8Array(count * count);
-      far[from] = 0;
-      // A few hundred cells are open at a time, so a plain list will do.
-      const open = [from];
-      while (open.length) {
-        let best = 0;
-        for (let each = 1; each < open.length; each += 1) {
-          if (far[open[each]] < far[open[best]]) best = each;
-        }
-        const here = open.splice(best, 1)[0];
+      const open = nearestFirst();
+      const [toColumn, toRow] = [to % count, Math.floor(to / count)];
+      /** As the crow flies, so that it looks towards the stop first. No way is shorter. */
+      const left = (index: number) => {
+        const [across, along] = [(index % count) - toColumn, Math.floor(index / count) - toRow];
+        return Math.sqrt(across * across + along * along) * cell;
+      };
+      for (const cell of new Set(sources.map(cellOf))) {
+        far[cell] = 0;
+        open.add(cell, left(cell));
+      }
+      for (let here = open.take(); here !== undefined; here = open.take()) {
         if (here === to) break;
         if (done[here]) continue;
         done[here] = 1;
         const [column, row] = [here % count, Math.floor(here / count)];
-        for (const [dx, dz] of MOVES) {
+        for (const { dx, dz, reach, halfX, halfZ } of MOVES) {
           const [c, r] = [column + dx, row + dz];
           if (c < 0 || r < 0 || c >= count || r >= count) continue;
           const next = r * count + c;
-          const long = Math.hypot(dx, dz) * cell;
+          if (done[next]) continue;
+          const long = reach * cell;
           const climb = Math.abs(levels[next] - levels[here]) / long;
-          const cost = far[here] + long * (1 + costs[next] + steep * climb * climb * 6);
+          // A long step also counts what it steps over.
+          const over = (row + halfZ) * count + column + halfX;
+          const ground = (costs[next] + costs[over]) / 2;
+          const cost = far[here] + long * (1 + ground + steep * climb * climb * 6);
           if (cost >= far[next]) continue;
           far[next] = cost;
           back[next] = here;
-          open.push(next);
+          open.add(next, cost + left(next));
         }
       }
       const leg: Waypoint[] = [];
-      for (let here = to; here !== from && here >= 0; here = back[here]) {
-        leg.push({ x: place(here % count), z: place(Math.floor(here / count)) });
+      let first = to;
+      for (; back[first] >= 0; first = back[first]) {
+        leg.push({ x: place(first % count), z: place(Math.floor(first / count)) });
       }
+      if (sources.length > 1) way[0] = sources.find((each) => cellOf(each) === first)!;
       way.push(...leg.reverse().slice(0, -1), stop);
     });
 
@@ -122,7 +138,47 @@ export function pathFinder(levelAt: (x: number, z: number) => number, span: numb
     });
   };
 }
-const MOVES = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].filter((dz) => dx || dz).map((dz) => [dx, dz]));
+const OFFS = [-3, -2, -1, 0, 1, 2, 3];
+/** In 32 directions: with fewer, it could only go straight up a hill or level along it. */
+const MOVES = OFFS.flatMap((dx) => OFFS.map((dz) => [dx, dz]))
+  // None that is only a longer one in the same direction.
+  .filter(([dx, dz]) => ![2, 3].some((part) => dx % part === 0 && dz % part === 0))
+  .map(([dx, dz]) => ({
+    dx,
+    dz,
+    reach: Math.hypot(dx, dz),
+    halfX: Math.round(dx / 2),
+    halfZ: Math.round(dz / 2),
+  }));
+
+/** A list that gives back what costs least. */
+function nearestFirst() {
+  const heap: Array<[cell: number, cost: number]> = [];
+  const swap = (a: number, b: number) => ([heap[a], heap[b]] = [heap[b], heap[a]]);
+  return {
+    add(cell: number, cost: number) {
+      let at = heap.push([cell, cost]) - 1;
+      while (at > 0 && heap[(at - 1) >> 1][1] > heap[at][1]) {
+        swap(at, (at - 1) >> 1);
+        at = (at - 1) >> 1;
+      }
+    },
+    take(): number | undefined {
+      if (heap.length === 0) return undefined;
+      swap(0, heap.length - 1);
+      const [cell] = heap.pop()!;
+      for (let at = 0; ;) {
+        const [left, right] = [at * 2 + 1, at * 2 + 2];
+        let least = at;
+        if (left < heap.length && heap[left][1] < heap[least][1]) least = left;
+        if (right < heap.length && heap[right][1] < heap[least][1]) least = right;
+        if (least === at) return cell;
+        swap(at, least);
+        at = least;
+      }
+    },
+  };
+}
 const RING = [
   [0, 0],
   [2, 0],

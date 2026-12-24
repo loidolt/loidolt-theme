@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, stubPresetPreviews, test } from './fixtures';
+import { expect, stubPresetPreviews, test, untilBuilt } from './fixtures';
 import { componentRoutes, routes } from './routes';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -26,6 +26,7 @@ test.describe('catalog in a real browser', () => {
       );
       if (route === '/presets') await stubPresetPreviews(page);
       await page.goto(route);
+      await untilBuilt(page);
       for (const preset of presets) {
         for (const theme of ['light', 'dark'] as const) {
           await page.evaluate(

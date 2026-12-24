@@ -45,7 +45,7 @@ import {
 import { createFloat, type Hull } from './world-float.js';
 import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
-import { shoreMap } from './world-shore.js';
+import { shoreMapInSteps } from './world-shore.js';
 import { mergeParts } from './world-merge.js';
 import { createPace, guessQuality } from './world-quality.js';
 import { disturb } from './world-wake.js';
@@ -53,7 +53,18 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { THEMES, TINTS, type SiteWish, type Standing, type Theme } from './world-themes.js';
-import { panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
+import {
+  edgeOf,
+  inOrder,
+  openingView,
+  panBy,
+  parentOf,
+  stackNames,
+  whereIs,
+  type Box,
+  type Region,
+  type View,
+} from './world-view.js';
 import { buildBuoy, buildDock, buildSock, buildStreamer, type WorldKit } from './world-vehicles.js';
 import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
@@ -384,6 +395,8 @@ const PAINTS = {
   red: '#ad4f38',
   sky: '#7497a8',
   lime: '#818f50',
+  ice: '#a3bcbb',
+  lake: '#43678a',
   trail:
     'color-mix(in srgb, var(--loidolt-color-sequential-1) 60%, var(--loidolt-color-sequential-3))',
 } as const;
@@ -822,25 +835,18 @@ export async function createWorldStage(
     group.add(made);
   }
 
-  /** Each tint's own cloth, because the wind moves everything that is made of it. */
-  const cloths = new Map<string, any>();
+  /** Someone's color is for the buildings. Flags and all else look alike everywhere. */
   function kitFor({ tint }: WorldIsland): typeof kit {
     if (!tint) return kit;
     const css = TINTS[tint];
-    if (!cloths.has(tint)) {
-      const made = cloth(material(css, 'cloth'), wind);
-      made.side = THREE.DoubleSide;
-      cloths.set(tint, made);
-    }
     return {
       ...kit,
       paint: (name: Paint, indoors?: boolean) =>
         name === 'accent' ? material(css, undefined, false, indoors) : paint(name, indoors),
-      fabric: cloths.get(tint),
     };
   }
 
-  const raise = (island: WorldIsland, index: number) => {
+  const raise = async (island: WorldIsland, index: number) => {
     const theme: Theme = THEMES[island.theme ?? 'village'];
     const kit = kitFor(island);
     const span = spanFor(island);
@@ -907,6 +913,14 @@ export async function createWorldStage(
         dock: landing,
         doors,
         site: (id) => sites.find((each) => each.id === id)!,
+        front: (id) => {
+          const spot = sites.find((each) => each.id === id)!;
+          const out = spot.radius * 0.8;
+          return {
+            x: spot.x + Math.sin(facing(spot)) * out,
+            z: spot.z + Math.cos(facing(spot)) * out,
+          };
+        },
         round: (share, points) => {
           const loop = Array.from({ length: points }, (_, at) => {
             const turn = dockAngle + (at / points) * Math.PI * 2;
@@ -937,21 +951,26 @@ export async function createWorldStage(
           return [...even, even[0]];
         },
       }) ?? [];
+    await breathe();
     const findPath = pathFinder(slopeAt, span);
-    const paths = new Map(
-      routes.map(({ id, width, stops, steep }): [string, Step[]] => {
-        // Right up to the door, where it leads to one.
-        const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
-        const inside = doors[door] && [
-          {
-            x: doors[door].x * 0.4 + spots[door].x * 0.6,
-            z: doors[door].z * 0.4 + spots[door].z * 0.6,
-          },
-        ];
-        const blocks = standing.map((each) => ({ ...each, radius: each.radius + width * 0.5 }));
-        return [id, findPath({ stops: [...stops, ...(inside ?? [])], blocks, steep })];
-      })
-    );
+    const paths = new Map<string, Step[]>();
+    for (const { id, width, stops, steep, off } of routes) {
+      await breathe();
+      // Right up to the door, where it leads to one.
+      const door = doors.indexOf(stops.at(-1) as (typeof doors)[number]);
+      const inside = doors[door] && [
+        {
+          x: doors[door].x * 0.4 + spots[door].x * 0.6,
+          z: doors[door].z * 0.4 + spots[door].z * 0.6,
+        },
+      ];
+      const blocks = standing.map((each) => ({ ...each, radius: each.radius + width * 0.5 }));
+      // Not out of the building that another one ends in.
+      const from = off
+        ?.flatMap((other) => paths.get(other) ?? [])
+        .filter(({ x, z }) => spots.every((spot) => Math.hypot(spot.x - x, spot.z - z) > 1.7));
+      paths.set(id, findPath({ stops: [...stops, ...(inside ?? [])], from, blocks, steep }));
+    }
     const flats: Flat[] = [
       ...routes.flatMap(({ id, width }) =>
         paths
@@ -970,6 +989,7 @@ export async function createWorldStage(
       })),
       { ...landing, level: 1.1, radius: 0.8 },
     ];
+    await breathe();
     let heightAt: (x: number, z: number) => number;
     let groundAt: (x: number, z: number) => number;
     const heightOf = (level: number) =>
@@ -985,6 +1005,7 @@ export async function createWorldStage(
       groundAt = theme.furnish ? surfaceOf(Object.values(land.faces), span * 1.12) : heightAt;
     }
     while (shore < span * 0.55 && heightAt(outX * shore, outZ * shore) > 0.1) shore += 0.1;
+    await breathe();
     const dock = buildDock(kit);
     dock.position.set(outX * shore, 0, outZ * shore);
     dock.rotation.y = -dockAngle;
@@ -1061,6 +1082,7 @@ export async function createWorldStage(
       };
     });
 
+    await breathe();
     /** Ground that something small can stand on, until something else does. */
     const used = [...paths.values()].flat().map(({ x, z }) => ({ x, z, gap: 0.75 }));
     const isOpen = (x: number, z: number, gap: number) =>
@@ -1145,6 +1167,7 @@ export async function createWorldStage(
       to.done();
       small.done(false);
     }
+    await breathe();
     if (spare.length)
       plant(
         group,
@@ -1176,7 +1199,7 @@ export async function createWorldStage(
   };
   for (const [index, island] of islands.entries()) {
     await breathe();
-    raise(island, index);
+    await raise(island, index);
   }
   await breathe();
 
@@ -1311,7 +1334,8 @@ export async function createWorldStage(
 
   await breathe();
   const size = (waters.widest + 16) * 2;
-  const shores = shoreMap(
+  const shores = await shoreMapInSteps(
+    breathe,
     (x, z) =>
       leftOf(waters, x, z) < 0.3 ||
       lands.some((land) => {
@@ -1736,6 +1760,8 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
+  /** Which way it all begins. The same until the page is loaded again, for whoever goes back to it. */
+  const turn = Math.random();
   const goal: View & { field: number } = {
     ...{ x: 0, y: 0, z: 0, ...START, distance: 60 },
     field: FIELD_OF_VIEW,
@@ -1793,18 +1819,26 @@ export async function createWorldStage(
   }
 
   /** The view that shows the whole of something, from the side it is best seen from. */
+  /** All islands, with the sky they stand against. */
+  function farView(): View {
+    const points = homes.flatMap(({ reach, group, top }) => [
+      ...reach,
+      group.position.clone().setY(top + 11),
+    ]);
+    // From higher up in a tall picture, where the lake would be a narrow strip.
+    const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
+    return frameAll(points, { theta: widestTheta(), phi });
+  }
+  /** With more islands than fit at a size that says something: home, with another one behind it. */
+  function openingOf(): View {
+    const wide = (HALF * Math.max(120, width - margins.left)) / height;
+    // Not so close that moving the view a little would already count as going there.
+    const distance = viewOf(homes[0].island.id).distance * 1.2;
+    return { ...openingView(harbours, { wide, distance, turn }), y: homes[0].top * 0.5 };
+  }
   function viewOf(path: string | null): View {
     const home = homes.find(({ island }) => island.id === path?.split('/')[0]);
-    if (!home) {
-      // All of them, with the sky they stand against.
-      const points = homes.flatMap(({ reach, group, top }) => [
-        ...reach,
-        group.position.clone().setY(top + 11),
-      ]);
-      // From higher up in a tall picture, where the lake would be a narrow strip.
-      const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
-      return frameAll(points, { theta: widestTheta(), phi });
-    }
+    if (!home) return homes.length > 3 ? openingOf() : farView();
     const slot = slotAt(path);
     if (!slot) return frameAll(home.reach, { theta: START.theta, phi: 1.02 });
     const { group, room, radius, height: top } = slot.built;
@@ -1967,7 +2001,7 @@ export async function createWorldStage(
       closeness = Math.min(2.4, Math.max(0.6, closeness * factor));
       return;
     }
-    const all = viewOf(null);
+    const all = farView();
     const before = goal.distance;
     const towards = at ? pointAt(at) : ahead();
     const least = Math.min(before, closestView(towards));
@@ -1979,7 +2013,9 @@ export async function createWorldStage(
         const rest = all.distance - before;
         const part = goal.distance < all.distance ? (goal.distance - before) / rest : 1;
         goal.theta += (nearestTurn(all.theta) - goal.theta) * part;
+        goal.phi += (all.phi - goal.phi) * part;
         goal.x += (all.x - goal.x) * part;
+        goal.y += (all.y - goal.y) * part;
         goal.z += (all.z - goal.z) * part;
       }
       return roam();
@@ -2319,10 +2355,31 @@ export async function createWorldStage(
     }
     return size;
   }
-  function letter() {
+  /** Where each name was last, so that it glides to its next place instead of jumping there. */
+  interface Placed {
+    left: number;
+    top: number;
+    /** From where it belongs to where it is. */
+    aside: [number, number];
+    step: number[];
+    edge?: 'left' | 'right';
+    stands: Stands;
+    /** For how many seconds it has stood like that, and has been shown or hidden. */
+    since: number;
+    held: number;
+    shown: boolean;
+  }
+  /** At an edge, at the top because of the haze, or by what it names. */
+  type Stands = 'left' | 'right' | 'ahead' | 'there';
+  const placings = new WeakMap<Element, Placed>();
+  /** It waits until the others have made room. */
+  const FADE = { duration: 260, delay: 160, fill: 'backwards', easing: 'ease-out' } as const;
+  const columns: Record<'left' | 'right', HTMLElement[]> = { left: [], right: [] };
+  function letter(seconds = 0) {
+    const glide = calm ? 1 : smooth(9, seconds);
     // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
-    const placed = [...margins.taken];
+    const placed: Box[] = [...margins.taken];
     if (vehicle) {
       // Nothing is in the way of what someone steers.
       const { x, y, z } = pilots[vehicle].craft;
@@ -2347,89 +2404,178 @@ export async function createWorldStage(
         else return [];
         const away = spot.distanceTo(camera.position);
         const focused = element === document.activeElement;
-        // Behind the camera, everything comes out upside down.
-        const behind = spot.clone().sub(camera.position).dot(camera.getWorldDirection(facing)) < 0;
+        const last = placings.get(element);
+        facing.copy(spot).applyMatrix4(camera.matrixWorldInverse);
+        const bearing = Math.atan2(facing.x, -facing.z);
+        const behind = facing.z > 0;
         spot.project(camera);
-        const flip = behind ? -1 : 1;
+        const [x, y] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
+        // One that has been at the edge has to be well in view to leave it.
+        const inset = last?.edge || last?.shown === false ? 28 : 0;
+        let off =
+          behind ||
+          x < inset ||
+          x > width - inset ||
+          y < margins.top + inset ||
+          y > height - margins.bottom - inset;
+        let hazy = away > seen;
+        // Shown at the edge when it is out of view: the focus, and the way to other islands.
+        const kept = focused || element.dataset.keep !== undefined;
+        let stands: Stands = off ? edgeOf(bearing, last?.edge) : hazy ? 'ahead' : 'there';
+        if (last?.shown && stands !== last.stands && !calm && kept) {
+          // In a turn, the reason to stand elsewhere is often gone again in a moment.
+          if (last.since < 0.7 && (last.edge || !behind)) {
+            stands = last.stands;
+            off = last.edge !== undefined;
+            hazy = stands === 'ahead';
+            dirty = true;
+          }
+        }
         return {
           element,
           focused,
-          // Shown at the edge when it is out of view: the focus, and the way to other islands.
-          kept: focused || element.dataset.keep !== undefined,
-          rank: focused || path === hovered ? 0 : away,
-          hazy: away > seen,
-          behind,
-          x: ((spot.x * flip + 1) / 2) * width,
-          y: behind ? height : ((1 - spot.y) / 2) * height,
+          last,
+          stands,
+          pinned: off && kept,
+          // One that made room for another goes on doing so when they are about as far away.
+          rank: focused ? 0 : away * (last?.step.some(Boolean) ? 1.15 : 1),
+          hazy,
+          bearing,
+          off,
+          x,
+          y,
         };
       }
     );
+    // At the edges first. They stand in a column there, which the others keep clear of.
+    const spots = new Map<HTMLElement, { left: number; top: number }>();
+    const edges = new Map<HTMLElement, 'left' | 'right'>();
+    for (const { element, pinned, stands } of entries) {
+      if (pinned && (stands === 'left' || stands === 'right')) edges.set(element, stands);
+    }
+    /** Those that change places with another one in their column. */
+    const passing = new Set<HTMLElement>();
+    for (const side of ['left', 'right'] as const) {
+      const names = entries
+        .filter(({ element }) => edges.get(element) === side)
+        .map(({ element, bearing }) => {
+          const [w, h] = sizeOf(element);
+          return { name: element, bearing, width: w, height: h };
+        });
+      const ordered = inOrder(names, columns[side]);
+      const before = columns[side].filter((name) => edges.get(name) === side);
+      columns[side] = ordered.map(({ name }) => name);
+      const stayed = columns[side].filter((name) => before.includes(name));
+      stayed.forEach((name, at) => name !== before[at] && passing.add(name));
+      const area = { width, top: margins.top, bottom: height - margins.bottom };
+      const stacked = stackNames(ordered, side, { ...area, taken: margins.taken });
+      for (const { name, width: w, height: h } of ordered) {
+        const at = stacked.get(name);
+        if (!at) continue;
+        spots.set(name, at);
+        placed.push([at.left, at.top, at.left + w, at.top + h]);
+      }
+    }
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.rank - b.rank);
-    for (const { element, focused, kept, x, y, hazy, behind } of entries) {
+    for (const { element, focused, pinned, stands, x, y, hazy, off, last } of entries) {
       const [w, h] = sizeOf(element);
       const edge = 8;
-      let [left, top] = [x - w / 2, y - h];
       const bottom = height - margins.bottom;
-      const off = behind || x < 0 || x > width || y < margins.top || y > bottom;
-      if (hazy && !off) {
-        left = Math.min(width - w - edge, Math.max(edge, left));
-        top = margins.top + edge;
-        for (const box of margins.taken) {
-          const beside = left > box[2] || left + w < box[0];
-          if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
-        }
-      } else if (!off || kept) {
-        left = Math.min(width - w - edge, Math.max(edge, left));
-        top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
-      }
-      const covered = (dx: number, dy: number) =>
-        placed.some(
-          (other) =>
-            left + dx < other[2] + 4 &&
-            left + dx + w > other[0] - 4 &&
-            top + dy < other[3] + 4 &&
-            top + dy + h > other[1] - 4
-        );
-      // Another name in its place: a little to the side or up is still near enough.
-      const fits = ([dx, dy]: number[]) =>
-        !covered(dx, dy) &&
-        left + dx >= edge &&
-        left + dx + w <= width - edge &&
-        top + dy >= margins.top &&
-        top + dy + h <= bottom;
-      // Out of view, it says which way to go: from the edge on that side, and only along it.
-      const pinned = off && kept;
-      if (pinned) left = x < width / 2 ? edge : width - w - edge;
-      const beside = [
-        [0, 0],
-        [0, -h - 5],
-        [w * 0.55, 0],
-        [-w * 0.55, 0],
-        [0, h + 5],
-        [0, -2 * h - 10],
-        [0, 2 * h + 10],
-      ];
-      let aside = beside.find((step) => fits(step) && !(pinned && step[0] !== 0));
-      if (!aside && kept) {
-        // Whoever moves through the names by keyboard always sees the one they are at, and an
-        // island can always be found.
-        const free: number[][] = [];
-        for (let down = margins.top + edge; down + h < bottom; down += 12) {
-          for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
-            free.push([right - left, down - top]);
+      let [left, top] = [x - w / 2, y - h];
+      let step: number[] | undefined = [0, 0];
+      let fits = (_step: number[], _room?: number) => true;
+      const place = spots.get(element);
+      if (place) {
+        ({ left, top } = place);
+      } else if (pinned) {
+        // No room is left at the edge. Whoever moves through the names by keyboard still sees it.
+        [left, top] = [(width - w) / 2, margins.top + edge];
+        if (!focused) step = undefined;
+      } else {
+        if (hazy && !off) {
+          left = Math.min(width - w - edge, Math.max(edge, left));
+          top = margins.top + edge;
+          for (const box of margins.taken) {
+            const beside = left > box[2] || left + w < box[0];
+            if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
           }
+        } else if (!off) {
+          left = Math.min(width - w - edge, Math.max(edge, left));
+          top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
         }
-        const far = ([dx, dy]: number[]) => Math.hypot(dx * (pinned ? 6 : 1), dy);
-        free.sort((a, b) => far(a) - far(b));
-        aside = free.find(fits);
+        fits = ([dx, dy]: number[], room = 4) =>
+          left + dx >= edge &&
+          left + dx + w <= width - edge &&
+          top + dy >= margins.top &&
+          top + dy + h <= bottom &&
+          !placed.some(
+            (other) =>
+              left + dx < other[2] + room &&
+              left + dx + w > other[0] - room &&
+              top + dy < other[3] + room &&
+              top + dy + h > other[1] - room
+          );
+        // Another name in its place: a little to the side or up is still near enough. It stays
+        // where it went until there is plenty of room again.
+        const moved = last?.shown && !last.edge && last.step.some(Boolean) ? last.step : null;
+        const beside = [
+          [0, 0],
+          [0, -h - 5],
+          [w * 0.55, 0],
+          [-w * 0.55, 0],
+          [0, h + 5],
+          [0, -2 * h - 10],
+          [0, 2 * h + 10],
+        ];
+        if (!moved || !fits([0, 0], 18)) {
+          step = moved && fits(moved) ? moved : beside.find((each) => fits(each));
+        }
+        if (!step && (focused || (element.dataset.keep !== undefined && !off))) {
+          // An island can always be found.
+          const free: number[][] = [];
+          for (let down = margins.top + edge; down + h < bottom; down += 12) {
+            for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
+              free.push([right - left, down - top]);
+            }
+          }
+          free.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+          step = free.find((each) => fits(each));
+        }
       }
-      if (aside) [left, top] = [left + aside[0], top + aside[1]];
-      const frame: [number, number, number, number] = [left, top, left + w, top + h];
-      const tucked = !focused && ((off && !kept) || !aside);
+      const side = edges.get(element);
+      let tucked = !focused && ((off && !pinned) || !step);
+      if (last && !last.shown && !tucked && !focused && !calm && last.held < 0.4) {
+        // Hidden a moment ago. Coming back at once would be a flicker.
+        tucked = dirty = true;
+      }
+      const [dx, dy] = step ?? [0, 0];
+      // Glides there. Where that would be a long way, or across another name, it fades in instead.
+      let aside: [number, number] = [dx, dy];
+      let fades = !tucked && last !== undefined;
+      if (last?.shown && !tucked && last.stands === stands) {
+        // In view, it goes along with what it names. At the edge, it only goes to its place.
+        const from = side ? [last.left - left, last.top - top] : last.aside;
+        const on = [from[0] + (dx - from[0]) * glide, from[1] + (dy - from[1]) * glide];
+        const far = Math.hypot(from[0] - dx, from[1] - dy) > 130;
+        fades = far || passing.has(element) || !fits(on, 0);
+        if (!fades && Math.hypot(on[0] - dx, on[1] - dy) >= 0.5) {
+          aside = [on[0], on[1]];
+          dirty = true;
+        }
+      }
+      if (fades && !calm) element.animate({ opacity: [0, 1] }, FADE);
+      if (!tucked) placed.push([left + dx, top + dy, left + dx + w, top + dy + h]);
+      [left, top] = [left + aside[0], top + aside[1]];
+      const same = last?.stands === stands;
+      placings.set(element, {
+        ...{ left, top, aside, step: [dx, dy], edge: side, stands, shown: !tucked },
+        since: same ? last.since + seconds : 0,
+        held: last?.shown === !tucked ? last.held + seconds : 0,
+      });
       element.toggleAttribute('data-tucked', tucked);
       if (hazy && !off) element.dataset.edge = 'ahead';
-      else if (off && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
+      else if (side) element.dataset.edge = side;
       else delete element.dataset.edge;
       // A line to what it names, for a name that had to move aside.
       const [toX, toY] = [x - (left + w / 2), y - (top + h / 2)];
@@ -2441,7 +2587,6 @@ export async function createWorldStage(
       element.style.setProperty('--line-y', `${(toY * inside + h / 2).toFixed(1)}px`);
       element.style.setProperty('--line-turn', `${Math.atan2(toY, toX).toFixed(3)}rad`);
       element.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
-      if (!tucked) placed.push(frame);
     }
   }
   const facing = new THREE.Vector3();
@@ -2639,11 +2784,17 @@ export async function createWorldStage(
   let clock = 0;
   // Everything in its place, also for whoever wants nothing to move.
   for (const { step } of lively) step(0);
-  /** The most frames to draw in a second. */
+  /** The most frames to draw in a second while the view stands still. */
   let most = Infinity;
+  /** Whether the view is being moved, or still on its way: that takes every frame to look smooth. */
+  const moving = () =>
+    drag !== null ||
+    Math.hypot(goal.x - now.x, goal.y - now.y, goal.z - now.z) > now.distance * 0.003 ||
+    Math.abs(goal.distance - now.distance) > now.distance * 0.003 ||
+    Math.abs(goal.theta - now.theta) + Math.abs(goal.phi - now.phi) > 0.003;
   function frame(time: number) {
     // Screens are never quite on time, so a frame that comes a little early counts.
-    if (time - last < 1000 / most - 4) return;
+    if (time - last < 1000 / most - 4 && !moving()) return;
     const seconds = Math.min(0.05, (time - last) / 1000);
     // Without motion, frames come only when something changes, which tells nothing about speed.
     // Neither do frames that were left out.
@@ -2715,7 +2866,7 @@ export async function createWorldStage(
 
     liven(seconds);
     renderer.render(scene, camera);
-    letter();
+    letter(seconds);
   }
 
   await breathe();

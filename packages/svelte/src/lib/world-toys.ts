@@ -65,9 +65,9 @@ export function smallRocket(kit: PlaceKit, to: Joiner, indoors = false) {
   ];
   outline.slice(1).forEach(([wide, y], index) => {
     const [low, from] = outline[index];
-    to.rod(paint(index === 2 ? 'accent' : 'paper'), [low, wide, y - from, 14], 0, from);
+    to.rod(paint(index === 2 ? 'red' : 'paper'), [low, wide, y - from, 14], 0, from);
   });
-  to.rod(paint('accent'), [0.26, 0.02, 0.42, 14], 0, 1.86);
+  to.rod(paint('red'), [0.26, 0.02, 0.42, 14], 0, 1.86);
   to.rod(paint('ink'), [0.22, 0.14, 0.18, 12], 0, 0.14);
   for (let index = 0; index < 3; index += 1) {
     const fin = new THREE.Shape([
@@ -78,7 +78,7 @@ export function smallRocket(kit: PlaceKit, to: Joiner, indoors = false) {
       new THREE.Vector2(0.36, 0.86),
     ]);
     to.add(
-      paint('accent'),
+      paint('slate'),
       new THREE.ExtrudeGeometry(fin, { depth: 0.07, bevelEnabled: false }).translate(0, 0, -0.035),
       0,
       0,
@@ -169,17 +169,8 @@ export function smallAnimal(kit: PlaceKit, to: Joiner, name: string, indoors = f
   }
 }
 
-/** Someone about as tall as a door handle's height and a half, on the move. */
-export function smallPerson(kit: PlaceKit, to: Joiner, shirt: any) {
-  to.rod(kit.paint('ink'), [0.035, 0.05, 0.17, 6], 0.03, 0, 0.03, [0, 0, -0.35]);
-  to.rod(kit.paint('ink'), [0.035, 0.05, 0.17, 6], -0.03, 0, -0.03, [0, 0, 0.35]);
-  to.rod(shirt, [0.055, 0.075, 0.19, 7], 0, 0.15, 0, [0, 0, -0.12]);
-  to.ball(kit.paint('wood'), 0.06, 0.035, 0.41, 0);
-  to.ball(shirt, 0.062, 0.03, 0.43, 0, [1.05, 0.6, 1.05]);
-}
-
 /** A tent with an open front, for two. */
-export function smallTent(kit: PlaceKit, to: Joiner, colour: PlacePaint = 'accent') {
+export function smallTent(kit: PlaceKit, to: Joiner, colour: PlacePaint = 'paper') {
   const { THREE, paint } = kit;
   const side = new THREE.Shape([
     new THREE.Vector2(-0.5, 0),
@@ -206,19 +197,19 @@ export function smallPlane(kit: PlaceKit, to: Joiner) {
   const along: Turn = [0, 0, -Math.PI / 2];
   to.rod(paint('paper'), [0.12, 0.27, 0.85, 10], -1.15, 0.5, 0, along);
   to.rod(paint('paper'), [0.27, 0.27, 0.75, 10], -0.3, 0.5, 0, along);
-  to.rod(paint('accent'), [0.27, 0.2, 0.3, 10], 0.45, 0.5, 0, along);
+  to.rod(paint('ink'), [0.27, 0.2, 0.3, 10], 0.45, 0.5, 0, along);
   to.rod(paint('ink'), [0.05, 0.02, 0.12, 8], 0.75, 0.5, 0, along);
   to.box(paint('ink'), [0.02, 0.8, 0.07], 0.82, 0.1, 0, [0.6, 0, 0]);
   to.box(paint('ink'), [0.46, 0.18, 0.42], 0.05, 0.62);
-  to.box(paint('accent'), [0.5, 0.05, 2.6], 0.06, 0.8);
+  to.box(paint('sun'), [0.5, 0.05, 2.6], 0.06, 0.8);
   for (const side of [-1, 1]) to.box(paint('paper'), [0.51, 0.055, 0.3], 0.06, 0.797, side * 1.02);
   for (const side of [-1, 1]) {
     to.bar(paint('ink'), 0.03, [0.06, 0.42, side * 0.2], [0.06, 0.81, side * 0.8]);
     to.bar(paint('ink'), 0.035, [0.25, 0.4, side * 0.12], [0.25, 0.1, side * 0.36]);
     to.rod(paint('ink'), [0.1, 0.1, 0.07, 10], 0.25, 0.1, side * 0.36 - 0.035, ROUND);
   }
-  to.box(paint('accent'), [0.3, 0.04, 0.9], -1.02, 0.53);
-  to.box(paint('accent'), [0.3, 0.42, 0.05], -1.05, 0.54, 0, [0, 0, 0.12]);
+  to.box(paint('sun'), [0.3, 0.04, 0.9], -1.02, 0.53);
+  to.box(paint('sun'), [0.3, 0.42, 0.05], -1.05, 0.54, 0, [0, 0, 0.12]);
   to.rod(paint('ink'), [0.05, 0.05, 0.05, 8], -1.05, 0.28, -0.025, ROUND);
   to.bar(paint('ink'), 0.03, [-1.05, 0.28, 0], [-1, 0.46, 0]);
 }

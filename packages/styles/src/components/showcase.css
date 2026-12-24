@@ -1044,6 +1044,10 @@
   font-family: var(--loidolt-font-display);
   font-size: var(--loidolt-font-size-lg);
 }
+/* In a column along the edge, out of the way of the islands. */
+.ldt-world__label[data-island]:not([data-quiet]):is([data-edge='left'], [data-edge='right']) {
+  font-size: var(--loidolt-font-size-md);
+}
 .ldt-world__label[data-quiet] {
   background: var(--ldt-water);
   color: var(--ldt-on-water);
@@ -1415,6 +1419,28 @@
   }
 }
 
+/* At the helm the instruments come first. They need the room that spelled-out weather takes. */
+@container ldt-world (max-width: 78rem) {
+  .ldt-world:has(.ldt-world__helm) .ldt-world__summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container ldt-world (min-width: 44.01rem) and (max-width: 62rem) {
+  .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
+    max-width: 17rem;
+  }
+}
+/* The hints start below the weather. */
+@container ldt-world (min-width: 44.01rem) {
+  .ldt-world .ldt-world__helm {
+    grid-template-rows: 3rem auto 1fr auto auto;
+  }
+}
+
 /* A phone on its side: everything along the edges, so that the sea stays in view. */
 @container ldt-world (max-height: 26rem) {
   .ldt-world:not([data-status='error']) .ldt-world__card {
@@ -1434,6 +1460,10 @@
       'grips grips' auto / minmax(0, auto) minmax(17rem, 1fr);
     gap: var(--loidolt-space-2);
   }
+  .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
+    justify-self: end;
+    max-width: 16rem;
+  }
   .ldt-world__panel {
     gap: var(--loidolt-space-1) var(--loidolt-space-3);
   }
@@ -1450,6 +1480,8 @@
     flex-wrap: nowrap;
     justify-self: end;
     justify-content: end;
+    /* The view buttons are far below, so their column is free up here. */
+    margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
   }
 }
 /* The smallest phones, and larger ones with everything zoomed in. */

@@ -3,12 +3,16 @@ import { joiner, type Joiner, type Turn } from './world-join.js';
 import { moving } from './world-bake.js';
 import { bedOf, headingAt, PACE, type Step } from './world-paths.js';
 import type { PlaceKit, PlacePaint } from './world-places.js';
-import { TINTS, type Scene, type Standing, type Theme } from './world-themes.js';
-import { smallAnimal, smallCar, smallPerson, smallPlane, smallTent, wheels } from './world-toys.js';
+import { type Scene, type Standing, type Theme } from './world-themes.js';
+import { savanna, waters } from './world-creatures.js';
+import { climbSheets, paveTrails, trailsTo } from './world-trails.js';
+import { buildSock } from './world-vehicles.js';
+import { hikers } from './world-walkers.js';
+import { workyard } from './world-workyard.js';
+import { smallAnimal, smallCar, smallPlane, smallTent, wheels } from './world-toys.js';
 
 const TURN = Math.PI * 2;
 /** Turns something that lies along z around x, and back. */
-const FLAT: Turn = [-Math.PI / 2, 0, 0];
 const ACROSS: Turn = [Math.PI / 2, 0, 0];
 
 /** A joiner whose middle is a site, turned the way the site looks. */
@@ -47,8 +51,9 @@ export function fleet(
   const angle = new THREE.Euler(0, 0, 0, 'YZX');
   const one = new THREE.Vector3(1, 1, 1);
   return {
-    put(index: number, x: number, y: number, z: number, heading: number, pitch = 0) {
-      place.compose(at.set(x, y, z), turn.setFromEuler(angle.set(0, -heading, pitch)), one);
+    put(index: number, x: number, y: number, z: number, heading: number, pitch = 0, size = 1) {
+      turn.setFromEuler(angle.set(0, -heading, pitch));
+      place.compose(at.set(x, y, z), turn, one.setScalar(size));
       for (const part of parts) part.setMatrixAt(index, place);
     },
     done() {
@@ -84,10 +89,23 @@ function follower(path: Step[], groundAt: Scene['groundAt'], width: number) {
   };
 }
 
-/** Goes there and back again, turning around at the ends. */
-function pace(distance: number, length: number) {
-  const along = ((distance % (length * 2)) + length * 2) % (length * 2);
-  return along < length ? { at: along, back: false } : { at: length * 2 - along, back: true };
+/**
+ * Goes there and back again. At either end it takes as long as for `rest` more to look around, and
+ * `turned` goes from 0 to 1 on the way back.
+ */
+function pace(distance: number, length: number, rest: number) {
+  const round = (length + rest) * 2;
+  const along = ((distance % round) + round) % round;
+  const back = along >= length + rest;
+  const here = back ? along - length - rest : along;
+  const share = Math.max(0, here - length) / rest;
+  const swing = share * share * (3 - 2 * share);
+  const at = Math.min(length, here);
+  return {
+    at: back ? length - at : at,
+    turned: back ? 1 + swing : swing,
+    walks: here < length,
+  };
 }
 
 /** Something along a path, every so many steps. */
@@ -152,10 +170,10 @@ function cone(kit: PlaceKit, to: Joiner, x: number, y: number, z: number) {
 function arch(kit: PlaceKit, to: Joiner, wide: number) {
   const { paint } = kit;
   for (const side of [-1, 1]) {
-    to.box(paint('accent'), [0.13, 1.15, 0.13], 0, -0.1, (side * wide) / 2);
+    to.box(paint('red'), [0.13, 1.15, 0.13], 0, -0.1, (side * wide) / 2);
     to.ball(paint('sun'), 0.09, 0, 1.12, (side * wide) / 2);
   }
-  to.box(paint('accent'), [0.09, 0.34, wide], 0, 0.8);
+  to.box(paint('red'), [0.09, 0.34, wide], 0, 0.8);
   const squares = 8;
   for (let index = 0; index < squares; index += 1) {
     for (const row of [0, 1]) {
@@ -172,79 +190,86 @@ function arch(kit: PlaceKit, to: Joiner, wide: number) {
   }
 }
 
-// ---------- Chris: aviation, a workshop, computers, and the outdoors ----------
+// ---------- Chris: aviation, a workshop for everything, computers, and the outdoors ----------
+
+/** A strip of mown grass in a meadow, for planes that don't need more than that. */
+function airstrip(scene: Scene, spot: Standing) {
+  const { kit, to, small, group } = scene;
+  const { paint } = kit;
+  const [cos, sin] = [Math.cos(spot.turn), Math.sin(spot.turn)];
+  const world = (x: number, z: number) => ({
+    x: spot.x + cos * x + sin * z,
+    z: spot.z - sin * x + cos * z,
+  });
+  const [middle, half] = [-0.95, 2.75];
+  const line = Array.from({ length: 21 }, (_, at) => world((at / 10 - 1) * half, middle));
+  scene.pave(paint('lime'), line, { width: 1.5, lift: 0.04 });
+  const field = standOn(to, spot);
+  const fine = standOn(small, spot);
+  // Bars at both ends, and dashes between them.
+  for (const end of [-1, 1]) {
+    for (let bar = 0; bar < 4; bar += 1) {
+      fine.box(
+        paint('foam'),
+        [0.42, 0.012, 0.13],
+        end * (half - 0.32),
+        0.05,
+        middle + (bar - 1.5) * 0.32
+      );
+    }
+  }
+  for (let dash = -2; dash <= 2; dash += 1)
+    fine.box(paint('foam'), [0.42, 0.012, 0.05], dash * 0.85, 0.05, middle);
+  const edge = kit.lamp(0xffe9b8, 0xf1ead8);
+  for (let index = 0; index <= 6; index += 1) {
+    for (const side of [-0.84, 0.84]) {
+      const x = (index / 3 - 1) * half;
+      fine.rod(paint('foam'), [0.07, 0.05, 0.06, 6], x, 0, middle + side);
+      fine.ball(edge, 0.045, x, 0.08, middle + side);
+    }
+  }
+  const sock = buildSock(kit as any, kit.fabric);
+  const pole = world(half - 0.3, middle + 1.35);
+  sock.position.set(pole.x, spot.y - 0.35, pole.z);
+  sock.scale.setScalar(0.72);
+  group.add(sock);
+  kit.vanes.push(sock);
+  // Parked beside it, tied down, its nose to the strip.
+  const parked = field.at(-0.75, 0.02, 1.05, 0.95, 0.86);
+  smallPlane(kit, parked);
+  for (const side of [-1, 1]) {
+    parked.bar(paint('foam'), 0.014, [0.06, 0.8, side * 0.95], [0.3, 0, side * 1.05]);
+    parked.box(paint('sun'), [0.1, 0.06, 0.12], 0.42, 0, side * 0.36);
+  }
+  for (const [x, z, color] of [
+    [1.35, 1, 'red'],
+    [1.62, 1.12, 'red'],
+    [1.45, 1.32, 'slate'],
+  ] as const) {
+    field.rod(paint(color), [0.13, 0.13, 0.36, 10], x, 0, z);
+    field.rod(paint('ink'), [0.135, 0.135, 0.02, 10], x, 0.17, z);
+  }
+  bench(kit, field, 0.75, 1.85, 0.6);
+}
 
 export const airfield: Theme = {
-  room: 9,
-  pines: 130,
-  land: { terrace: 0.8, tall: 0.62 },
+  room: 11,
+  pines: 120,
+  land: { terrace: 0.6, tall: 0.6, rough: 0.8 },
   sites: [
-    { id: 'apron', radius: 2.7, where: 'front' },
+    { id: 'yard', radius: 2.2, where: 'front' },
+    { id: 'strip', radius: 3, where: 'front' },
     { id: 'desk', radius: 1.35 },
     { id: 'camp', radius: 1.45, where: 'high' },
   ],
-  routes: ({ dock, site, doors }) => [
-    { id: 'taxiway', width: 1, stops: [dock, site('apron')], steep: 1.5 },
-    ...doors
-      .slice(0, 4)
-      .map((door, index) => ({ id: `walk-${index}`, width: 0.42, stops: [site('apron'), door] })),
-    { id: 'hike', width: 0.36, stops: [site('desk'), site('camp')] },
-  ],
+  routes: ({ dock, front, doors }) =>
+    trailsTo([front('strip'), front('yard'), front('desk'), front('camp'), ...doors], { dock }),
   furnish(scene) {
-    const { kit, to, small, group, site, path, pave, places } = scene;
-    const { THREE, paint } = kit;
-    const apron = site('apron');
-    for (let index = 0; index < Math.min(4, places.length); index += 1)
-      pave(paint('trail'), path(`walk-${index}`), { width: 0.42, lift: 0.03 });
-    pave(paint('trail'), path('hike'), { width: 0.34, lift: 0.03 });
-    const taxiway = path('taxiway');
-    pave(paint('slate'), taxiway, { width: 1.05, lift: 0.045 });
-    const outside = taxiway.filter(({ x, z }) => Math.hypot(x - apron.x, z - apron.z) > 2.3);
-    pave(paint('sun'), outside, { width: 0.07, bed: 1.05, lift: 0.075 });
-    // Blue lights along both edges, as at any airport.
-    const blue = kit.lamp(0x5f9bff, 0x3f6fc8);
-    for (const side of [-0.62, 0.62]) {
-      for (const { x, y, z } of along(scene, taxiway, 4, side)) {
-        if (Math.hypot(x - apron.x, z - apron.z) < apron.radius * 0.86) continue;
-        small.rod(paint('ink'), [0.03, 0.03, 0.09, 5], x, y, z);
-        small.ball(blue, 0.055, x, y + 0.12, z);
-      }
-    }
-    const field = standOn(to, apron);
-    field.rod(paint('slate'), [2.35, 2.3, 0.5, 28], 0, -0.44);
-    for (let index = 0; index < 14; index += 1) {
-      const turn = (index / 14) * TURN;
-      standOn(small, apron).ball(blue, 0.055, Math.cos(turn) * 2.2, 0.1, Math.sin(turn) * 2.2);
-    }
-    // A wind rose on the ground, for setting a compass by.
-    const rose = standOn(small, apron);
-    rose.add(paint('foam'), new THREE.RingGeometry(1.42, 1.52, 40), 0, 0.075, 0, FLAT);
-    for (let index = 0; index < 8; index += 1) {
-      const long = index % 2 ? 0.85 : 1.36;
-      for (const side of [-1, 1]) {
-        const half = new THREE.Shape([
-          new THREE.Vector2(0, long),
-          new THREE.Vector2(side * 0.17, 0.3),
-          new THREE.Vector2(0, 0),
-        ]);
-        rose.add(
-          paint(side > 0 ? 'foam' : index % 2 ? 'sun' : 'accent'),
-          new THREE.ExtrudeGeometry(half, { depth: 0.012, bevelEnabled: false }),
-          0,
-          0.066,
-          0,
-          [-Math.PI / 2, 0, (index / 8) * TURN]
-        );
-      }
-    }
-    smallPlane(kit, standOn(to, apron, -0.9).at(0.1, 0.06, 0.1, 0, 0.92));
-    // Fuel, a cart and chocks beside it.
-    const edge = standOn(to, apron, 2.4);
-    edge.rod(paint('red'), [0.24, 0.24, 0.8, 12], 0, 0.42, 1.55, [0, 0, -Math.PI / 2]);
-    edge.box(paint('ink'), [0.7, 0.12, 0.3], 0.4, 0.1, 1.55);
-    edge.box(paint('sun'), [0.26, 0.3, 0.3], -0.25, 0.08, 1.55);
-    for (const x of [-0.8, -0.62])
-      cone(kit, small.at(apron.x, apron.y, apron.z, apron.turn + 2.4), x, 0.07, 1.7);
+    const { kit, to, small, group, site } = scene;
+    const { paint } = kit;
+    paveTrails(scene, paint('trail'));
+    airstrip(scene, site('strip'));
+    workyard(scene, site('yard'));
 
     // A computer as big as a shed, with a keyboard to sit on.
     const desk = standOn(to, site('desk'));
@@ -270,7 +295,7 @@ export const airfield: Theme = {
         [-0.06, 0, 0]
       );
     }
-    desk.box(paint('accent'), [0.22, 0.03, 0.02], 0.32, 0.4, 0.13);
+    desk.box(paint('sun'), [0.22, 0.03, 0.02], 0.32, 0.4, 0.13);
     desk.box(paint('foam'), [1.2, 0.09, 0.42], 0, 0.12, 0.52, [0.06, 0, 0]);
     for (let row = 0; row < 3; row += 1) {
       for (let key = 0; key < 9; key += 1) {
@@ -278,7 +303,7 @@ export const airfield: Theme = {
         small
           .at(site('desk').x, site('desk').y, site('desk').z, site('desk').turn)
           .box(
-            paint(special ? 'accent' : 'stone'),
+            paint(special ? 'red' : 'stone'),
             [0.09, 0.04, 0.085],
             (key - 4) * 0.12,
             0.2,
@@ -328,22 +353,16 @@ export const resort: Theme = {
     { id: 'valley', radius: 1, where: 'low' },
     { id: 'camp', radius: 1.4 },
   ],
-  routes: ({ site, dock, doors }) => [
+  routes: ({ site, front, dock, doors }) => [
     { id: 'start', width: 0.6, stops: [dock, site('finish')] },
-    { id: 'trail', width: 0.5, stops: [site('finish'), site('camp'), site('summit')], steep: 24 },
-    ...doors.map((door, index) => ({
-      id: `walk-${index}`,
-      width: 0.4,
-      stops: [site('finish'), door],
-    })),
+    { id: 'trail', width: 0.5, stops: [site('finish'), front('camp'), site('summit')], steep: 24 },
+    ...trailsTo([...doors, front('valley')], { off: ['start', 'trail'] }, { steep: 12 }),
   ],
   furnish(scene) {
-    const { kit, to, small, group, site, path, pave, places, move, groundAt } = scene;
+    const { kit, to, small, group, site, path, pave, move, groundAt } = scene;
     const { THREE, paint } = kit;
     const trail = path('trail');
-    places.forEach((_, index) =>
-      pave(paint('trail'), path(`walk-${index}`), { width: 0.36, lift: 0.03 })
-    );
+    paveTrails(scene, paint('trail'), 0.36);
     pave(paint('trail'), path('start'), { width: 0.6, lift: 0.04 });
     pave(paint('trail'), trail, { width: 0.4, lift: 0.05 });
     // Little flags show the way to the top.
@@ -351,7 +370,7 @@ export const resort: Theme = {
       for (const { x, y, z, heading } of along(scene, trail, 7, side, side > 0 ? 3 : 6)) {
         small.rod(paint('ink'), [0.012, 0.012, 0.3, 4], x, y - 0.03, z);
         small.box(
-          paint('accent'),
+          paint('red'),
           [0.14, 0.09, 0.012],
           x + Math.cos(heading) * 0.07,
           y + 0.18,
@@ -370,7 +389,7 @@ export const resort: Theme = {
       [-0.95, -1.05],
     ]) {
       const tent = aid.at(x, 0, z);
-      tent.rod(paint(z > 0 ? 'accent' : 'foam'), [0.62, 0.04, 0.36, 4], 0, 0.68, 0, [
+      tent.rod(paint(z > 0 ? 'stone' : 'foam'), [0.62, 0.04, 0.36, 4], 0, 0.68, 0, [
         0,
         Math.PI / 4,
         0,
@@ -380,7 +399,7 @@ export const resort: Theme = {
       }
       tent.box(paint('foam'), [0.6, 0.3, 0.26], 0, 0, 0);
       for (const [index, cup] of [-0.2, -0.07, 0.06, 0.19].entries()) {
-        tent.rod(paint(index % 2 ? 'accent' : 'sun'), [0.028, 0.035, 0.07, 6], cup, 0.3, 0);
+        tent.rod(paint(index % 2 ? 'red' : 'sun'), [0.028, 0.035, 0.07, 6], cup, 0.3, 0);
       }
     }
     // Medals wait on a rack.
@@ -388,7 +407,7 @@ export const resort: Theme = {
     aid.box(paint('bark'), [0.04, 0.04, 0.7], 1, 0.5);
     for (let index = 0; index < 5; index += 1) {
       const z = (index - 2) * 0.12;
-      aid.box(paint('accent'), [0.012, 0.16, 0.03], 1, 0.34, z);
+      aid.box(paint('red'), [0.012, 0.16, 0.03], 1, 0.34, z);
       aid.add(
         paint('sun'),
         new THREE.CylinderGeometry(0.045, 0.045, 0.015, 10).rotateZ(Math.PI / 2),
@@ -397,7 +416,7 @@ export const resort: Theme = {
         z
       );
     }
-    // The top: a cairn and a flag in her color.
+    // The top: a cairn and a flag.
     const top = site('summit');
     const cairn = to.at(top.x, top.y, top.z);
     [0.26, 0.21, 0.16, 0.12, 0.08].reduce((y, wide) => {
@@ -443,14 +462,14 @@ export const resort: Theme = {
       tops.push([x, y, z]);
       const end = index === 0 || index === count;
       to.rod(
-        paint(end ? 'accent' : 'slate'),
+        paint(end ? 'slate' : 'slate'),
         [end ? 0.12 : 0.07, 0.05, y - ground + 0.3, 7],
         x,
         ground - 0.3,
         z
       );
       const turned = Math.atan2(ux, uz);
-      if (end) to.rod(paint('accent'), [gauge + 0.04, gauge + 0.04, 0.09, 16], x, y - 0.04, z);
+      if (end) to.rod(paint('stone'), [gauge + 0.04, gauge + 0.04, 0.09, 16], x, y - 0.04, z);
       else to.box(paint('slate'), [gauge * 2 + 0.16, 0.06, 0.08], x, y, z, [0, turned, 0]);
     }
     for (const side of [-gauge, gauge]) {
@@ -466,12 +485,12 @@ export const resort: Theme = {
     }
     const hut = to.at(low.x, low.y, low.z, Math.atan2(ux, uz));
     hut.box(paint('wood'), [0.5, 0.5, 0.5], 0.72, -0.05, -0.1);
-    hut.rod(paint('accent'), [0.44, 0.03, 0.3, 4], 0.72, 0.45, -0.1, [0, Math.PI / 4, 0]);
+    hut.rod(paint('bark'), [0.44, 0.03, 0.3, 4], 0.72, 0.45, -0.1, [0, Math.PI / 4, 0]);
     const chairs = 2 * count + 2;
     const riding = fleet(scene, chairs, (chair) => {
       chair.box(paint('ink'), [0.02, 0.42, 0.02], 0, -0.44);
-      chair.box(paint('accent'), [0.16, 0.035, 0.34], 0.04, -0.5);
-      chair.box(paint('accent'), [0.03, 0.2, 0.34], -0.04, -0.48);
+      chair.box(paint('bark'), [0.16, 0.035, 0.34], 0.04, -0.5);
+      chair.box(paint('bark'), [0.03, 0.2, 0.34], -0.04, -0.48);
     });
     const ropeAt = (share: number) => {
       const place = Math.min(count - 0.001, Math.max(0, share * count));
@@ -490,48 +509,102 @@ export const resort: Theme = {
       }
       riding.done();
     });
-    // Runners, on their way up and down.
+    // Hikers, on their way up and down.
     const line = follower(trail, groundAt, 0.4);
-    const shirt = paint('foam');
-    const colors = [TINTS.purple, '#c9993f', '#a84f38', TINTS.teal, TINTS.purple, '#e8e0d0'];
-    const runners = fleet(scene, 7, (runner) => smallPerson(kit, runner, shirt), {
-      surface: shirt,
-      colors,
-    });
+    const colors = ['#a84f38', '#c9993f', '#5f7f86', '#e8e0d0', '#6f8050', '#8a5f44', '#557892'];
+    const people = hikers(scene, colors.length, colors);
+    const rest = 0.7;
     move((clock) => {
-      for (let index = 0; index < 7; index += 1) {
-        const speed = 0.42 + (index % 3) * 0.07;
-        const { at, back } = pace(clock * speed + (index / 7) * line.length * 2, line.length);
-        const { x, y, z, heading } = line.at(at, back ? -0.09 : 0.09);
-        const hop = Math.abs(Math.sin(clock * 5.2 + index)) * 0.035;
-        runners.put(index, x, y + 0.05 + hop, z, heading + (back ? Math.PI : 0));
+      for (const index of colors.keys()) {
+        const far = clock * (0.15 + (index % 3) * 0.02);
+        const from = (index / colors.length) * (line.length + rest) * 2;
+        const { at, turned, walks } = pace(far + from, line.length, rest);
+        // Everyone keeps right, and crosses over while turning around.
+        const { x, y, z, heading } = line.at(at, 0.09 * Math.cos(turned * Math.PI));
+        people.put(index, x, y + 0.05, z, heading + turned * Math.PI, walks ? far : null);
       }
-      runners.done();
+      people.done();
     });
   },
 };
 
 // ---------- Theo: space, and all kinds of animals ----------
 
+/** The sun and all eight planets, going round it, the near ones faster. */
+function solarSystem(scene: Scene, spot: Standing) {
+  const { kit, to, group, move } = scene;
+  const { THREE, paint } = kit;
+  const model = standOn(to, spot);
+  model.rod(paint('ink'), [0.5, 0.42, 0.14, 12], 0, 0);
+  model.rod(paint('ink'), [0.06, 0.04, 1.1, 8], 0, 0.1);
+  model.ball(kit.lamp(0xffc24a, 0xf2b92f), 0.32, 0, 1.4);
+  kit.glow(group, spot.x, spot.y + 1.4, spot.z, 3, 3);
+  /** How far out, how large, its color, and how fast. */
+  const planets: Array<[string, number, number, PlacePaint, number]> = [
+    ['Mercury', 0.5, 0.05, 'stone', 0.52],
+    ['Venus', 0.7, 0.08, 'trail', 0.4],
+    ['Earth', 0.93, 0.085, 'lake', 0.32],
+    ['Mars', 1.14, 0.062, 'red', 0.26],
+    ['Jupiter', 1.44, 0.19, 'wood', 0.17],
+    ['Saturn', 1.83, 0.155, 'sun', 0.13],
+    ['Uranus', 2.15, 0.11, 'ice', 0.1],
+    ['Neptune', 2.4, 0.105, 'lake', 0.08],
+  ];
+  for (const [index, [name, out, size, color, speed]] of planets.entries()) {
+    const arm = moving(new THREE.Group());
+    const low = 0.42 + index * 0.075;
+    arm.position.set(spot.x, spot.y + low, spot.z);
+    const parts = joiner(kit, arm);
+    const y = 1.4 - low;
+    parts.bar(paint('ink'), 0.022, [0, 0, 0], [out, 0, 0]);
+    parts.bar(paint('ink'), 0.022, [out, 0, 0], [out, y, 0]);
+    parts.ball(paint(color), size, out, y);
+    if (name === 'Earth') {
+      parts.ball(paint('leaf'), size * 0.7, out + size * 0.34, y + size * 0.3, size * 0.2);
+      parts.ball(paint('foam'), 0.028, out + 0.13, y + 0.06, 0.05);
+    }
+    if (name === 'Jupiter') {
+      for (const [band, wide] of [
+        [-0.08, 0.176],
+        [0.045, 0.188],
+      ]) {
+        parts.rod(paint('paper'), [wide, wide, 0.035, 14], out, y + band);
+      }
+    }
+    if (name === 'Saturn' || name === 'Uranus') {
+      // Uranus lies on its side, and its ring with it.
+      const thick = name === 'Saturn' ? 0.032 : 0.008;
+      const ring = new THREE.TorusGeometry(size * 1.6, thick, 4, 22);
+      ring.scale(1, 1, 0.35).rotateX(name === 'Saturn' ? 1.3 : 0.15);
+      parts.add(paint('foam'), ring, out, y);
+    }
+    parts.done(false);
+    group.add(arm);
+    move((clock) => (arm.rotation.y = index * 2.4 + clock * speed));
+  }
+}
+
 export const cosmos: Theme = {
   room: 11,
   pines: 22,
   land: { terrace: 0.7, rough: 1.2, tall: 0.6 },
   sites: [
-    { id: 'crater', radius: 2.3, bowl: 0.75 },
-    { id: 'savanna', radius: 2.3, where: 'low' },
-    { id: 'planets', radius: 1.5, where: 'high' },
-    { id: 'dent', radius: 1.1, bowl: 0.45 },
+    { id: 'crater', radius: 2 },
+    { id: 'savanna', radius: 2.8, where: 'low' },
+    { id: 'planets', radius: 2.3, where: 'high' },
+    { id: 'dent', radius: 1.1 },
     { id: 'ice', radius: 1.2, where: 'shore' },
   ],
-  routes: ({ dock, site, doors }) => [
-    { id: 'walk', width: 0.5, stops: [dock, site('savanna'), ...doors, site('planets')] },
-  ],
+  routes: ({ dock, front, doors }) =>
+    trailsTo(
+      [front('savanna'), front('crater'), front('planets'), front('dent'), front('ice'), ...doors],
+      { dock },
+      { width: 0.5 }
+    ),
   furnish(scene) {
-    const { kit, to, small, group, site, path, pave, move, random } = scene;
+    const { kit, to, small, group, site, path, random } = scene;
     const { THREE, paint } = kit;
-    const walk = path('walk');
-    pave(paint('foam'), walk, { width: 0.42, lift: 0.035 });
+    paveTrails(scene, paint('foam'), 0.4, 0.035);
     // Stars light the way.
     const star = new THREE.Shape();
     for (let index = 0; index < 10; index += 1) {
@@ -540,15 +613,35 @@ export const cosmos: Theme = {
       star[index ? 'lineTo' : 'moveTo'](Math.cos(turn) * wide, Math.sin(turn) * wide);
     }
     const shine = kit.lamp(0xffe08a, 0xf0c440);
-    for (const { x, y, z, heading, index } of along(scene, walk, 9, 0.42)) {
+    const lit: Array<{ x: number; z: number }> = [];
+    const trails = Array.from({ length: scene.places.length + 5 }, (_, at) => path(`trail-${at}`));
+    for (const { x, y, z, heading, index } of trails.flatMap((each) => [
+      ...along(scene, each, 9, 0.42, 5),
+    ])) {
       if (!isFree(scene, x, z, -0.7)) continue;
+      // Not on another trail, nor next to another star.
+      if (trails.some((each) => each.some((step) => Math.hypot(step.x - x, step.z - z) < 0.36)))
+        continue;
+      if (lit.some((other) => Math.hypot(other.x - x, other.z - z) < 1.6)) continue;
+      lit.push({ x, z });
       small.rod(paint('ink'), [0.018, 0.018, 0.5, 5], x, y - 0.05, z);
       const shape = new THREE.ExtrudeGeometry(star, { depth: 0.04, bevelEnabled: false });
       small.add(shine, shape, x, y + 0.55, z, [0, Math.PI / 2 - heading, 0]);
-      if (index % 27 === 2) kit.glow(group, x, y + 0.55, z, 1.3, 1.8);
+      if (index % 27 === 5) kit.glow(group, x, y + 0.55, z, 1.3, 1.8);
     }
 
-    // A lander in the crater, with its tracks and a flag.
+    // Craters in grey dust, dry and level inside, with a rim that something threw up.
+    for (const [id, wide] of [
+      ['crater', 1.62],
+      ['dent', 0.82],
+    ] as const) {
+      const hole = site(id);
+      scene.cover(paint('stone'), hole, wide);
+      const rim = new THREE.TorusGeometry(wide * 0.94, wide * 0.1, 5, 22).rotateX(Math.PI / 2);
+      to.add(paint('stone'), rim.scale(1, 0.8, 1), hole.x, hole.y, hole.z);
+    }
+
+    // A lander in the crater, with a flag.
     const crater = site('crater');
     const lander = standOn(to, { ...crater, y: crater.y });
     lander.rod(paint('sun'), [0.42, 0.42, 0.26, 8], 0, 0.32);
@@ -562,7 +655,7 @@ export const cosmos: Theme = {
       lander.rod(paint('sun'), [0.1, 0.1, 0.035, 8], x * 0.66, 0.02, z * 0.66);
     }
     lander.rod(paint('foam'), [0.012, 0.012, 0.7, 5], 0.95, 0, 0.35);
-    lander.box(paint('accent'), [0.34, 0.22, 0.015], 1.13, 0.46, 0.35);
+    lander.box(paint('sky'), [0.34, 0.22, 0.015], 1.13, 0.46, 0.35);
     // Someone in a suit.
     lander.rod(paint('foam'), [0.08, 0.1, 0.24, 7], 0.72, 0.1, 0.62);
     lander.ball(paint('foam'), 0.12, 0.72, 0.44, 0.62);
@@ -575,7 +668,7 @@ export const cosmos: Theme = {
       const { x, z, radius } = site(id);
       for (let index = 0; index < 12; index += 1) {
         const turn = random() * TURN;
-        const out = radius * (0.95 + random() * 0.35);
+        const out = radius * (0.92 + random() * 0.3);
         const [rx, rz] = [x + Math.cos(turn) * out, z + Math.sin(turn) * out];
         if (!isFree(scene, rx, rz)) continue;
         small.ball(
@@ -590,7 +683,7 @@ export const cosmos: Theme = {
     }
     // Something small and round has landed in the other one.
     const dent = standOn(to, site('dent'));
-    dent.ball(paint('slate'), 0.34, 0, 0.12);
+    dent.ball(paint('slate'), 0.34, 0, 0.16);
     for (const [x, y, z] of [
       [0.2, 0.3, 0.12],
       [-0.12, 0.36, 0.16],
@@ -599,60 +692,9 @@ export const cosmos: Theme = {
       dent.ball(paint('ink'), 0.07, x, y, z, [1, 1, 1]);
     }
 
-    // The sun and its planets, going round.
-    const planets = site('planets');
-    const model = standOn(to, planets);
-    model.rod(paint('ink'), [0.5, 0.42, 0.14, 12], 0, 0);
-    model.rod(paint('ink'), [0.06, 0.04, 1.1, 8], 0, 0.1);
-    model.ball(kit.lamp(0xffc24a, 0xf2b92f), 0.3, 0, 1.35);
-    kit.glow(group, planets.x, planets.y + 1.35, planets.z, 3, 3);
-    const orbits: Array<[number, number, PlacePaint, number]> = [
-      [0.56, 0.08, 'stone', 0.5],
-      [0.82, 0.13, 'accent', 0.33],
-      [1.12, 0.1, 'red', 0.24],
-      [1.45, 0.2, 'sun', 0.15],
-    ];
-    for (const [index, [out, size, color, speed]] of orbits.entries()) {
-      const arm = moving(new THREE.Group());
-      arm.position.set(planets.x, planets.y + 0.62 + index * 0.13, planets.z);
-      const parts = joiner(kit, arm);
-      parts.bar(paint('ink'), 0.03, [0, 0, 0], [out, 0, 0]);
-      parts.bar(paint('ink'), 0.03, [out, 0, 0], [out, 0.6 - index * 0.13, 0]);
-      parts.ball(paint(color), size, out, 0.7 - index * 0.13);
-      if (index === 3) {
-        const ring = new THREE.TorusGeometry(0.31, 0.03, 4, 20).rotateX(1.35);
-        parts.add(paint('foam'), ring, out, 0.7 - index * 0.13);
-      }
-      parts.done(false);
-      arm.rotation.y = index * 1.9;
-      group.add(arm);
-      move((clock) => (arm.rotation.y = index * 1.9 + clock * speed));
-    }
-
-    // Animals from everywhere, on grass of their own.
-    const savanna = site('savanna');
-    scene.cover(paint('lime'), savanna, savanna.radius * 1.05);
-    const herd = standOn(to, savanna);
-    for (const [name, x, z, turn, size] of [
-      ['giraffe', -1.2, -0.7, -0.5, 1.15],
-      ['giraffe', -0.45, -1.2, -0.9, 0.85],
-      ['elephant', 0.95, -0.6, -2.3, 1.15],
-      ['elephant', 0.35, -0.15, -2, 0.65],
-      ['lion', -0.9, 0.75, -1, 0.95],
-      ['turtle', 0.95, 0.95, -1.8, 0.7],
-    ] as const) {
-      smallAnimal(kit, herd.at(x, 0, z, turn, size), name);
-    }
-    for (const [x, z] of [
-      [-1.75, 0.2],
-      [1.7, 0.15],
-    ]) {
-      // Trees with flat tops, for whoever has a long neck.
-      herd.bar(paint('bark'), 0.09, [x, -0.1, z], [x + 0.12, 1.1, z]);
-      herd.bar(paint('bark'), 0.06, [x + 0.08, 0.7, z], [x - 0.22, 1.12, z + 0.1]);
-      herd.ball(paint('leaf'), 0.62, x, 1.22, z, [1.1, 0.24, 1]);
-      herd.ball(paint('lime'), 0.4, x + 0.1, 1.36, z, [1.1, 0.26, 1]);
-    }
+    solarSystem(scene, site('planets'));
+    savanna(scene, site('savanna'));
+    waters(scene);
     const ice = standOn(to, site('ice'));
     ice.rod(paint('foam'), [1.1, 0.95, 0.24, 8], 0, -0.1);
     ice.rod(paint('foam'), [0.5, 0.38, 0.26, 7], -0.35, 0.12, -0.35);
@@ -681,12 +723,12 @@ function digger(kit: PlaceKit, to: Joiner) {
   }
   to.rod(paint('stone'), [0.22, 0.22, 0.08, 10], 0, 0.22);
   const top = to.at(0, 0.3, 0, 0.35);
-  top.box(paint('accent'), [0.82, 0.3, 0.6], -0.08, 0);
-  top.box(paint('accent'), [0.36, 0.12, 0.6], -0.36, 0.3);
+  top.box(paint('sun'), [0.82, 0.3, 0.6], -0.08, 0);
+  top.box(paint('sun'), [0.36, 0.12, 0.6], -0.36, 0.3);
   top.box(paint('ink'), [0.34, 0.36, 0.28], 0.12, 0.3, 0.14);
-  top.box(paint('accent'), [0.38, 0.05, 0.32], 0.12, 0.66, 0.14);
-  top.bar(paint('accent'), 0.13, [0.3, 0.2, -0.12], [0.85, 0.95, -0.12]);
-  top.bar(paint('accent'), 0.1, [0.82, 0.95, -0.12], [1.42, 0.5, -0.12]);
+  top.box(paint('sun'), [0.38, 0.05, 0.32], 0.12, 0.66, 0.14);
+  top.bar(paint('sun'), 0.13, [0.3, 0.2, -0.12], [0.85, 0.95, -0.12]);
+  top.bar(paint('sun'), 0.1, [0.82, 0.95, -0.12], [1.42, 0.5, -0.12]);
   top.bar(paint('foam'), 0.05, [0.42, 0.24, -0.12], [0.74, 0.7, -0.12]);
   top.bar(paint('foam'), 0.05, [0.72, 0.98, -0.12], [1.1, 0.84, -0.12]);
   top.box(paint('stone'), [0.24, 0.26, 0.3], 1.42, 0.2, -0.12, [0, 0, -0.5]);
@@ -712,7 +754,7 @@ const TRUCKS: Array<(kit: PlaceKit, to: Joiner) => void> = [
   (kit, to) => {
     const { paint } = kit;
     to.box(paint('ink'), [1.25, 0.08, 0.34], 0, 0.15);
-    to.box(paint('accent'), [0.36, 0.42, 0.44], 0.46, 0.2);
+    to.box(paint('sky'), [0.36, 0.42, 0.44], 0.46, 0.2);
     to.box(paint('ink'), [0.2, 0.16, 0.46], 0.52, 0.42);
     to.box(paint('sun'), [0.8, 0.3, 0.5], -0.22, 0.23);
     to.ball(paint('bark'), 0.3, -0.22, 0.5, 0, [1.15, 0.5, 0.75]);
@@ -722,11 +764,11 @@ const TRUCKS: Array<(kit: PlaceKit, to: Joiner) => void> = [
   (kit, to) => {
     const { paint } = kit;
     to.box(paint('ink'), [1.25, 0.08, 0.34], 0, 0.15);
-    to.box(paint('accent'), [0.36, 0.42, 0.44], 0.46, 0.2);
+    to.box(paint('lime'), [0.36, 0.42, 0.44], 0.46, 0.2);
     to.box(paint('ink'), [0.2, 0.16, 0.46], 0.52, 0.42);
     const lean: Turn = [0, 0, -1.25];
     to.rod(paint('foam'), [0.14, 0.27, 0.32, 10], -0.62, 0.46, 0, lean);
-    to.rod(paint('accent'), [0.27, 0.27, 0.16, 10], -0.32, 0.56, 0, lean);
+    to.rod(paint('stone'), [0.27, 0.27, 0.16, 10], -0.32, 0.56, 0, lean);
     to.rod(paint('foam'), [0.27, 0.16, 0.24, 10], -0.17, 0.61, 0, lean);
     to.box(paint('stone'), [0.12, 0.24, 0.3], -0.42, 0.2);
     wheels(kit, to, 0.14, [-0.4, -0.12, 0.46], 0.2);
@@ -742,16 +784,18 @@ export const worksite: Theme = {
     { id: 'dig', radius: 2, bowl: 0.6, where: 'low' },
     { id: 'drill', radius: 1.3 },
   ],
-  routes: ({ round, dock, site }) => [
+  routes: ({ round, dock, front, doors }) => [
     { id: 'road', width: 1, stops: round(0.62, 9), steep: 2 },
     { id: 'ramp', width: 0.8, stops: [dock, round(0.62, 9)[0]] },
-    { id: 'track', width: 0.5, stops: [round(0.62, 9)[3], site('frame')] },
+    ...trailsTo([front('frame'), front('dig'), front('drill'), ...doors], {
+      off: ['ramp', 'road'],
+    }),
   ],
   furnish(scene) {
     const { kit, to, small, site, path, pave, move, groundAt, random } = scene;
     const { paint } = kit;
     const road = path('road');
-    pave(paint('trail'), path('track'), { width: 0.5, lift: 0.025 });
+    paveTrails(scene, paint('trail'), 0.42, 0.025);
     pave(paint('slate'), path('ramp'), { width: 0.8, lift: 0.04 });
     pave(paint('slate'), road, { width: 1, lift: 0.05 });
     pave(paint('foam'), road, { width: 0.055, bed: 1, lift: 0.08, dash: [2, 2] });
@@ -778,7 +822,7 @@ export const worksite: Theme = {
     for (let row = 0; row < 4; row += 1) {
       for (let brick = 0; brick < 7 - row; brick += 1) {
         frame.box(
-          paint(brick % 2 ? 'red' : 'accent'),
+          paint(brick % 2 ? 'red' : 'wood'),
           [0.18, 0.1, 0.1],
           -1.02 + brick * 0.2 + (row % 2) * 0.1,
           0.1 + row * 0.11,
@@ -854,7 +898,7 @@ export const worksite: Theme = {
           [0.14, 0],
           [0, 0.22],
         ]) {
-          pile.rod(paint('accent'), [0.13, 0.13, 0.9, 10], px, 0.12 + py, -0.45, ACROSS);
+          pile.rod(paint('stone'), [0.13, 0.13, 0.9, 10], px, 0.12 + py, -0.45, ACROSS);
           pile.rod(paint('ink'), [0.09, 0.09, 0.92, 8], px, 0.12 + py, -0.46, ACROSS);
         }
       } else {
@@ -889,9 +933,14 @@ export const plywood: Theme = {
     { id: 'laser', radius: 1.7, where: 'low' },
     { id: 'compass', radius: 1.25, where: 'front' },
   ],
+  routes: ({ dock, front, doors }) =>
+    trailsTo([front('compass'), front('laser'), front('lake'), ...doors], { dock }, { steep: 24 }),
   furnish(scene) {
     const { kit, to, small, site, move, group, random } = scene;
     const { THREE, paint } = kit;
+    // Burnt into the wood, as the laser does it.
+    paveTrails(scene, paint('bark'), 0.16);
+    climbSheets(scene, paint('wood'));
     // The laser at work over a small island.
     const laser = site('laser');
     const bed = standOn(to, laser);
@@ -918,7 +967,7 @@ export const plywood: Theme = {
     const head = new THREE.Group();
     beam.add(head);
     const tool = joiner(kit, head);
-    tool.box(paint('accent'), [0.24, 0.28, 0.24], 0, 0.5, 0.06);
+    tool.box(paint('red'), [0.24, 0.28, 0.24], 0, 0.5, 0.06);
     tool.rod(paint('ink'), [0.02, 0.06, 0.1, 8], 0, 0.4, 0.06);
     const spark = kit.lamp(0xff5a3c, 0xe8432c);
     tool.rod(spark, [0.014, 0.014, 0.2, 5], 0, 0.22, 0.06);
@@ -940,7 +989,7 @@ export const plywood: Theme = {
           new THREE.Vector2(0, 0),
         ]);
         compass.add(
-          paint(side > 0 ? 'bark' : index ? 'foam' : 'accent'),
+          paint(side > 0 ? 'bark' : index ? 'foam' : 'red'),
           new THREE.ExtrudeGeometry(half, { depth: 0.05, bevelEnabled: false }),
           0,
           0.005,
@@ -977,7 +1026,7 @@ export const plywood: Theme = {
     for (const [index, { x, y, z }] of scene.scatter(34, 0.55).entries()) {
       const size = 0.6 + random() * 0.55;
       const turn = random() * TURN;
-      const color = paint(index % 5 === 0 ? 'accent' : index % 2 ? 'leaf' : 'lime');
+      const color = paint(index % 5 === 0 ? 'leaf' : index % 2 ? 'leaf' : 'lime');
       for (const more of [0, Math.PI / 2]) to.add(color, tree(size), x, y, z, [0, turn + more, 0]);
     }
     // Pins, as on the map someone plans a trip with.
@@ -1000,12 +1049,16 @@ export const toytown: Theme = {
     { id: 'spool', radius: 1.1 },
     { id: 'square', radius: 1.2, where: 'front' },
   ],
-  routes: ({ round, dock, site }) => {
+  routes: ({ round, dock, front, doors }) => {
     const loop = round(0.64, 9);
     return [
       { id: 'road', width: 1.05, stops: loop, steep: 2 },
       { id: 'ramp', width: 0.8, stops: [dock, loop[0]] },
-      { id: 'lane', width: 0.6, stops: [loop[4], site('picnic')] },
+      ...trailsTo(
+        [front('picnic'), front('spool'), front('square'), ...doors],
+        { off: ['ramp', 'road'] },
+        { width: 0.55 }
+      ),
     ];
   },
   furnish(scene) {
@@ -1013,7 +1066,7 @@ export const toytown: Theme = {
     const { paint, THREE } = kit;
     const road = path('road');
     pave(paint('slate'), path('ramp'), { width: 0.8, lift: 0.035 });
-    pave(paint('slate'), path('lane'), { width: 0.55, lift: 0.035 });
+    paveTrails(scene, paint('trail'), 0.46, 0.035);
     for (const side of [-0.55, 0.55])
       pave(paint('foam'), road, { width: 0.09, side, bed: 1.02, lift: 0.075 });
     pave(paint('slate'), road, { width: 1.02, lift: 0.06 });
@@ -1046,17 +1099,17 @@ export const toytown: Theme = {
     const across: Turn = [0, 0, -Math.PI / 2];
     for (const x of [-0.42, 0.34])
       spool.rod(paint('foam'), [0.85, 0.85, 0.09, 24], x, 0.82, 0, across);
-    spool.rod(paint('accent'), [0.7, 0.7, 0.68, 24], -0.34, 0.82, 0, across);
+    spool.rod(paint('sun'), [0.7, 0.7, 0.68, 24], -0.34, 0.82, 0, across);
     for (const x of [-0.24, -0.06, 0.12]) {
       spool.add(
-        paint('accent'),
+        paint('sun'),
         new THREE.TorusGeometry(0.7, 0.05, 5, 24).rotateY(Math.PI / 2),
         x,
         0.82
       );
     }
     spool.rod(paint('ink'), [0.2, 0.2, 0.9, 12], -0.46, 0.82, 0, across);
-    spool.bar(paint('accent'), 0.06, [0.1, 0.06, 0.72], [0.5, 0.05, 1.15]);
+    spool.bar(paint('sun'), 0.06, [0.1, 0.06, 0.72], [0.5, 0.05, 1.15]);
 
     // The end of the day: a table with a view, and a kite over it.
     const picnic = standOn(to, site('picnic'));
@@ -1107,15 +1160,12 @@ export const campfire: Theme = {
     { id: 'book', radius: 1.7, where: 'front' },
     { id: 'camp', radius: 1.7 },
   ],
-  routes: ({ dock, site, doors }) => [
-    { id: 'walk', width: 0.5, stops: [dock, site('book'), site('fire'), ...doors] },
-    { id: 'path', width: 0.4, stops: [site('fire'), site('camp')] },
-  ],
+  routes: ({ dock, front, doors }) =>
+    trailsTo([front('book'), front('fire'), front('camp'), ...doors], { dock }),
   furnish(scene) {
-    const { kit, to, small, group, site, path, pave, random } = scene;
+    const { kit, to, small, group, site, random } = scene;
     const { THREE, paint } = kit;
-    pave(paint('trail'), path('walk'), { width: 0.42, lift: 0.03 });
-    pave(paint('trail'), path('path'), { width: 0.34, lift: 0.03 });
+    paveTrails(scene, paint('trail'));
 
     const fire = site('fire');
     const ring = standOn(to, fire);
@@ -1134,8 +1184,8 @@ export const campfire: Theme = {
     }
     // A guitar leans on one of them.
     const guitar = ring.at(1.18, 0.2, -0.35, 0.8, 0.42);
-    guitar.rod(paint('accent'), [0.42, 0.42, 0.18, 14], 0, 0.42, -0.09, ACROSS);
-    guitar.rod(paint('accent'), [0.31, 0.31, 0.18, 12], 0, 0.92, -0.09, ACROSS);
+    guitar.rod(paint('wood'), [0.42, 0.42, 0.18, 14], 0, 0.42, -0.09, ACROSS);
+    guitar.rod(paint('wood'), [0.31, 0.31, 0.18, 12], 0, 0.92, -0.09, ACROSS);
     guitar.rod(paint('ink'), [0.14, 0.14, 0.02, 10], 0, 0.76, 0.09, ACROSS);
     guitar.box(paint('bark'), [0.11, 1, 0.07], 0, 0.9, 0.09);
     guitar.box(paint('bark'), [0.18, 0.26, 0.08], 0, 1.86, 0.07);
@@ -1180,12 +1230,12 @@ export const campfire: Theme = {
         0
       );
     for (const side of [-1, 1]) {
-      page(paint('accent'), 1.18, 1.6, 0, side);
+      page(paint('bark'), 1.18, 1.6, 0, side);
       page(paint('foam'), 1.1, 1.5, 0.07, side);
       for (let line = 0; line < 6; line += 1) {
         const long = side < 0 || line < 4 ? 0.8 : 0.5;
         book.add(
-          paint(side < 0 && line === 0 ? 'accent' : 'slate'),
+          paint(side < 0 && line === 0 ? 'red' : 'slate'),
           new THREE.BoxGeometry(long, 0.012, 0.035)
             .translate(side * 0.15 + (side * long) / 2, 0.112, -0.52 + line * 0.2)
             .rotateZ(side * 0.1)
@@ -1243,7 +1293,7 @@ export const campfire: Theme = {
       for (let bloom = 0; bloom < 3; bloom += 1) {
         const [px, pz] = [x + (random() - 0.5) * 0.4, z + (random() - 0.5) * 0.4];
         small.add(
-          paint(random() < 0.75 ? 'accent' : 'sun'),
+          paint(random() < 0.75 ? 'red' : 'sun'),
           new THREE.ConeGeometry(0.06, 0.06, 5).rotateX(Math.PI),
           px,
           y + 0.16,

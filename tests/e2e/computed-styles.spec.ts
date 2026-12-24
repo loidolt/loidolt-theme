@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, stubPresetPreviews, test } from './fixtures';
+import { expect, stubPresetPreviews, test, untilBuilt } from './fixtures';
 
 import { routes as catalogRoutes } from './routes';
 
@@ -242,6 +242,7 @@ async function capture(page: Page, route: string, preset?: string) {
   if (route === '/presets') await stubPresetPreviews(page);
   await page.goto(route);
   await page.waitForLoadState('networkidle');
+  await untilBuilt(page);
   // Font-relative lengths (`ch`, text-sized boxes) are only stable once the web fonts are in.
   await page.evaluate(async () => {
     await document.fonts.ready;
