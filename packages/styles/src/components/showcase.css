@@ -1044,6 +1044,42 @@
   font-family: var(--loidolt-font-display);
   font-size: var(--loidolt-font-size-lg);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .ldt-world__label {
+    animation: ldt-world-name 260ms var(--loidolt-motion-easing);
+  }
+  /* Once the others there have made room. */
+  .ldt-world__label:is([data-edge='left'], [data-edge='right']) {
+    animation-delay: 140ms;
+    animation-fill-mode: backwards;
+  }
+  /* The same under another name, so that going to an edge and leaving it starts it anew. */
+  .ldt-world__label[data-edge='left'] {
+    animation-name: ldt-world-name-left;
+  }
+  .ldt-world__label[data-edge='right'] {
+    animation-name: ldt-world-name-right;
+  }
+}
+@keyframes ldt-world-name {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ldt-world-name-left {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ldt-world-name-right {
+  from {
+    opacity: 0;
+  }
+}
+/* In a column along the edge, out of the way of the islands. */
+.ldt-world__label[data-island]:not([data-quiet]):is([data-edge='left'], [data-edge='right']) {
+  font-size: var(--loidolt-font-size-md);
+}
 .ldt-world__label[data-quiet] {
   background: var(--ldt-water);
   color: var(--ldt-on-water);

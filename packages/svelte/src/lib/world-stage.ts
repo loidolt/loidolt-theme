@@ -53,7 +53,18 @@ import { heavensAt } from './world-heavens.js';
 import { createLamps, createShade } from './world-lamps.js';
 import { arrival, createSky, DAY, nextTime, NOWHERE } from './world-sky.js';
 import { THEMES, TINTS, type SiteWish, type Standing, type Theme } from './world-themes.js';
-import { openingView, panBy, parentOf, whereIs, type Region, type View } from './world-view.js';
+import {
+  edgeOf,
+  inOrder,
+  openingView,
+  panBy,
+  parentOf,
+  stackNames,
+  whereIs,
+  type Box,
+  type Region,
+  type View,
+} from './world-view.js';
 import { buildBuoy, buildDock, buildSock, buildStreamer, type WorldKit } from './world-vehicles.js';
 import { buildCessna, CESSNA } from './world-cessna.js';
 import { createCover, createFall, FAIR, type Weather } from './world-weather.js';
@@ -1736,8 +1747,8 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
-  /** For the last width it was worked out for, because that takes a moment. */
-  let opening: { wide: number; view: View } | null = null;
+  /** Which way it all begins. The same until the page is loaded again, for whoever goes back to it. */
+  const turn = Math.random();
   const goal: View & { field: number } = {
     ...{ x: 0, y: 0, z: 0, ...START, distance: 60 },
     field: FIELD_OF_VIEW,
@@ -1805,13 +1816,12 @@ export async function createWorldStage(
     const phi = START.phi - 0.42 * clamp((1.2 - width / height) / 0.7, 0, 1);
     return frameAll(points, { theta: widestTheta(), phi });
   }
-  /** With more islands than fit at a size that says something: the nearest ones, from the water. */
+  /** With more islands than fit at a size that says something: home, with another one behind it. */
   function openingOf(): View {
     const wide = (HALF * Math.max(120, width - margins.left)) / height;
-    if (opening?.wide !== wide) {
-      opening = { wide, view: openingView(harbours, wide, waters) };
-    }
-    return { ...opening.view, y: Math.max(...homes.map(({ top }) => top)) * 0.6 };
+    // Not so close that moving the view a little would already count as going there.
+    const distance = viewOf(homes[0].island.id).distance * 1.2;
+    return { ...openingView(harbours, { wide, distance, turn }), y: homes[0].top * 0.5 };
   }
   function viewOf(path: string | null): View {
     const home = homes.find(({ island }) => island.id === path?.split('/')[0]);
@@ -2332,10 +2342,23 @@ export async function createWorldStage(
     }
     return size;
   }
-  function letter() {
+  /** Where each name was last, so that it glides to its next place instead of jumping there. */
+  interface Placed {
+    left: number;
+    top: number;
+    /** From where it belongs to where it is. */
+    aside: [number, number];
+    step: number[];
+    edge?: 'left' | 'right';
+    shown: boolean;
+  }
+  const placings = new WeakMap<Element, Placed>();
+  const columns: Record<'left' | 'right', HTMLElement[]> = { left: [], right: [] };
+  function letter(seconds = 0) {
+    const glide = calm ? 1 : smooth(9, seconds);
     // Out there, haze hides islands. Their names then show the way, instead of floating over the sea.
     const seen = driving() ? scene.fog.near + (scene.fog.far - scene.fog.near) * 0.85 : Infinity;
-    const placed = [...margins.taken];
+    const placed: Box[] = [...margins.taken];
     if (vehicle) {
       // Nothing is in the way of what someone steers.
       const { x, y, z } = pilots[vehicle].craft;
@@ -2360,89 +2383,145 @@ export async function createWorldStage(
         else return [];
         const away = spot.distanceTo(camera.position);
         const focused = element === document.activeElement;
-        // Behind the camera, everything comes out upside down.
-        const behind = spot.clone().sub(camera.position).dot(camera.getWorldDirection(facing)) < 0;
+        const last = placings.get(element);
+        facing.copy(spot).applyMatrix4(camera.matrixWorldInverse);
+        const bearing = Math.atan2(facing.x, -facing.z);
+        const behind = facing.z > 0;
         spot.project(camera);
-        const flip = behind ? -1 : 1;
+        const [x, y] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
+        // One that has been at the edge has to be well in view to leave it.
+        const inset = last?.edge ? 28 : 0;
+        const off =
+          behind ||
+          x < inset ||
+          x > width - inset ||
+          y < margins.top + inset ||
+          y > height - margins.bottom - inset;
         return {
           element,
           focused,
+          last,
           // Shown at the edge when it is out of view: the focus, and the way to other islands.
-          kept: focused || element.dataset.keep !== undefined,
-          rank: focused || path === hovered ? 0 : away,
+          pinned: off && (focused || element.dataset.keep !== undefined),
+          // One that made room for another goes on doing so when they are about as far away.
+          rank: focused ? 0 : away * (last?.step.some(Boolean) ? 1.15 : 1),
           hazy: away > seen,
-          behind,
-          x: ((spot.x * flip + 1) / 2) * width,
-          y: behind ? height : ((1 - spot.y) / 2) * height,
+          bearing,
+          off,
+          x,
+          y,
         };
       }
     );
+    // At the edges first. They stand in a column there, which the others keep clear of.
+    const spots = new Map<HTMLElement, { left: number; top: number }>();
+    const edges = new Map<HTMLElement, 'left' | 'right'>();
+    for (const { element, pinned, bearing, last } of entries) {
+      if (pinned) edges.set(element, edgeOf(bearing, last?.edge));
+    }
+    for (const side of ['left', 'right'] as const) {
+      const names = entries
+        .filter(({ element }) => edges.get(element) === side)
+        .map(({ element, bearing }) => {
+          const [w, h] = sizeOf(element);
+          return { name: element, bearing, width: w, height: h };
+        });
+      const ordered = inOrder(names, columns[side]);
+      columns[side] = ordered.map(({ name }) => name);
+      const area = { width, top: margins.top, bottom: height - margins.bottom };
+      const stacked = stackNames(ordered, side, { ...area, taken: margins.taken });
+      for (const { name, width: w, height: h } of ordered) {
+        const at = stacked.get(name);
+        if (!at) continue;
+        spots.set(name, at);
+        placed.push([at.left, at.top, at.left + w, at.top + h]);
+      }
+    }
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.rank - b.rank);
-    for (const { element, focused, kept, x, y, hazy, behind } of entries) {
+    for (const { element, focused, pinned, x, y, hazy, off, last } of entries) {
       const [w, h] = sizeOf(element);
       const edge = 8;
-      let [left, top] = [x - w / 2, y - h];
       const bottom = height - margins.bottom;
-      const off = behind || x < 0 || x > width || y < margins.top || y > bottom;
-      if (hazy && !off) {
-        left = Math.min(width - w - edge, Math.max(edge, left));
-        top = margins.top + edge;
-        for (const box of margins.taken) {
-          const beside = left > box[2] || left + w < box[0];
-          if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
-        }
-      } else if (!off || kept) {
-        left = Math.min(width - w - edge, Math.max(edge, left));
-        top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
-      }
-      const covered = (dx: number, dy: number) =>
-        placed.some(
-          (other) =>
-            left + dx < other[2] + 4 &&
-            left + dx + w > other[0] - 4 &&
-            top + dy < other[3] + 4 &&
-            top + dy + h > other[1] - 4
-        );
-      // Another name in its place: a little to the side or up is still near enough.
-      const fits = ([dx, dy]: number[]) =>
-        !covered(dx, dy) &&
-        left + dx >= edge &&
-        left + dx + w <= width - edge &&
-        top + dy >= margins.top &&
-        top + dy + h <= bottom;
-      // Out of view, it says which way to go: from the edge on that side, and only along it.
-      const pinned = off && kept;
-      if (pinned) left = x < width / 2 ? edge : width - w - edge;
-      const beside = [
-        [0, 0],
-        [0, -h - 5],
-        [w * 0.55, 0],
-        [-w * 0.55, 0],
-        [0, h + 5],
-        [0, -2 * h - 10],
-        [0, 2 * h + 10],
-      ];
-      let aside = beside.find((step) => fits(step) && !(pinned && step[0] !== 0));
-      if (!aside && kept) {
-        // Whoever moves through the names by keyboard always sees the one they are at, and an
-        // island can always be found.
-        const free: number[][] = [];
-        for (let down = margins.top + edge; down + h < bottom; down += 12) {
-          for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
-            free.push([right - left, down - top]);
+      let [left, top] = [x - w / 2, y - h];
+      let step: number[] | undefined = [0, 0];
+      const place = spots.get(element);
+      if (place) {
+        ({ left, top } = place);
+      } else if (pinned) {
+        // No room is left at the edge. Whoever moves through the names by keyboard still sees it.
+        [left, top] = [(width - w) / 2, margins.top + edge];
+        if (!focused) step = undefined;
+      } else {
+        if (hazy && !off) {
+          left = Math.min(width - w - edge, Math.max(edge, left));
+          top = margins.top + edge;
+          for (const box of margins.taken) {
+            const beside = left > box[2] || left + w < box[0];
+            if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
           }
+        } else if (!off) {
+          left = Math.min(width - w - edge, Math.max(edge, left));
+          top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
         }
-        const far = ([dx, dy]: number[]) => Math.hypot(dx * (pinned ? 6 : 1), dy);
-        free.sort((a, b) => far(a) - far(b));
-        aside = free.find(fits);
+        const fits = ([dx, dy]: number[], room = 4) =>
+          left + dx >= edge &&
+          left + dx + w <= width - edge &&
+          top + dy >= margins.top &&
+          top + dy + h <= bottom &&
+          !placed.some(
+            (other) =>
+              left + dx < other[2] + room &&
+              left + dx + w > other[0] - room &&
+              top + dy < other[3] + room &&
+              top + dy + h > other[1] - room
+          );
+        // Another name in its place: a little to the side or up is still near enough. It stays
+        // where it went until there is plenty of room again.
+        const moved = last?.shown && !last.edge && last.step.some(Boolean) ? last.step : null;
+        const beside = [
+          [0, 0],
+          [0, -h - 5],
+          [w * 0.55, 0],
+          [-w * 0.55, 0],
+          [0, h + 5],
+          [0, -2 * h - 10],
+          [0, 2 * h + 10],
+        ];
+        if (!moved || !fits([0, 0], 18)) {
+          step = moved && fits(moved) ? moved : beside.find((each) => fits(each));
+        }
+        if (!step && (focused || (element.dataset.keep !== undefined && !off))) {
+          // An island can always be found.
+          const free: number[][] = [];
+          for (let down = margins.top + edge; down + h < bottom; down += 12) {
+            for (const right of [edge, left, (width - w) / 2, width - w - edge]) {
+              free.push([right - left, down - top]);
+            }
+          }
+          free.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+          step = free.find((each) => fits(each));
+        }
       }
-      if (aside) [left, top] = [left + aside[0], top + aside[1]];
-      const frame: [number, number, number, number] = [left, top, left + w, top + h];
-      const tucked = !focused && ((off && !kept) || !aside);
+      const side = edges.get(element);
+      const tucked = !focused && ((off && !pinned) || !step);
+      const [dx, dy] = step ?? [0, 0];
+      if (!tucked) placed.push([left + dx, top + dy, left + dx + w, top + dy + h]);
+      // Glides there, unless it wasn't in the picture. To and from an edge would be a long way
+      // across the others, so there it fades in instead (see the styles).
+      let aside: [number, number] = [dx, dy];
+      if (last?.shown && !tucked && last.edge === side) {
+        // In view, it goes along with what it names. At the edge, it only goes to its place.
+        const from = side ? [last.left - left, last.top - top] : last.aside;
+        aside = [from[0] + (dx - from[0]) * glide, from[1] + (dy - from[1]) * glide];
+        if (Math.hypot(aside[0] - dx, aside[1] - dy) < 0.5) aside = [dx, dy];
+        else dirty = true;
+      }
+      [left, top] = [left + aside[0], top + aside[1]];
+      placings.set(element, { left, top, aside, step: [dx, dy], edge: side, shown: !tucked });
       element.toggleAttribute('data-tucked', tucked);
       if (hazy && !off) element.dataset.edge = 'ahead';
-      else if (off && kept) element.dataset.edge = x < width / 2 ? 'left' : 'right';
+      else if (side) element.dataset.edge = side;
       else delete element.dataset.edge;
       // A line to what it names, for a name that had to move aside.
       const [toX, toY] = [x - (left + w / 2), y - (top + h / 2)];
@@ -2454,7 +2533,6 @@ export async function createWorldStage(
       element.style.setProperty('--line-y', `${(toY * inside + h / 2).toFixed(1)}px`);
       element.style.setProperty('--line-turn', `${Math.atan2(toY, toX).toFixed(3)}rad`);
       element.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
-      if (!tucked) placed.push(frame);
     }
   }
   const facing = new THREE.Vector3();
@@ -2728,7 +2806,7 @@ export async function createWorldStage(
 
     liven(seconds);
     renderer.render(scene, camera);
-    letter();
+    letter(seconds);
   }
 
   await breathe();

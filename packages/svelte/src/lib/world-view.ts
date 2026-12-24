@@ -74,67 +74,120 @@ export interface Isle {
   radius: number;
 }
 
-/** How high to stand over the water, for each unit to the nearest island. */
-const HEIGHT = 0.165;
+/** How high to stand over the water, for each unit to what is looked at. */
+const HEIGHT = 0.24;
 
 /**
- * Where to look from at first: low over the water, where as many islands as possible are close
- * enough to see what is on them, with others behind. `wide` is how far the picture reaches to one
- * side, for each unit it reaches ahead. The first island is home, which belongs in it.
+ * Where to look from at first: low over the water, close to the first island, which is home. `turn`,
+ * from 0 to 1, chooses what lies behind it. Each of the other islands gets an equal part of that,
+ * so none is in the picture more often than another. `wide` is how far the picture reaches to one
+ * side for each unit it reaches ahead, and `distance` how far from home to stay.
  */
-export function openingView(isles: Isle[], wide: number, lake: Isle): View {
-  const [home] = isles;
-  let most = -Infinity;
-  let best: View = { x: home.x, y: 0, z: home.z, theta: 0, phi: 1.4, distance: home.radius * 12 };
-  const steps = [...Array(25).keys()].map((step) => (step / 12 - 1) * lake.radius * 0.94);
-  const turns = [...Array(60).keys()].map((turn) => (turn / 60) * Math.PI * 2);
-  for (const east of steps) {
-    for (const south of steps) {
-      if (Math.hypot(east, south) > lake.radius * 0.94) continue;
-      const offsets = isles.map((isle) => [isle.x - lake.x - east, isle.z - lake.z - south]);
-      if (offsets.some(([x, z], index) => Math.hypot(x, z) < isles[index].radius * 3.2)) continue;
-      for (const theta of turns) {
-        const [sin, cos] = [Math.sin(theta), Math.cos(theta)];
-        const seen = isles
-          .map((isle, index) => {
-            const [x, z] = offsets[index];
-            const ahead = -(x * sin + z * cos);
-            const reach = Math.max(1, ahead) * wide;
-            return { isle, ahead, at: (x * cos - z * sin) / reach, size: isle.radius / reach };
-          })
-          .filter(({ ahead, at, size }) => ahead > 0 && Math.abs(at) < 1 + size)
-          .sort((a, b) => a.ahead - b.ahead);
-        let [worth, near, clear] = [0, 0, 0];
-        for (const [order, { isle, ahead, at, size }] of seen.entries()) {
-          if (Math.abs(at) + size > 0.9) {
-            // Half of one at the edge only gets in the way.
-            if (size > 0.08) worth -= 0.3;
-            continue;
-          }
-          const nearer = seen.slice(0, order);
-          if (nearer.some((other) => Math.abs(other.at - at) < other.size + size)) continue;
-          // From only in sight, to where its buildings can be told apart.
-          const sharp = Math.min(1, Math.max(0, (isle.radius / ahead - 0.03) / 0.05));
-          worth += sharp + 0.05;
-          if (isle === home) worth += sharp * (0.3 - Math.abs(at) * 0.15);
-          if (sharp <= 0.4) continue;
-          near ||= ahead;
-          clear = ahead;
-        }
-        if (worth <= most || clear === 0) continue;
-        most = worth;
-        // Of the farthest of them, so that the air is clear up to there.
-        const high = near * HEIGHT;
-        best = {
-          x: lake.x + east - sin * clear,
-          y: 0,
-          z: lake.z + south - cos * clear,
-          theta,
-          phi: Math.atan2(clear, high),
-          distance: Math.hypot(clear, high),
-        };
-      }
+export function openingView(
+  [home, ...others]: Isle[],
+  { wide, distance, turn }: { wide: number; distance: number; turn: number }
+): View {
+  const share = turn * Math.max(1, others.length);
+  const other = others[Math.min(others.length - 1, Math.floor(share))];
+  const level = distance / Math.hypot(1, HEIGHT);
+  const view = {
+    ...{ x: home.x, y: 0, z: home.z },
+    ...{ phi: Math.atan2(1, HEIGHT), distance },
+  };
+  if (!other) return { ...view, theta: turn * Math.PI * 2 };
+  const [east, south] = [other.x - home.x, other.z - home.z];
+  const apart = Math.hypot(east, south);
+  // Beside home rather than hidden by it: on the left for one half of its part, or on the right.
+  const side = share % 1 < 0.5 ? -1 : 1;
+  const aside = Math.atan(side * wide * 0.5);
+  // Seen from here, home is at the middle, and this far round it the other one is off to the side.
+  const round = aside + Math.asin(Math.min(1, Math.max(-1, (Math.sin(aside) * level) / apart)));
+  return { ...view, theta: Math.atan2(-east, -south) + round };
+}
+
+/** A name that stands at the edge of the picture, because what it names is out of view. */
+export interface EdgeName<T> {
+  name: T;
+  /** Which way it is from where the camera looks: negative to the left, and at most half a turn. */
+  bearing: number;
+  width: number;
+  height: number;
+}
+
+/** Left, top, right and bottom. */
+export type Box = [left: number, top: number, right: number, bottom: number];
+
+/**
+ * Which edge something out of view belongs to. Straight behind, or straight below, it keeps the
+ * one it had, so that it doesn't go back and forth between the two.
+ */
+export function edgeOf(bearing: number, before?: 'left' | 'right'): 'left' | 'right' {
+  const across = Math.abs(bearing);
+  if (before && (across < 0.08 || across > Math.PI - 0.3)) return before;
+  return bearing < 0 ? 'left' : 'right';
+}
+
+/**
+ * The names at one edge, from the most ahead to the farthest behind. Two that are about as far
+ * round stay in the order that they were in.
+ */
+export function inOrder<T>(names: EdgeName<T>[], before: T[]): EdgeName<T>[] {
+  const place = ({ name }: EdgeName<T>) => {
+    const at = before.indexOf(name);
+    return at < 0 ? before.length : at;
+  };
+  const list = [...names].sort((a, b) => place(a) - place(b));
+  for (let pass = 0; pass < list.length; pass++) {
+    for (let at = 1; at < list.length; at++) {
+      const [upper, lower] = [list[at - 1], list[at]];
+      const fresh = !before.includes(upper.name) || !before.includes(lower.name);
+      const ahead = Math.abs(upper.bearing) - Math.abs(lower.bearing);
+      if (ahead > (fresh ? 0 : 0.12)) [list[at - 1], list[at]] = [lower, upper];
     }
   }
-  return best;
+  return list;
+}
+
+/**
+ * One column of names along an edge, standing on whatever is at the bottom there. Goes on in a
+ * second column when the first is full. Names without room are left out.
+ */
+export function stackNames<T>(
+  names: EdgeName<T>[],
+  side: 'left' | 'right',
+  area: { width: number; top: number; bottom: number; taken: Box[] }
+): Map<T, { left: number; top: number }> {
+  const [edge, gap] = [8, 6];
+  const spots = new Map<T, { left: number; top: number }>();
+  const widest = Math.max(0, ...names.map(({ width }) => width));
+  const tallest = Math.max(1, ...names.map(({ height }) => height));
+  let left = [...names];
+  for (const column of [0, 1]) {
+    const inset = edge + column * (widest + gap);
+    if (inset + widest > area.width / 2 && column > 0) break;
+    const from = side === 'left' ? inset : area.width - inset - widest;
+    const blocks = area.taken
+      .filter((box) => box[0] < from + widest + gap && box[2] > from - gap)
+      .sort((a, b) => a[1] - b[1]);
+    let top = area.top + edge;
+    const gaps: Array<[number, number]> = [];
+    for (const block of blocks) {
+      gaps.push([top, Math.min(block[1], area.bottom) - edge]);
+      top = Math.max(top, block[3] + edge);
+    }
+    gaps.push([top, area.bottom - edge]);
+    gaps.sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
+    const [start, end] = gaps[0];
+    const room = Math.max(0, Math.floor((end - start + gap) / (tallest + gap)));
+    const here = left.slice(0, room);
+    left = left.slice(room);
+    here.reverse().forEach(({ name, width }, index) => {
+      spots.set(name, {
+        left: side === 'left' ? inset : area.width - inset - width,
+        top: end - tallest - index * (tallest + gap),
+      });
+    });
+    if (left.length === 0) break;
+  }
+  return spots;
 }
