@@ -4,6 +4,7 @@ import type { Cover, LandShape } from './world-land.js';
 import type { Joiner } from './world-join.js';
 import type { Step, Waypoint } from './world-paths.js';
 import type { PlaceKit } from './world-places.js';
+import { homestead } from './world-homestead.js';
 import { airfield, campfire, cosmos, plywood, resort, toytown, worksite } from './world-scenery.js';
 
 /** Where something wants to stand. */
@@ -93,16 +94,17 @@ const mix = (one: string, share: number, other: string) =>
 const over = (color: string, share: number, css: string) =>
   `color-mix(in srgb, ${color} ${share}%, ${css})`;
 
-/** Someone's color in the world. Bright, because the light of the day takes some of it. */
+/** Someone's color in the world, as nature has it: lichen, heather, slate and clay. */
 export const TINTS: Record<WorldTint, string> = {
-  teal: '#17918c',
-  purple: '#7d52c7',
-  blue: '#2f74dd',
-  pink: '#e25a9c',
+  teal: '#4a857b',
+  purple: '#7c6493',
+  blue: '#4d7597',
+  pink: '#bd747b',
 };
 
 export const THEMES: Record<WorldTheme, Theme> = {
   village: { room: 0, sites: [], pines: 90 },
+  homestead,
   airfield: {
     ...airfield,
     covers: {
@@ -116,18 +118,18 @@ export const THEMES: Record<WorldTheme, Theme> = {
     ...resort,
     covers: {
       sand: mix('panel-alt', 60, 'sequential-2'),
-      rock: over('#6b5b8c', 24, mix('muted', 78, 'info')),
+      rock: over('#75697f', 24, mix('muted', 78, 'info')),
       grass: mix('series-3', 90, 'series-7'),
-      top: '#f4f6fa',
+      top: '#f1f0ea',
     },
   },
   cosmos: {
     ...cosmos,
     covers: {
       sand: mix('panel-alt', 72, 'info'),
-      rock: over('#33477a', 58, mix('info', 60, 'deep')),
-      grass: over('#8fa6d8', 34, mix('series-3', 45, 'panel-alt')),
-      top: over('#8fa6d8', 48, mix('panel-alt', 80, 'info')),
+      rock: over('#4b5663', 58, mix('info', 60, 'deep')),
+      grass: over('#8d99a0', 34, mix('series-3', 45, 'panel-alt')),
+      top: over('#8d99a0', 48, mix('panel-alt', 80, 'info')),
     },
   },
   worksite: {
@@ -143,10 +145,10 @@ export const THEMES: Record<WorldTheme, Theme> = {
   toytown: {
     ...toytown,
     covers: {
-      sand: '#f3dfae',
+      sand: '#dbc79d',
       rock: mix('sequential-3', 62, 'panel-alt'),
-      grass: '#8cb84a',
-      top: '#a3c95c',
+      grass: '#8b9658',
+      top: '#9ea568',
     },
   },
   campfire: {
