@@ -319,6 +319,8 @@ describe('the helm of IslandWorld', () => {
       altitude: 212,
       climb: 480,
       heading: 7,
+      pitch: 5,
+      roll: -20.4,
       throttle: 1,
       flaps: 0,
       slip: 0,
@@ -330,6 +332,10 @@ describe('the helm of IslandWorld', () => {
     expect(await screen.findByText('Airspeed')).toBeInTheDocument();
     expect(screen.getByText('72')).toBeInTheDocument();
     expect(screen.getByText('210')).toBeInTheDocument();
+    expect(screen.getByText('Banked 20° to the left, nose 5° up')).toBeInTheDocument();
+    expect(screen.queryByText('Climb')).toBeNull();
+    await fireEvent.click(screen.getByRole('switch', { name: 'Real controls' }));
+    expect(await screen.findByText('Climb')).toBeInTheDocument();
     // Without a word about it, it would seem that the controls are broken.
     expect(screen.getByText('Mountains ahead: turning back to the lake.')).toBeInTheDocument();
     stage.reading.mockReturnValue(null);
