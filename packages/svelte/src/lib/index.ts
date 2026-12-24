@@ -1,4 +1,5 @@
 export { default as Accordion } from './components/Accordion.svelte';
+export { default as AdventureBook } from './components/AdventureBook.svelte';
 export { default as ActiveFilterChips } from './components/ActiveFilterChips.svelte';
 export { default as Alert } from './components/Alert.svelte';
 export { default as AlertDialog } from './components/AlertDialog.svelte';
@@ -268,6 +269,8 @@ export type {
   DialogSize,
   DescriptionItem,
   TimelineItem,
+  AdventureChapter,
+  AdventureStamp,
   GameMenuGroup,
   WorldIsland,
   WorldTheme,
@@ -276,6 +279,7 @@ export type {
   WorldItem,
   WorldLocation,
   WorldPlace,
+  WorldTravel,
   WorldVehicle,
   WorldWeather,
   HeadingLevel,

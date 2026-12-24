@@ -120,6 +120,23 @@ const cases: Array<[CaseName, Record<string, unknown>]> = [
   ['Hero', { title: 'Crater Lake', description: 'Birch', media: text('Picture') }],
   ['MediaCard', { href: '/crater', title: 'Crater Lake', media: text('Picture') }],
   [
+    'AdventureBook',
+    {
+      id: 'book',
+      title: 'Adventure book',
+      chapters: [
+        {
+          title: 'Islands',
+          stamps: [
+            { id: 'ann', name: 'Ann', hint: 'Visit', seed: 'ann', earned: '2026-12-24T12:00:00Z' },
+            { id: 'home', name: 'Home', hint: 'Visit', seed: 'home' },
+          ],
+        },
+      ],
+      news: ['ann'],
+    },
+  ],
+  [
     'GameMenu',
     {
       id: 'game-menu',

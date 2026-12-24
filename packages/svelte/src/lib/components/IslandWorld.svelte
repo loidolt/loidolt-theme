@@ -6,6 +6,7 @@
     WorldIsland,
     WorldLocation,
     WorldPlace,
+    WorldTravel,
     WorldVehicle,
     WorldWeather,
   } from '../types.js';
@@ -22,6 +23,7 @@
   import IslandWorldHall from '../internal/IslandWorldHall.svelte';
   import IslandWorldHelm from '../internal/IslandWorldHelm.svelte';
   import IslandWorldTips from '../internal/IslandWorldTips.svelte';
+  import AdventureBookButton from '../internal/AdventureBookButton.svelte';
   import Spinner from './Spinner.svelte';
 
   interface Props extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'title'> {
@@ -62,6 +64,15 @@
     readingOnly?: boolean;
     /** `id` of a `GameMenu`. Shows the button that opens it. */
     menuId?: string;
+    /** `id` of an `AdventureBook`. Shows the button that opens it, next to the one of the menu. */
+    bookId?: string;
+    /**
+     * Called twice a second while someone steers, for whoever keeps a log, and with null when they
+     * leave the helm.
+     */
+    ontravel?: (travel: WorldTravel | null) => void;
+    /** Called when the boat or the plane has docked at an island. */
+    ondock?: (island: string, vehicle: WorldVehicle) => void;
     class?: string;
     ref?: HTMLElement | null;
   }
@@ -82,6 +93,9 @@
     readingKey = '',
     readingOnly = false,
     menuId,
+    bookId,
+    ontravel,
+    ondock,
     class: className,
     ref = $bindable(null),
     ...rest
@@ -253,7 +267,10 @@
       },
       onboard: (next) => vehicles && drive(next),
       onnear: (id) => (near = id),
-      ondock: (id) => go(id),
+      ondock: (id) => {
+        if (vehicle) ondock?.(id, vehicle);
+        go(id);
+      },
       onhover: (next) => (hovered = next),
     })
       .then((next) => {
@@ -536,6 +553,32 @@
     stage?.setWeather(tried === undefined ? readWeather(weather) : WEATHERS[tried].weather);
   });
 
+  /** What a knot is in the world's units a second, and in miles an hour. */
+  const KNOTS = { boat: 0.81, plane: 0.869 };
+  $effect(() => {
+    const [drawn, steered] = [stage, vehicle];
+    if (!drawn || !steered || !driving || !ontravel) return;
+    const ticking = setInterval(() => {
+      const [flown, sailed] = [drawn.reading(), drawn.log()];
+      ontravel?.({
+        vehicle: steered,
+        near,
+        cove: drawn.cove(),
+        speed: flown ? flown.airspeed * KNOTS.plane : Math.abs(sailed?.speed ?? 0) * KNOTS.boat,
+        altitude: flown?.altitude ?? 0,
+        motor: sailed?.motor ?? false,
+        mishap: flown?.mishap ?? false,
+        night: drawn.darkness(),
+        weather:
+          trial.weather === undefined ? readWeather(weather) : WEATHERS[trial.weather].weather,
+      });
+    }, 500);
+    return () => {
+      clearInterval(ticking);
+      ontravel?.(null);
+    };
+  });
+
   /** The time at the location. Only known in the browser: a page can come from a cache. */
   let time = $state('');
   $effect(() => {
@@ -628,6 +671,9 @@
     <button type="button" class="ldt-game-menu-button" popovertarget={menuId}>
       {@render icon('M4 7h16M4 12h16M4 17h16')}<span>Menu</span>
     </button>
+  {/if}
+  {#if bookId}
+    <AdventureBookButton id={bookId} />
   {/if}
 {/snippet}
 
@@ -750,8 +796,10 @@
     }}
     {@attach measure}
   >
-    {#if menuId}
-      <div class="ldt-world__menu" data-covers="menu">{@render menu()}</div>
+    {#if menuId || bookId}
+      <div class="ldt-world__menu" data-both={menuId && bookId ? '' : undefined} data-covers="menu">
+        {@render menu()}
+      </div>
     {/if}
     <div
       class="ldt-world__card"

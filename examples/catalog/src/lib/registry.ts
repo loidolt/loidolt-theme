@@ -1015,6 +1015,19 @@ export const entries: Entry[] = [
     ],
   },
   {
+    slug: 'adventure-book',
+    name: 'AdventureBook',
+    group: 'Media',
+    summary: 'A book of stamps for what someone has found and done, such as in an `IslandWorld`.',
+    notes: [
+      'The app decides what earns a stamp and keeps them: set `earned` on a stamp to an ISO date. `ontravel` and `ondock` of an `IslandWorld` tell how someone gets around.',
+      'Put the `id` of a stamp in `news` when it is earned. A small notice tells of it, never takes the focus, and goes away by itself. Empty `news` in `onnewsend`.',
+      'An `IslandWorld` shows its own button for it: give it the same `id` as `bookId`, and set `trigger={false}` here.',
+      'A stamp with a `seed` shows the contour of that island, as in `Terrain`. Draw the others in the `mark` snippet, such as with an icon.',
+      'Its pages are only made in the browser, once someone opens it. Without scripts there is no button.',
+    ],
+  },
+  {
     slug: 'hero',
     name: 'Hero',
     group: 'Media',
