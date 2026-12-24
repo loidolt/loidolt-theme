@@ -1910,6 +1910,14 @@
     max-width: none;
     margin-inline-start: calc(2 * (2.75rem + var(--loidolt-space-2)));
   }
+  /* Beside two buttons, spelled-out weather would take seven lines. The sky shows it too. */
+  .ldt-world__menu[data-both] ~ .ldt-world__conditions .ldt-world__summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .ldt-world__menu ~ .ldt-world__helm .ldt-world__panel {
     margin-block-start: 0;
   }
