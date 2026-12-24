@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { panBy, parentOf, whereIs, type Region } from '../src/lib/world-view.js';
+import { openingView, panBy, parentOf, whereIs, type Region } from '../src/lib/world-view.js';
 
 const region = (
   path: string,
@@ -74,5 +74,41 @@ describe('panBy', () => {
     const turned = panBy({ ...view, theta: Math.PI / 2 }, 10, 0, 0.1);
     expect(turned.x).toBeCloseTo(0);
     expect(turned.z).toBeCloseTo(1);
+  });
+});
+
+describe('openingView', () => {
+  const lake = { x: 0, z: 0, radius: 240 };
+  const isles = [
+    { x: 0, z: 0, radius: 10 },
+    ...[0, 1, 2, 3, 4, 5, 6].map((index) => ({
+      x: Math.cos(index * 0.9) * 160,
+      z: Math.sin(index * 0.9) * 160,
+      radius: 15,
+    })),
+  ];
+  const seenFrom = (wide: number) => {
+    const view = openingView(isles, wide, lake);
+    const away = view.distance * Math.sin(view.phi);
+    const eye = {
+      x: view.x + Math.sin(view.theta) * away,
+      z: view.z + Math.cos(view.theta) * away,
+    };
+    const sizes = isles.map(({ x, z, radius }) => {
+      const ahead = -((x - eye.x) * Math.sin(view.theta) + (z - eye.z) * Math.cos(view.theta));
+      const across = (x - eye.x) * Math.cos(view.theta) - (z - eye.z) * Math.sin(view.theta);
+      return ahead > 0 && Math.abs(across) + radius < ahead * wide ? radius / ahead : 0;
+    });
+    return { eye, sizes };
+  };
+
+  it('stands on the lake, with home and two others close enough to see what is on them', () => {
+    const { eye, sizes } = seenFrom(0.41);
+    expect(Math.hypot(eye.x, eye.z)).toBeLessThan(lake.radius);
+    expect(sizes[0]).toBeGreaterThan(0.05);
+    expect(sizes.filter((size) => size > 0.05).length).toBeGreaterThanOrEqual(3);
+  });
+  it('still has home in a tall picture', () => {
+    expect(seenFrom(0.17).sizes[0]).toBeGreaterThan(0.05);
   });
 });

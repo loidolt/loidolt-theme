@@ -1718,7 +1718,8 @@ export async function createWorldStage(
 
   // ---------- Camera ----------
   const START = { theta: 0.12, phi: 1.34 };
-  const OPENING = { theta: 0.12, phi: 1.4 };
+  /** For the last width it was worked out for, because that takes a moment. */
+  let opening: { wide: number; view: View } | null = null;
   const goal: View & { field: number } = {
     ...{ x: 0, y: 0, z: 0, ...START, distance: 60 },
     field: FIELD_OF_VIEW,
@@ -1789,9 +1790,10 @@ export async function createWorldStage(
   /** With more islands than fit at a size that says something: the nearest ones, from the water. */
   function openingOf(): View {
     const wide = (HALF * Math.max(120, width - margins.left)) / height;
-    const view = openingView(harbours, { wide, ...OPENING }, waters);
-    const tops = homes.map(({ top }) => top);
-    return { ...view, y: Math.max(...tops) * 0.6 };
+    if (opening?.wide !== wide) {
+      opening = { wide, view: openingView(harbours, wide, waters) };
+    }
+    return { ...opening.view, y: Math.max(...homes.map(({ top }) => top)) * 0.6 };
   }
   function viewOf(path: string | null): View {
     const home = homes.find(({ island }) => island.id === path?.split('/')[0]);

@@ -74,62 +74,67 @@ export interface Isle {
   radius: number;
 }
 
+/** How high to stand over the water, for each unit to the nearest island. */
+const HEIGHT = 0.165;
+
 /**
- * Where to look from at first: low over the water and close enough to the nearest few islands to see
- * what is on them, with others behind. `wide` is how far the picture reaches to one side, for each
- * unit it reaches ahead. The first island is home, which belongs in it.
+ * Where to look from at first: low over the water, where as many islands as possible are close
+ * enough to see what is on them, with others behind. `wide` is how far the picture reaches to one
+ * side, for each unit it reaches ahead. The first island is home, which belongs in it.
  */
-export function openingView(
-  isles: Isle[],
-  { wide, phi, theta: front }: { wide: number; phi: number; theta: number },
-  lake: Isle
-): View {
-  const ground = Math.sin(phi);
-  let best: { view: View; worth: number } | null = null;
-  const home = isles[0];
-  for (const [index, focus] of isles.entries()) {
-    for (let turn = 0; turn < 48; turn++) {
-      const theta = front + (turn / 48) * Math.PI * 2;
-      const [sin, cos] = [Math.sin(theta), Math.cos(theta)];
-      for (const share of [0.28, 0.36, 0.46]) {
-        // So far away that this one takes that share of the picture.
-        const away = focus.radius / wide / share;
-        for (const aside of [-0.6, -0.35, 0, 0.35, 0.6]) {
-          const across = aside * away * wide;
-          const x = focus.x - across * cos;
-          const z = focus.z + across * sin;
-          const eye = { x: x + sin * away, z: z + cos * away };
-          if (Math.hypot(eye.x - lake.x, eye.z - lake.z) > lake.radius * 0.94) continue;
-          if (isles.some((isle) => Math.hypot(isle.x - eye.x, isle.z - eye.z) < isle.radius * 2)) {
+export function openingView(isles: Isle[], wide: number, lake: Isle): View {
+  const [home] = isles;
+  let most = -Infinity;
+  let best: View = { x: home.x, y: 0, z: home.z, theta: 0, phi: 1.4, distance: home.radius * 12 };
+  const steps = [...Array(25).keys()].map((step) => (step / 12 - 1) * lake.radius * 0.94);
+  const turns = [...Array(60).keys()].map((turn) => (turn / 60) * Math.PI * 2);
+  for (const east of steps) {
+    for (const south of steps) {
+      if (Math.hypot(east, south) > lake.radius * 0.94) continue;
+      const offsets = isles.map((isle) => [isle.x - lake.x - east, isle.z - lake.z - south]);
+      if (offsets.some(([x, z], index) => Math.hypot(x, z) < isles[index].radius * 3.2)) continue;
+      for (const theta of turns) {
+        const [sin, cos] = [Math.sin(theta), Math.cos(theta)];
+        const seen = isles
+          .map((isle, index) => {
+            const [x, z] = offsets[index];
+            const ahead = -(x * sin + z * cos);
+            const reach = Math.max(1, ahead) * wide;
+            return { isle, ahead, at: (x * cos - z * sin) / reach, size: isle.radius / reach };
+          })
+          .filter(({ ahead, at, size }) => ahead > 0 && Math.abs(at) < 1 + size)
+          .sort((a, b) => a.ahead - b.ahead);
+        let [worth, near, clear] = [0, 0, 0];
+        for (const [order, { isle, ahead, at, size }] of seen.entries()) {
+          if (Math.abs(at) + size > 0.9) {
+            // Half of one at the edge only gets in the way.
+            if (size > 0.08) worth -= 0.3;
             continue;
           }
-          const seen = isles
-            .map((isle) => {
-              const [offX, offZ] = [isle.x - eye.x, isle.z - eye.z];
-              const ahead = -(offX * sin + offZ * cos);
-              const reach = Math.max(1, ahead) * wide;
-              const at = (offX * cos - offZ * sin) / reach;
-              return { isle, ahead, at, size: isle.radius / reach };
-            })
-            .filter(({ ahead, at, size }) => ahead > 0 && Math.abs(at) < 1 + size)
-            .sort((a, b) => a.ahead - b.ahead);
-          let worth = index === 0 ? 0.12 : 0;
-          for (const [order, { isle, at, size }] of seen.entries()) {
-            const cut = Math.abs(at) + size * 0.9 > 1;
-            const behind = seen
-              .slice(0, order)
-              .some((other) => Math.abs(other.at - at) < (other.size + size) * 1.05);
-            const value = Math.min(size, 0.4) * (order < 3 ? 1 : 0.6) + 0.05;
-            worth += cut ? -0.12 : behind ? 0 : value + (isle === home ? 0.1 : 0);
-          }
-          // Of two that show as much, the one closer to the usual front.
-          worth += cos * Math.cos(front) * 0.01;
-          if (!best || worth > best.worth) {
-            best = { worth, view: { x, y: 0, z, theta, phi, distance: away / ground } };
-          }
+          const nearer = seen.slice(0, order);
+          if (nearer.some((other) => Math.abs(other.at - at) < other.size + size)) continue;
+          // From only in sight, to where its buildings can be told apart.
+          const sharp = Math.min(1, Math.max(0, (isle.radius / ahead - 0.03) / 0.05));
+          worth += sharp + 0.05;
+          if (isle === home) worth += sharp * (0.3 - Math.abs(at) * 0.15);
+          if (sharp <= 0.4) continue;
+          near ||= ahead;
+          clear = ahead;
         }
+        if (worth <= most || clear === 0) continue;
+        most = worth;
+        // Of the farthest of them, so that the air is clear up to there.
+        const high = near * HEIGHT;
+        best = {
+          x: lake.x + east - sin * clear,
+          y: 0,
+          z: lake.z + south - cos * clear,
+          theta,
+          phi: Math.atan2(clear, high),
+          distance: Math.hypot(clear, high),
+        };
       }
     }
   }
-  return best?.view ?? { ...home, y: 0, theta: front, phi, distance: home.radius / wide / 0.4 };
+  return best;
 }

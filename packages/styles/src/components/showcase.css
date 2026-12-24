@@ -1033,7 +1033,7 @@
 }
 
 /* At the helm the instruments come first. They need the room that spelled-out weather takes. */
-@container ldt-world (min-width: 44.01rem) and (max-width: 78rem) {
+@container ldt-world (max-width: 78rem) {
   .ldt-world:has(.ldt-world__helm) .ldt-world__summary {
     position: absolute;
     width: 1px;
@@ -1047,7 +1047,7 @@
     max-width: 17rem;
   }
   .ldt-world .ldt-world__helm {
-    grid-template-rows: 3rem;
+    grid-template-rows: 3rem auto 1fr auto auto;
   }
 }
 
@@ -1067,6 +1067,10 @@
       'grips grips' auto / minmax(0, auto) minmax(17rem, 1fr);
     gap: var(--loidolt-space-2);
   }
+  .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
+    justify-self: end;
+    max-width: 16rem;
+  }
   .ldt-world__panel {
     gap: var(--loidolt-space-1) var(--loidolt-space-3);
   }
@@ -1083,6 +1087,8 @@
     flex-wrap: nowrap;
     justify-self: end;
     justify-content: end;
+    /* The view buttons are far below, so their column is free up here. */
+    margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
   }
 }
 /* The smallest phones, and larger ones with everything zoomed in. */
