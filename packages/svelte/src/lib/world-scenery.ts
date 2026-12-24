@@ -410,7 +410,7 @@ export const resort: Theme = {
       aid.box(paint('red'), [0.012, 0.16, 0.03], 1, 0.34, z);
       aid.add(
         paint('sun'),
-        new THREE.CylinderGeometry(0.045, 0.045, 0.015, 10).rotateZ(Math.PI / 2),
+        new THREE.CylinderGeometry(0.045, 0.045, 0.022, 10).rotateZ(Math.PI / 2),
         1,
         0.31,
         z
@@ -946,7 +946,7 @@ export const plywood: Theme = {
     const bed = standOn(to, laser);
     bed.box(paint('ink'), [2.3, 0.16, 1.8], 0, 0);
     bed.box(paint('wood'), [1.9, 0.05, 1.45], 0, 0.16);
-    for (const x of [-1.08, 1.08]) bed.box(paint('slate'), [0.13, 0.42, 1.8], x, 0.1);
+    for (const x of [-1.08, 1.08]) bed.box(paint('slate'), [0.13, 0.42, 1.82], x, 0.1);
     const cut = new THREE.CylinderGeometry(0.5, 0.5, 0.06, 9).scale(1.2, 1, 0.85);
     bed.add(paint('bark'), cut, -0.1, 0.22);
     bed.add(
@@ -1114,7 +1114,7 @@ export const toytown: Theme = {
     // The end of the day: a table with a view, and a kite over it.
     const picnic = standOn(to, site('picnic'));
     picnic.box(paint('red'), [0.9, 0.05, 0.5], 0, 0.36);
-    for (const x of [-0.3, 0.3]) picnic.box(paint('foam'), [0.1, 0.055, 0.5], x, 0.36);
+    for (const x of [-0.3, 0.3]) picnic.box(paint('foam'), [0.1, 0.06, 0.52], x, 0.355);
     for (const x of [-0.32, 0.32]) {
       picnic.bar(paint('foam'), 0.05, [x, 0, -0.4], [x, 0.38, 0.12]);
       picnic.bar(paint('foam'), 0.05, [x, 0, 0.4], [x, 0.38, -0.12]);
@@ -1297,7 +1297,8 @@ export const campfire: Theme = {
           paint(random() < 0.75 ? 'red' : 'sun'),
           new THREE.ConeGeometry(0.06, 0.06, 5).rotateX(Math.PI),
           px,
-          y + 0.16,
+          // Each at a height of its own, for where two of them meet.
+          y + 0.16 + bloom * 0.012,
           pz
         );
         small.add(paint('leaf'), new THREE.BoxGeometry(0.014, 0.16, 0.014), px, y + 0.07, pz);

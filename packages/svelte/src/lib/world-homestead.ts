@@ -51,7 +51,7 @@ function trailer(kit: PlaceKit, to: Joiner, small: Joiner) {
     [-0.52, 0.6],
     [-0.8, 0.46],
   ];
-  for (const side of [-1, 1]) slab(paint('ink'), range, 0.016, side * (half + 0.006));
+  for (const side of [-1, 1]) slab(paint('ink'), range, 0.016, side * (half + 0.009));
   to.box(paint('slate'), [0.02, 0.34, half * 2 - 0.02], 0.8, 0.44);
 
   const glass = kit.lamp(0xffc878, 0x3b4648);
@@ -88,7 +88,7 @@ function trailer(kit: PlaceKit, to: Joiner, small: Joiner) {
   to.rod(paint('slate'), [0.022, 0.022, 0.42, 6], 1.2, 0, 0);
   to.box(paint('bark'), [0.2, 0.24, 0.46], 0.96, 0.37);
   to.rod(paint('ink'), [0.17, 0.17, 0.1, 12], 0.82, 0.76, 0, [0, 0, -Math.PI / 2]);
-  to.rod(paint('paper'), [0.08, 0.08, 0.11, 8], 0.82, 0.76, 0, [0, 0, -Math.PI / 2]);
+  to.rod(paint('paper'), [0.08, 0.08, 0.1, 8], 0.83, 0.76, 0, [0, 0, -Math.PI / 2]);
 
   // The kitchen under its hatch.
   const back = Math.atan2(0.18, 0.47);
@@ -378,7 +378,13 @@ export const homestead: Theme = {
         small.add(paint('leaf'), new THREE.BoxGeometry(0.014, 0.16, 0.014), px, y + 0.07, pz);
         if (random() < 0.7) {
           const bloom = new THREE.ConeGeometry(0.05, 0.05, 5).rotateX(Math.PI);
-          small.add(paint(random() < 0.7 ? 'paper' : 'sun'), bloom, px, y + 0.16, pz);
+          small.add(
+            paint(random() < 0.7 ? 'paper' : 'sun'),
+            bloom,
+            px,
+            y + 0.16 + stem * 0.012,
+            pz
+          );
         }
       }
     }
