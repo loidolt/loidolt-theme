@@ -18,7 +18,7 @@ import { buildHall } from './world-hall-room.js';
 import { prepareModel } from './world-models.js';
 import { ITEM_SIZE, showItem, type PlaceKit, type PlacePaint } from './world-places.js';
 import { guessQuality } from './world-quality.js';
-import { buildRelief } from './world-relief.js';
+import { buildRelief } from './world-charts.js';
 import { PAINTS, type Margins } from './world-stage.js';
 import { TINTS } from './world-themes.js';
 

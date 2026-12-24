@@ -1,49 +1,111 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createTerrain } from '../src/lib/terrain.js';
 import type { WorldPlace } from '../src/lib/types.js';
+import { cutFromSheets, partsOf } from '../src/lib/world-finish.js';
 import { bake, moving, stillParts } from '../src/lib/world-bake.js';
 import { cutSheets, sheetTop } from '../src/lib/world-land.js';
 import { bedOf, headingAt, pathFinder, PACE, ribbon } from '../src/lib/world-paths.js';
-import { readLoops } from '../src/lib/world-relief.js';
+import {
+  frameOf,
+  landOf,
+  lean,
+  placed,
+  RELIEFS,
+  seatPlaces,
+  UNIT,
+} from '../src/lib/world-relief.js';
 import { findSpots } from '../src/lib/world-stage.js';
 import { THEMES, TINTS } from '../src/lib/world-themes.js';
 import { trailsTo } from '../src/lib/world-trails.js';
 
-const home: Pick<WorldPlace, 'kind' | 'items'>[] = [
-  { kind: 'cabin', items: [{ id: 'a', label: 'A', href: '#' }] },
-  { kind: 'lookout' },
-  { kind: 'post' },
-];
-const layersOf = (seed: string, span: number) =>
-  createTerrain({
-    seed,
-    levels: 7,
-    width: 1000,
-    height: 1000,
-    detail: 48,
-    spread: 0.37,
-  }).layers.map((path) => readLoops(path, span));
+const KINDS = [
+  'cabin',
+  'workshop',
+  'post',
+  'hangar',
+  'station',
+  'garage',
+  'observatory',
+  'lookout',
+] as const satisfies WorldPlace['kind'][];
+const SPAN = 34;
+
+/** Where everything stands on an island of that theme with so many buildings. */
+function settle(name: keyof typeof THEMES, count: number, seed = 'ann', dockAngle = Math.PI * 0.8) {
+  const [theme, relief] = [THEMES[name], RELIEFS[name]];
+  const frame = frameOf(SPAN, dockAngle);
+  const levelAt = landOf(relief, seed, frame, dockAngle);
+  const dock = { x: Math.cos(dockAngle) * 12, z: Math.sin(dockAngle) * 12 };
+  const sites = theme.sites.map(({ at, radius, firm }) => ({
+    radius,
+    firm,
+    near: placed(at, frame),
+  }));
+  const buildings = KINDS.slice(0, count).map((kind) => ({ kind, radius: 1.7 }));
+  const seats = seatPlaces(
+    relief,
+    buildings,
+    sites.map(({ near, radius }) => ({ ...near, radius })),
+    frame,
+    dock,
+    levelAt
+  );
+  const wishes = [...buildings.map((each, at) => ({ ...each, near: seats[at] })), ...sites];
+  const { spots } = findSpots(levelAt, wishes, 0, SPAN, [], theme.land?.settled);
+  return { levelAt, wishes, spots };
+}
 
 describe('the themes', () => {
-  for (const [name, theme] of Object.entries(THEMES)) {
-    it(`${name}: what stands on the island keeps apart`, () => {
-      const span = 26 + theme.room;
+  for (const name of Object.keys(THEMES) as Array<keyof typeof THEMES>) {
+    it(`${name}: what stands on the island keeps apart, on land`, () => {
       for (const seed of ['ann', 'ben', 'cleo']) {
-        const { spots } = findSpots(
-          layersOf(seed, span),
-          [...home, ...theme.sites],
-          0,
-          span,
-          [],
-          theme.land?.settled
-        );
-        expect(spots).toHaveLength(home.length + theme.sites.length);
+        const { levelAt, wishes, spots } = settle(name, 4, seed);
+        expect(spots).toHaveLength(wishes.length);
         for (const [index, spot] of spots.entries()) {
+          expect(levelAt(spot.x, spot.z)).toBeGreaterThan(0);
           for (const other of spots.slice(index + 1)) {
             expect(Math.hypot(spot.x - other.x, spot.z - other.z)).toBeGreaterThan(1.8);
           }
         }
+      }
+    });
+
+    it(`${name}: is in balance, however many buildings it has`, () => {
+      for (let count = 2; count <= 8; count += 1) {
+        for (const dockAngle of [Math.PI * 0.8, Math.PI * 0.2, Math.PI / 2]) {
+          const { wishes, spots } = settle(name, count, 'ann', dockAngle);
+          const loads = spots.map((spot, at) => ({ ...spot, radius: wishes[at].radius }));
+          expect(lean(loads) / (SPAN * UNIT), `${count} buildings`).toBeLessThan(0.25);
+        }
+      }
+    });
+
+    it(`${name}: every road and trail is joined to the dock`, () => {
+      const dock = { x: -12, z: 5 };
+      const doors = [0, 1, 2].map((at) => ({ x: at * 3, z: 1 }));
+      const routes =
+        THEMES[name].routes?.({
+          dock,
+          doors,
+          site: () => ({ x: 1, z: 1 }),
+          at: ([x, z]) => ({ x, z }),
+          front: () => ({ x: 2, z: 2 }),
+          round: (_, points) => Array.from({ length: points }, (_, at) => ({ x: at, z: 0 })),
+        }) ?? [];
+      const joined = new Set(
+        routes.filter(({ stops }) => stops.includes(dock)).map(({ id }) => id)
+      );
+      expect(joined.size).toBeGreaterThan(0);
+      for (let round = 0; round < routes.length; round += 1) {
+        for (const { id, off = [] } of routes) {
+          if (joined.has(id)) off.forEach((other) => joined.add(other));
+          else if (off.some((other) => joined.has(other))) joined.add(id);
+        }
+      }
+      expect(routes.map(({ id }) => id).filter((id) => !joined.has(id))).toEqual([]);
+      for (const [index, { off = [] }] of routes.entries()) {
+        const before = routes.slice(0, index).map(({ id }) => id);
+        expect(before).toEqual(expect.arrayContaining(off));
       }
     });
   }
@@ -118,6 +180,37 @@ describe('cutSheets', () => {
     const { heightAt } = cutSheets(levelAt, 24, 0.7, [flat]);
     expect(heightAt(flat.x, flat.z)).toBeCloseTo(sheetTop(3, 0.7));
     expect(heightAt(20, 20)).toBeLessThan(0);
+  });
+});
+
+describe('things cut from sheets', () => {
+  it('are as large as before, and carry where they were cut', () => {
+    const ball = new THREE.SphereGeometry(1, 12, 8);
+    const cut = cutFromSheets(THREE, ball);
+    cut.computeBoundingBox();
+    const { min, max } = cut.boundingBox;
+    expect(max.y - min.y).toBeCloseTo(2, 0);
+    expect(max.x - min.x).toBeGreaterThan(1.7);
+    expect(cut.attributes.cut.count).toBe(cut.attributes.position.count);
+  });
+});
+
+describe("an island's own models", () => {
+  it('are found by name, at the size of the world', () => {
+    const model = new THREE.Group();
+    const car = new THREE.Mesh(new THREE.BoxGeometry(40, 20, 20), new THREE.MeshBasicMaterial());
+    const { count } = car.geometry.attributes.position;
+    const colors = new Float32Array(count * 3).fill(0.5);
+    car.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    car.name = 'car';
+    model.add(car);
+    const parts = partsOf(THREE, model, 0.025);
+    expect([...parts.keys()]).toEqual(['car']);
+    parts.get('car').computeBoundingBox();
+    const { min, max } = parts.get('car').boundingBox;
+    expect([min.x, max.x, min.y].map((value) => Math.round(value * 100) / 100)).toEqual([
+      -0.5, 0.5, 0,
+    ]);
   });
 });
 

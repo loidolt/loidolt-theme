@@ -41,14 +41,18 @@ export interface Joiner {
   done(shadows?: boolean): any[];
 }
 
-export function joiner(kit: { THREE: any; mesh: any }, parent: any): Joiner {
+export function joiner(
+  kit: { THREE: any; mesh: any; cut?(geometry: any, surface: any): any },
+  parent: any
+): Joiner {
   const { THREE } = kit;
   const heaps = new Map<any, any[]>();
 
   function from(base: any): Joiner {
     const add: Joiner['add'] = (surface, geometry, x = 0, y = 0, z = 0, turn = [0, 0, 0]) => {
-      const loose = geometry.index ? geometry.toNonIndexed() : geometry;
-      if (loose !== geometry) geometry.dispose();
+      const made = kit.cut?.(geometry, surface) ?? geometry;
+      const loose = made.index ? made.toNonIndexed() : made;
+      if (loose !== made) made.dispose();
       const place = new THREE.Matrix4().compose(
         new THREE.Vector3(x, y, z),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)),
@@ -96,7 +100,8 @@ export function joiner(kit: { THREE: any; mesh: any }, parent: any): Joiner {
         const made: any[] = [];
         for (const [surface, parts] of heaps) {
           const joined = new THREE.BufferGeometry();
-          for (const name of ['position', 'normal']) {
+          const cut = parts.every((part) => part.attributes.cut);
+          for (const name of ['position', 'normal', ...(cut ? ['cut'] : [])]) {
             const length = parts.reduce((sum, part) => sum + part.attributes[name].array.length, 0);
             const values = new Float32Array(length);
             let at = 0;

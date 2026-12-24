@@ -120,12 +120,18 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     lid.rod(paint('ink'), [0.09, 0.06, 0.09, 10], 0, 0.42, front + 0.01, ACROSS);
   },
 
-  /** A toy car as big as the roof. */
+  /** A four-wheel drive as big as the roof, or a car of the island's own. */
   garage(kit, { width, lid, yard }) {
     const { paint } = kit;
     flat(kit, lid, width, 'red');
     lid.rod(paint('paper'), [0.98, 0.98, 0.09, 20], 0, 0.15, HALF);
-    smallCar(kit, lid.at(0, 0.24, HALF, -0.35, 1.65), paint('sky'));
+    const own = kit.part?.('ridge');
+    if (own) {
+      own.position.set(0, 0.24, HALF);
+      own.rotation.y = -0.35;
+      own.scale.setScalar(2.1);
+      lid.parent.add(own);
+    } else smallCar(kit, lid.at(0, 0.24, HALF, -0.35, 1.65), paint('sky'));
     // A pump, and a stack of tires.
     const side = width / 2;
     yard.box(paint('stone'), [0.32, 0.5, 0.4], side + 0.22, -0.4, -0.3);

@@ -235,6 +235,8 @@ export interface WorldItem {
   /** Shape of the small relief. Defaults to `id`. */
   seed?: string;
   palette?: 'warm' | 'moss' | 'slate';
+  /** One of its island's `parts` by name, instead of a `shape`. */
+  part?: string;
   /** `id` of the area of its place where it stands. Defaults to the first one. */
   area?: string;
 }
@@ -359,6 +361,11 @@ export interface WorldIsland {
   theme?: WorldTheme;
   /** Replaces the preset's accent on this island. */
   tint?: WorldTint;
+  /**
+   * Address of a GLB file with models of its own to stand around on it, by the names that its
+   * `theme` knows. They are in millimetres, y up, with their colors in their corners.
+   */
+  parts?: string;
   /** Its pages are on another site, so SvelteKit should load them in full. */
   external?: boolean;
   places: WorldPlace[];
