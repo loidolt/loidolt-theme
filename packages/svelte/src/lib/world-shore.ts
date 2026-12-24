@@ -56,12 +56,33 @@ function spread(line: Float64Array, count: number, out: Float64Array, hull: Int3
 }
 
 /** Maps a square of the world: for each cell, how far it is from land and which way that lies. */
-export function shoreMap(
+export function shoreMap(...survey: Parameters<typeof mapShores>): Shores {
+  const steps = mapShores(...survey);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same, but `breathe` can pause it, because a large map takes a while. */
+export async function shoreMapInSteps(
+  breathe: () => Promise<void>,
+  ...survey: Parameters<typeof mapShores>
+): Promise<Shores> {
+  const steps = mapShores(...survey);
+  let step = steps.next();
+  while (!step.done) {
+    await breathe();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+function* mapShores(
   land: (x: number, z: number) => boolean,
   middle: { x: number; z: number },
   size: number,
   cells = 384
-): Shores {
+): Generator<void, Shores> {
   const cell = size / cells;
   const count = cells * cells;
   const dry = new Uint8Array(count);
@@ -73,6 +94,7 @@ export function shoreMap(
       dry[at] = Number(land(middle.x + (column + 0.5) * cell - size / 2, z));
       far[at] = dry[at] ? 0 : 1e9;
     }
+    yield;
   }
   const [line, out] = [new Float64Array(cells), new Float64Array(cells)];
   const hull = new Int32Array(cells);
@@ -80,11 +102,13 @@ export function shoreMap(
     for (let row = 0; row < cells; row += 1) line[row] = far[row * cells + column];
     spread(line, cells, out, hull);
     for (let row = 0; row < cells; row += 1) far[row * cells + column] = out[row];
+    yield;
   }
   for (let row = 0; row < cells; row += 1) {
     line.set(far.subarray(row * cells, (row + 1) * cells));
     spread(line, cells, out, hull);
     far.set(out, row * cells);
+    yield;
   }
   for (let at = 0; at < count; at += 1) {
     far[at] = far[at] > 1e8 ? OPEN : Math.sqrt(far[at]) * cell;
@@ -104,6 +128,7 @@ export function shoreMap(
       pixels[at * 4 + 1] = 127.5 + (alongX / length) * 127;
       pixels[at * 4 + 2] = 127.5 + (alongZ / length) * 127;
     }
+    yield;
   }
 
   let turns = 0;
