@@ -279,11 +279,11 @@
       <span class="ldt-world__keys"
         >{#if real}
           W and S are the throttle, A and D extra rudder, F and Shift+F the flaps. The arrow keys
-          are the yoke: up is nose down.
+          are the yoke: down raises the nose, up lowers it.
         {:else if vehicle === 'plane'}
           W and S set the power, and it stays there: a little taxis, a lot takes off, none lands.
-          The arrow keys steer, climb and sink. On takeoff the propeller pulls to the left: hold a
-          little right.
+          The arrow keys are the yoke: left and right turn, down raises the nose, up lowers it. On
+          takeoff the propeller pulls to the left: hold a little right.
         {:else}
           A and D steer. W fills the sails, S lets them loose to slow down. M switches to the motor.
         {/if}
@@ -291,7 +291,8 @@
       >
       {#if vehicle === 'plane' && !real}
         <span class="ldt-world__touch"
-          >Slide the power up: a little taxis, a lot takes off. Slide it down to land.</span
+          >Slide the power up: a little taxis, a lot takes off. Slide it down to land. On the stick,
+          down raises the nose and up lowers it.</span
         >
       {:else if vehicle === 'boat' && !motor}
         <span class="ldt-world__touch"
