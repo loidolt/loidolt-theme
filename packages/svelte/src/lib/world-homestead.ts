@@ -215,6 +215,7 @@ function campsite(scene: Scene, camp: Standing) {
   kit.glow(group, fx, camp.y + 0.45, fz, 1.3, 3.8);
   const mouth = new THREE.Object3D();
   mouth.position.set(fx, camp.y + 0.6, fz);
+  mouth.userData.fire = true;
   group.add(mouth);
   kit.mouths.push(mouth);
 
