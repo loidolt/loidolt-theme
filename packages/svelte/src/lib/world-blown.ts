@@ -1,6 +1,7 @@
 /** What the wind moves by itself: trees, cloth and smoke. All of it happens on the graphics chip. */
 
 import type { Quality } from './world-quality.js';
+import { breeze } from './world-sail.js';
 import { WIND, type WorldWind } from './world-wind.js';
 
 /** Adds the wind to one of three's own materials, moving `transformed`. */
@@ -230,6 +231,181 @@ export function createMist(THREE: any, wind: WorldWind, quality: Quality) {
     },
     setQuality(next: Quality) {
       geometry.instanceCount = BANKS[next];
+    },
+  };
+}
+
+/** Side of the square around the boat that has streaks in it, and how far one runs before it is gone. */
+const AROUND = 28;
+const RUN = 24;
+/** Pieces of a streak, and how many streaks there are at the most. */
+const PIECES = 14;
+const STREAKS: Record<Quality, number> = { low: 30, medium: 44, high: 60 };
+/** Units a streak goes in a second for each metre per second, on the scale that the boat sails by. */
+const HURRY = 1.7;
+/** After this many runs a streak comes back to where it began. */
+const ROUNDS = 64;
+
+/** How much there is to see of a wind that the boat feels, 0–1: from a light breeze to a storm. */
+export const windiness = (felt: number) => Math.min(1, Math.max(0, (felt - 3.8) / 7.2));
+
+/**
+ * The wind itself, for whoever sails: pale streaks over the water around the boat, that run the
+ * way it blows. More wind makes them more, longer and faster, and a gust brightens those in it.
+ */
+export function createStreaks(THREE: any, wind: WorldWind, quality: Quality, calm = false) {
+  let most = STREAKS[quality];
+  const uniforms = {
+    ...wind.uniforms,
+    boat: { value: new THREE.Vector2() },
+    tint: { value: new THREE.Color() },
+    sight: { value: new THREE.Vector2(1, 2) },
+    strength: { value: 0 },
+    /** Runs since the start, how long a streak is, how many show, and whether they stand still. */
+    runs: { value: 0 },
+    extent: { value: 5 },
+    many: { value: 0 },
+    still: { value: calm ? 1 : 0 },
+  };
+  const geometry = new THREE.InstancedBufferGeometry();
+  const points: number[] = [];
+  const index: number[] = [];
+  for (let piece = 0; piece <= PIECES; piece += 1) {
+    points.push(piece / PIECES, -1, 0, piece / PIECES, 1, 0);
+    const at = piece * 2;
+    if (piece < PIECES) index.push(at, at + 2, at + 1, at + 1, at + 2, at + 3);
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setIndex(index);
+  // Spread evenly, so that a few of them never leave one side of the boat empty.
+  const spread = [0.7549, 0.5698, 0.6181, 0.4142];
+  geometry.setAttribute(
+    'seed',
+    new THREE.InstancedBufferAttribute(
+      new Float32Array(
+        Array.from({ length: STREAKS.high }, (_, streak) =>
+          spread.map((step) => ((streak + 1) * step) % 1)
+        ).flat()
+      ),
+      4
+    )
+  );
+  geometry.setAttribute(
+    'order',
+    new THREE.InstancedBufferAttribute(
+      new Float32Array(Array.from({ length: STREAKS.high }, (_, streak) => streak)),
+      1
+    )
+  );
+  geometry.instanceCount = 0;
+  const streaks = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        attribute vec4 seed;
+        attribute float order;
+        uniform vec2 boat, sight;
+        uniform float runs, extent, many, still;
+        varying float thick, across;
+        ${WIND}
+        // A slow bend, which stays where it is while the streak runs along it.
+        vec3 lineAt(float along, vec3 from, vec2 side) {
+          float bend = sin(along * 0.5 + seed.x * 40.0) * 0.6;
+          float lift = sin(along * 0.42 + seed.y * 40.0) * 0.34;
+          return from + vec3(windFlow.x * along + side.x * bend, lift, windFlow.y * along + side.y * bend);
+        }
+        void main() {
+          across = position.y;
+          float turn = runs + seed.z;
+          float age = mix(fract(turn), 0.35 + seed.z * 0.3, still);
+          float round = mod(floor(turn), ${ROUNDS.toFixed(1)}) * (1.0 - still);
+          vec2 cell = fract(seed.xy + round * vec2(0.3819, 0.2360)) * ${AROUND.toFixed(1)};
+          vec2 side = vec2(-windFlow.y, windFlow.x);
+          // Laid out from the middle of its run, so that as many start upwind as end downwind.
+          vec2 place = mod(cell - boat, ${AROUND.toFixed(1)}) - ${(AROUND / 2).toFixed(1)};
+          vec3 from = vec3(place.x + boat.x, 0.9 + seed.w * seed.w * 4.2, place.y + boat.y);
+          float along = (age - 0.5) * ${RUN.toFixed(1)} + (position.x - 0.5) * extent;
+          vec3 at = lineAt(along, from, side);
+          vec3 next = lineAt(along + 0.2, from, side);
+          vec4 seen = viewMatrix * vec4(at, 1.0);
+          vec4 ahead = viewMatrix * vec4(next, 1.0);
+          gl_Position = projectionMatrix * seen;
+          vec4 to = projectionMatrix * ahead;
+          float wide = projectionMatrix[1][1] / projectionMatrix[0][0];
+          vec2 way = to.xy / to.w - gl_Position.xy / gl_Position.w;
+          way.x *= wide;
+          way = normalize(way + vec2(1e-5, 0.0));
+          // Thin behind and full in front, which says which way it goes even when it stands still.
+          float body = pow(position.x, 1.3) * (1.0 - smoothstep(0.9, 1.0, position.x) * 0.75);
+          float thin = max(0.055 * projectionMatrix[1][1] / gl_Position.w, 0.0028) * (0.35 + 0.65 * body);
+          vec2 off = vec2(-way.y, way.x) * position.y * thin;
+          gl_Position.xy += vec2(off.x / wide, off.y) * gl_Position.w;
+          float gust = windFlow.w > 0.0 ? gustAt(at.xz) : 0.0;
+          thick = body * mix(0.6, 1.0, gust)
+            * smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(0.75, 1.0, age))
+            * (1.0 - smoothstep(${(AROUND * 0.36).toFixed(1)}, ${(AROUND * 0.5).toFixed(1)}, max(abs(place.x), abs(place.y))))
+            * clamp(many - order, 0.0, 1.0)
+            // Gone before it comes too close to the eye, and where the haze begins to hide things.
+            * smoothstep(2.5, 6.0, -seen.z) * (1.0 - smoothstep(sight.x, sight.y, -seen.z));
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 tint;
+        uniform float strength;
+        varying float thick, across;
+        void main() {
+          gl_FragColor = vec4(tint, thick * strength * (1.0 - across * across));
+          #include <colorspace_fragment>
+        }`,
+    })
+  );
+  streaks.frustumCulled = false;
+  streaks.renderOrder = 2;
+  streaks.raycast = () => {};
+  streaks.visible = false;
+  return {
+    streaks,
+    /** `shown` while someone is at the helm. They come and go within a second. */
+    update(
+      seconds: number,
+      shown: boolean,
+      boat: { x: number; z: number },
+      light: { horizon: any; air: any },
+      fog: { near: number; far: number }
+    ) {
+      const { strength, runs, extent, many } = uniforms;
+      const goal = shown ? 0.85 : 0;
+      strength.value = calm
+        ? goal
+        : strength.value +
+          Math.sign(goal - strength.value) * Math.min(seconds, Math.abs(goal - strength.value));
+      streaks.visible = strength.value > 0;
+      if (!streaks.visible) return;
+      const air = wind.airAt(boat.x, boat.z);
+      const felt = breeze(Math.hypot(air.x, air.z));
+      const much = windiness(felt);
+      if (!calm) runs.value = (runs.value + (felt * HURRY * seconds) / RUN) % ROUNDS;
+      // Gusts come and go at once, but the streaks take a moment to follow.
+      const share = calm ? 1 : 1 - Math.exp(-seconds / 0.8);
+      extent.value += (5 + much * 6 - extent.value) * share;
+      many.value += (most * (0.5 + much * 0.5) - many.value) * share;
+      geometry.instanceCount = Math.min(most, Math.ceil(many.value));
+      uniforms.boat.value.set(boat.x, boat.z);
+      uniforms.tint.value.copy(light.horizon).lerp(light.air, 0.3).multiplyScalar(1.6);
+      // Never as dark as the water at night or under a storm.
+      const { tint } = uniforms;
+      tint.value.setRGB(tint.value.r + 0.12, tint.value.g + 0.15, tint.value.b + 0.17);
+      uniforms.sight.value.set(fog.near, fog.far);
+    },
+    setQuality(next: Quality) {
+      most = STREAKS[next];
+    },
+    setCalm(next: boolean) {
+      calm = next;
+      uniforms.still.value = next ? 1 : 0;
     },
   };
 }

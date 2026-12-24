@@ -53,7 +53,7 @@ describe('the easy plane', () => {
 
   it('comes round without losing height or its wing', () => {
     const pilot = plane();
-    fly(pilot, 14, { turn: 0, push: 1, throttle: 0.75 });
+    fly(pilot, 14, { turn: 0, push: -1, throttle: 0.75 });
     fly(pilot, 5, still);
     const { y, heading } = pilot.craft;
     fly(pilot, 10, { turn: 1, push: 0 }, 60, () => {
@@ -66,7 +66,7 @@ describe('the easy plane', () => {
   it('lands softly when held down without power, and comes to a stop', () => {
     const pilot = plane();
     pilot.place({ x: 60, z: 80, y: 8, heading: 0, speed: 10 * PACE });
-    fly(pilot, 30, { turn: 0, push: -1, throttle: 0 });
+    fly(pilot, 30, { turn: 0, push: 1, throttle: 0 });
     expect(pilot.reading!().afloat).toBe(true);
     expect(pilot.craft.speed).toBeLessThan(1.5);
     expect(pilot.reading!().mishap).toBe(false);
@@ -118,7 +118,7 @@ describe('the easy plane', () => {
         heading: around + Math.PI + ((index % 5) - 2) * 0.1,
         speed: 10 * PACE,
       });
-      const push = index % 2 ? -1 : 0;
+      const push = index % 2 ? 1 : 0;
       fly(
         pilot,
         14,
@@ -136,10 +136,10 @@ describe('the easy plane', () => {
   it('takes off and lands in a storm', () => {
     let gust = 0;
     const pilot = plane(() => ({ x: 9, y: Math.sin((gust += 0.05)) * 2, z: 12 }));
-    fly(pilot, 14, { turn: 0, push: 1, throttle: 0.75 });
+    fly(pilot, 14, { turn: 0, push: -1, throttle: 0.75 });
     expect(pilot.craft.y).toBeGreaterThan(3);
     pilot.place({ x: 160, z: 60 });
-    fly(pilot, 40, { turn: 0, push: -1, throttle: 0 });
+    fly(pilot, 40, { turn: 0, push: 1, throttle: 0 });
     expect(pilot.reading!().afloat).toBe(true);
     expect(pilot.reading!().mishap).toBe(false);
   });
@@ -167,12 +167,13 @@ describe('the real plane', () => {
     expect(altitude).toBeGreaterThan(80);
   });
 
-  it('climbs when pulled and sinks when pushed', () => {
+  it.each([true, false])('climbs when pulled and sinks when pushed (real: %s)', (real) => {
     for (const push of [-1, 1]) {
       const pilot = plane();
       pilot.place({ x: 60, z: 90, y: 40, heading: 0, speed: 13 * PACE });
-      fly(pilot, 1.5, real({ throttle: 0.6, push }));
+      fly(pilot, 1.5, { turn: 0, throttle: 0.6, push, real });
       expect(Math.sign(pilot.reading!().climb)).toBe(-push);
+      expect(Math.sign(pilot.craft.surfaces!.elevator)).toBe(-push);
     }
   });
 
@@ -266,7 +267,7 @@ it('shows where its moving parts are', () => {
   fly(pilot, 0.3, { ...still, turn: 1, throttle: 0.75 });
   expect(pilot.craft.surfaces!.aileron).toBeGreaterThan(0.3);
   expect(pilot.craft.surfaces!.rudder).toBeGreaterThan(0.3);
-  fly(pilot, 0.3, { ...still, push: 1 });
+  fly(pilot, 0.3, { ...still, push: -1 });
   expect(pilot.craft.surfaces!.elevator).toBeGreaterThan(0.5);
   let flaps = 0;
   fly(pilot, 12, { ...still, throttle: 0 }, 60, () => {
@@ -329,7 +330,7 @@ it('stays on the water under power while down is held, and flies off once it is 
   const pilot = plane();
   pilot.place({ x: 60, z: 80, y: 6, heading: 0, speed: 9 * PACE });
   let hardest = 0;
-  fly(pilot, 9, { turn: 0, push: -1, throttle: 0.7 }, 60, () => {
+  fly(pilot, 9, { turn: 0, push: 1, throttle: 0.7 }, 60, () => {
     hardest = Math.max(hardest, pilot.craft.slam ?? 0);
   });
   expect(pilot.craft.y).toBeLessThan(0.4);
@@ -346,10 +347,10 @@ it('keeps the power where it was set, and trades height and speed for it', () =>
   expect(pilot.reading!().throttle).toBeCloseTo(0.7);
   const level = { pitch: pilot.craft.pitch!, y: pilot.craft.y, speed: pilot.reading!().airspeed };
   // Pulling costs speed.
-  fly(pilot, 3, { turn: 0, push: 1 });
+  fly(pilot, 3, { turn: 0, push: -1 });
   expect(pilot.reading!().airspeed).toBeLessThan(level.speed - 4);
   const slow = pilot.reading!().airspeed;
-  fly(pilot, 2, { turn: 0, push: -1 });
+  fly(pilot, 2, { turn: 0, push: 1 });
   expect(pilot.reading!().airspeed).toBeGreaterThan(slow + 4);
   fly(pilot, 5, still);
   // Without power the nose goes down, and it glides.
@@ -361,8 +362,8 @@ it('keeps the power where it was set, and trades height and speed for it', () =>
 });
 
 it.each([
-  ['a climb', { turn: 0, push: 1 }],
-  ['a descent', { turn: 0, push: -1 }],
+  ['a climb', { turn: 0, push: -1 }],
+  ['a descent', { turn: 0, push: 1 }],
   ['a turn', { turn: 1, push: 0 }],
 ])('levels off after %s without its nose swinging', (_, helm) => {
   const pilot = plane();
