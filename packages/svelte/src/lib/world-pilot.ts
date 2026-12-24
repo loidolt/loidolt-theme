@@ -120,6 +120,10 @@ export interface PlaneReading {
   climb: number;
   /** Degrees; 0 is away from the viewer, 90 to the right. */
   heading: number;
+  /** Degrees, positive with the nose up. */
+  pitch: number;
+  /** Degrees, positive with the right wing down. */
+  roll: number;
   /** 0 to 1. */
   throttle: number;
   /** 0 to 1. */

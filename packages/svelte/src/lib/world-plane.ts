@@ -777,6 +777,8 @@ export function createPlanePilot(
         altitude: craft.y * METRES * 3.281,
         climb: climbing * 196.85,
         heading: ((degrees % 360) + 360) % 360,
+        pitch: ((craft.pitch ?? 0) * 180) / Math.PI,
+        roll: ((craft.roll ?? 0) * 180) / Math.PI,
         throttle: stale ? (craft.throttle ?? 0) : lever,
         flaps: controls.flaps,
         slip: stale ? 0 : clamp(flight.slip * 5, -1, 1),

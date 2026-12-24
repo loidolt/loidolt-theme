@@ -5,6 +5,7 @@
   import type { WorldStage } from '../world-stage.js';
   import Button from '../components/Button.svelte';
   import Switch from '../components/Switch.svelte';
+  import Instruments from './Instruments.svelte';
 
   /** What someone steers with: the keys, or a stick and a lever under their thumbs. */
   interface Props {
@@ -382,24 +383,9 @@
   {:else}
     <div class="ldt-world__panel" data-covers="panel">
       {#if reading}
-        <dl>
-          {@render dial('Airspeed', Math.round(reading.airspeed), 'mph')}
-          {@render dial('Altitude', Math.round(reading.altitude / 10) * 10, 'ft')}
-          {@render dial('Power', Math.round(power * 100), '%')}
-          {#if real}
-            {@render dial('Climb', Math.round(reading.climb / 50) * 50, 'ft/min')}
-            {@render dial(
-              'Heading',
-              String(Math.round(reading.heading) % 360).padStart(3, '0'),
-              '°'
-            )}
-          {/if}
-        </dl>
+        <Instruments {reading} {power} marks={{ flies: FLIES, lands: LANDS }} full={real} />
       {/if}
       {#if real}
-        <span class="ldt-world__ball" aria-hidden="true" style:--x={reading?.slip ?? 0}
-          ><span></span></span
-        >
         <Button size="sm" variant="ghost" onclick={() => setFlaps((flaps + 1) % FLAPS.length)}
           >Flaps: {FLAPS[flaps]}</Button
         >
