@@ -5,7 +5,7 @@ import { colorSchemeOf, normalizeColor } from './token-colors.svelte.js';
 import type { WorldIsland, WorldItem, WorldLocation, WorldPlace, WorldVehicle } from './types.js';
 import { BOAT } from './world-boat.js';
 import { BOW_LAMP, buildSailboat, letThrough, MASTHEAD } from './world-sailboat.js';
-import { cloth, createMist, createSmoke, stream, sway } from './world-blown.js';
+import { cloth, createMist, createSmoke, createStreaks, stream, sway } from './world-blown.js';
 import { joiner } from './world-join.js';
 import {
   buildPine,
@@ -1371,6 +1371,8 @@ export async function createWorldStage(
   const mist = createMist(THREE, wind, quality);
   mist.mist.visible = !calm;
   scene.add(mist.mist);
+  const streaks = createStreaks(THREE, wind, quality, calm);
+  scene.add(streaks.streaks);
 
   // Gulls.
   const wing = new THREE.BufferGeometry();
@@ -2652,6 +2654,8 @@ export async function createWorldStage(
     catchWind();
     smoke.update(sky.now, renderer.domElement.height);
     mist.update(sky.now, weather.fog, wind.now.speed, camera.position);
+    const sailing = vehicle === 'boat' && driving();
+    streaks.update(seconds, sailing, pilots.boat.craft, sky.now, scene.fog);
     if (vehicle === 'plane') {
       const { x, z, heading } = pilots.plane.craft;
       const { x: ahead, y, slope } = CESSNA.lights;
@@ -2684,6 +2688,7 @@ export async function createWorldStage(
     sea.setQuality(quality);
     shore.setQuality(quality);
     mist.setQuality(quality);
+    streaks.setQuality(quality);
     const size = quality === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.setScalar(size);
@@ -2931,6 +2936,7 @@ export async function createWorldStage(
       calm = next;
       wind.setCalm(next);
       sea.setCalm(next);
+      streaks.setCalm(next);
       // Whatever began still has none of these yet.
       if (!next) mist.mist.visible = true;
       dirty = true;
