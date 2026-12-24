@@ -79,7 +79,7 @@ function archery(kit: PlaceKit, to: Joiner) {
   to.bar(paint('bark'), 0.045, [-0.42, 0, 0], [-0.1, 0.98, 0]);
   for (const [index, wide] of [0.4, 0.3, 0.2, 0.09].entries()) {
     const color = (['paper', 'slate', 'red', 'sun'] as const)[index];
-    to.rod(paint(color), [wide, wide, 0.09 + index * 0.008, 20], -0.04, 0.58, 0, lean);
+    to.rod(paint(color), [wide, wide, 0.09, 20], -0.04 + index * 0.01, 0.58, 0, lean);
   }
   for (const [y, z] of [
     [0.6, 0.05],
@@ -186,7 +186,7 @@ function router({ kit, to, group, move }: Scene, spot: Standing, x: number, z: n
   const bridge = moving(new THREE.Group());
   table.add(bridge);
   const frame = joiner(kit, bridge);
-  for (const pz of [-0.4, 0.4]) frame.box(paint('ink'), [0.12, 0.42, 0.05], 0, 0.5, pz);
+  for (const pz of [-0.4, 0.4]) frame.box(paint('ink'), [0.12, 0.42, 0.06], 0, 0.5, pz);
   frame.box(paint('ink'), [0.1, 0.12, 0.84], 0, 0.82);
   frame.done(false);
   const head = new THREE.Group();
