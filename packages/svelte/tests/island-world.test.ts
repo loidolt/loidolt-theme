@@ -118,6 +118,17 @@ describe('IslandWorld without 3D', () => {
     ]);
   });
 
+  it('has the shortcut on the view of all islands only', async () => {
+    const shortcut = { href: '/projects', label: 'See all projects' };
+    const { rerender } = render(IslandWorld, { ...props, shortcut });
+    expect(screen.getByRole('link', { name: 'See all projects' })).toHaveAttribute(
+      'href',
+      '/projects'
+    );
+    await rerender({ visiting: 'ann' });
+    expect(screen.queryByRole('link', { name: 'See all projects' })).toBeNull();
+  });
+
   it('shows what is around something unknown', async () => {
     const { rerender } = render(IslandWorld, { ...props, visiting: 'nobody' });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Family');
