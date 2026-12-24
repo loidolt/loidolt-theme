@@ -45,6 +45,7 @@ import { createCommands } from '../src/lib/commands.svelte.js';
 import Drawer from '../src/lib/components/Drawer.svelte';
 import DropdownMenu from '../src/lib/components/DropdownMenu.svelte';
 import EmptyState from '../src/lib/components/EmptyState.svelte';
+import AdventureBook from '../src/lib/components/AdventureBook.svelte';
 import GameMenu from '../src/lib/components/GameMenu.svelte';
 import Hero from '../src/lib/components/Hero.svelte';
 import MediaCard from '../src/lib/components/MediaCard.svelte';
@@ -369,6 +370,24 @@ const cases: Array<[string, Parameters<typeof render>[0], Record<string, unknown
       meta: 'Wood',
       media: text('<img src="a.jpg" alt="" />'),
       headingLevel: 2,
+    },
+  ],
+  [
+    'AdventureBook',
+    AdventureBook,
+    {
+      id: 'book',
+      title: 'Adventure book',
+      chapters: [
+        {
+          title: 'Islands',
+          stamps: [
+            { id: 'ann', name: 'Ann', hint: 'Visit', seed: 'ann', earned: '2026-12-24T12:00:00Z' },
+            { id: 'home', name: 'Home', hint: 'Visit', seed: 'home' },
+          ],
+        },
+      ],
+      news: ['ann'],
     },
   ],
   [

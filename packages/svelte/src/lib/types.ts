@@ -376,3 +376,42 @@ export interface WorldWeather {
 
 /** What someone can steer between the islands of an `IslandWorld`. */
 export type WorldVehicle = 'boat' | 'plane';
+
+/** How it goes for someone who steers a boat or a plane in an `IslandWorld`. */
+export interface WorldTravel {
+  vehicle: WorldVehicle;
+  /** The island whose dock is close. */
+  near: string | null;
+  /** In knots. */
+  speed: number;
+  /** Feet over the water. */
+  altitude: number;
+  /** The boat goes by its engine. */
+  motor: boolean;
+  /** The plane has just crashed, and is back at a dock. */
+  mishap: boolean;
+  /** 0 by day, 1 in the dead of night. */
+  night: number;
+  /** The weather it goes through, also one that someone only tries out. */
+  weather: Required<Omit<WorldWeather, 'summary' | 'source'>>;
+}
+
+/** Something to do or to find, and the stamp for it in an `AdventureBook`. */
+export interface AdventureStamp {
+  id: string;
+  name: string;
+  /** How to get it, such as "Take off in the Cessna". Shown until it is there. */
+  hint: string;
+  /** When someone got it, as an ISO date. */
+  earned?: string;
+  /** Draws the contour of this island, as in `Terrain`. Without it, `mark` draws what is on it. */
+  seed?: string;
+  /** Color of its ink. */
+  tint?: WorldTint;
+}
+
+/** One page of an `AdventureBook`. */
+export interface AdventureChapter {
+  title: string;
+  stamps: AdventureStamp[];
+}

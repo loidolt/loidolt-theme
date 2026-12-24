@@ -123,6 +123,8 @@ export interface WorldStage {
   reading(): PlaneReading | null;
   /** What there is to know at the helm of the boat. */
   log(): BoatReading | null;
+  /** How dark it is, from 0 by day to 1 in the dead of night. */
+  darkness(): number;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -2978,6 +2980,7 @@ export async function createWorldStage(
     },
     reading: () => (vehicle === 'plane' ? (pilots.plane.reading?.() ?? null) : null),
     log: () => (vehicle === 'boat' ? (pilots.boat.log?.() ?? null) : null),
+    darkness: () => sky.uniforms.night.value,
     sailTo,
     setWeather(next) {
       const first = !forecast;
