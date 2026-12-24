@@ -4,6 +4,7 @@
   import { observeColorScheme } from '../token-colors.svelte.js';
   import type { WorldIsland, WorldLocation, WorldVehicle, WorldWeather } from '../types.js';
   import { cx } from '../utils.js';
+  import { createWorldSound, type WorldSound } from '../world-sound.js';
   import { createWorldStage, type WorldStage } from '../world-stage.js';
   import { readWeather, WEATHERS } from '../world-weather.js';
   import Button from './Button.svelte';
@@ -389,6 +390,7 @@
     const before = vehicle;
     vehicle = next;
     stage?.drive(next);
+    if (next) speaker?.wake();
     if (next && path) go(null);
     else if (next) void tick().then(() => helm?.focus());
     else if (before) void tick().then(() => starters[before]?.focus({ preventScroll: true }));
@@ -414,6 +416,55 @@
     if (target !== document.body && !(target instanceof Node && ref?.contains(target))) return;
     if (driving) drive(null);
     else go(parent);
+  }
+
+  const SOUND = 'loidolt-world-sound';
+  /** Whether the islands can be heard. Remembered, where the browser allows it. */
+  let sound = $state(true);
+  let speaker = $state.raw<WorldSound | null>(null);
+  $effect(() => {
+    const drawn = stage;
+    if (!drawn) return;
+    try {
+      sound = localStorage.getItem(SOUND) !== 'no';
+    } catch {
+      // Then it only lasts for this visit.
+    }
+    const made = createWorldSound(
+      () => drawn.hear(),
+      untrack(() => sound)
+    );
+    speaker = made;
+    return () => {
+      speaker = null;
+      made.destroy();
+    };
+  });
+  // Whoever reads a page gets to do so in silence.
+  $effect(() => speaker?.setQuiet(open));
+  /**
+   * Browsers allow sound once someone has pressed something. The keyboard only starts it at the
+   * helm: it would talk over a screen reader.
+   */
+  const listen = (node: HTMLElement) => {
+    const onpress = (event: MouseEvent) => event.detail > 0 && speaker?.wake();
+    const onup = () => speaker?.wake();
+    node.addEventListener('pointerup', onup, true);
+    node.addEventListener('click', onpress, true);
+    return () => {
+      node.removeEventListener('pointerup', onup, true);
+      node.removeEventListener('click', onpress, true);
+    };
+  };
+  function setSound(next: boolean) {
+    sound = next;
+    speaker?.setOn(next);
+    speaker?.wake();
+    try {
+      localStorage.setItem(SOUND, next ? 'yes' : 'no');
+    } catch {
+      // Then it only lasts for this visit.
+    }
   }
 
   /** What someone tries out instead of the real time and weather. */
@@ -581,6 +632,7 @@
   data-reading={open ? '' : undefined}
   data-asleep={asleep ? '' : undefined}
   {@attach watch}
+  {@attach listen}
   {...rest}
 >
   {#if fallback && status !== 'error'}
@@ -861,6 +913,15 @@
           >
             {@render icon(
               'M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.4 1.3A3.4 3.4 0 0 1 17 15zM8 18l-1 2M12 18l-1 2M16 18l-1 2'
+            )}
+          </IconButton>
+          <IconButton
+            label={sound ? 'Turn sound off' : 'Turn sound on'}
+            size="sm"
+            onclick={() => setSound(!sound)}
+          >
+            {@render icon(
+              `M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z${sound ? 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'M16 9.5l5 5M21 9.5l-5 5'}`
             )}
           </IconButton>
           <IconButton

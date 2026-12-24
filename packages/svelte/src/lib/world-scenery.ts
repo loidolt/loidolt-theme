@@ -1196,6 +1196,7 @@ export const campfire: Theme = {
     kit.glow(group, fire.x, fire.y + 0.5, fire.z, 1.7, 4.6);
     const mouth = new THREE.Object3D();
     mouth.position.set(fire.x, fire.y + 0.7, fire.z);
+    mouth.userData.fire = true;
     group.add(mouth);
     kit.mouths.push(mouth);
     for (let index = 0; index < 6; index += 1) {

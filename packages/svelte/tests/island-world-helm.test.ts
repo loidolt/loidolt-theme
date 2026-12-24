@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IslandWorld from '../src/lib/components/IslandWorld.svelte';
 import type { BoatReading, PlaneReading } from '../src/lib/world-pilot.js';
+import type { Heard } from '../src/lib/world-sound.js';
 import type { WorldStage } from '../src/lib/world-stage.js';
 
 /** jsdom cannot draw the sea, so these tests stand in for it. */
@@ -25,6 +26,7 @@ const { stage, sea } = vi.hoisted(() => ({
     pass: vi.fn(() => 'Sunset'),
     live: vi.fn(),
     setWeather: vi.fn(),
+    hear: vi.fn((): Heard => ({}) as Heard),
     destroy: vi.fn(),
   } satisfies WorldStage,
   sea: {
@@ -160,6 +162,35 @@ describe('getting around IslandWorld', () => {
     expect(stage.setCalm).toHaveBeenLastCalledWith(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Play motion' }));
     expect(stage.setCalm).toHaveBeenLastCalledWith(false);
+  });
+
+  it('can be silenced, and stays silent the next time', async () => {
+    const { unmount } = render(IslandWorld, props);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Turn sound off' }));
+    unmount();
+    render(IslandWorld, props);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Turn sound on' }));
+    expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+  });
+
+  it('makes no sound before someone presses something, or while they only use the keyboard', async () => {
+    const made = vi.fn();
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          made();
+          throw new Error('Enough to know that it was asked for');
+        }
+      }
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(IslandWorld, props);
+    const button = await screen.findByRole('button', { name: 'Zoom in' });
+    await fireEvent.click(button, { detail: 0 });
+    expect(made).not.toHaveBeenCalled();
+    await fireEvent.click(button, { detail: 1 });
+    expect(made).toHaveBeenCalledOnce();
   });
 });
 

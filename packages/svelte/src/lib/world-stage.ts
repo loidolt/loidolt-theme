@@ -53,6 +53,7 @@ import {
 import { createFloat, type Hull } from './world-float.js';
 import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
+import type { Heard } from './world-sound.js';
 import { shoreMapInSteps } from './world-shore.js';
 import { mergeParts } from './world-merge.js';
 import { createPace, guessQuality } from './world-quality.js';
@@ -136,6 +137,8 @@ export interface WorldStage {
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
+  /** What there is to hear from where the view is, for `createWorldSound`. */
+  hear(): Heard;
   /** Moves on to the next time of day, stays there, and says what it is called. */
   pass(): string;
   /** Goes back to the time it really is. */
@@ -1487,6 +1490,7 @@ export async function createWorldStage(
   scene.add(fall.rain, fall.snow);
 
   const smoking = mouths.map((mouth) => mouth.getWorldPosition(new THREE.Vector3()));
+  const fires = smoking.filter((_, index) => mouths[index].userData.fire);
   const smoke = createSmoke(THREE, wind, sky.uniforms.time, scene.fog, smoking);
   if (smoking.length > 0) scene.add(smoke.smoke);
   const mist = createMist(THREE, wind, quality);
@@ -1695,10 +1699,14 @@ export async function createWorldStage(
     }
     const { craft: sailing } = pilots.boat;
     const { craft: flying } = pilots.plane;
+    /** A blow of the water, which is heard from where someone steers. */
+    const struck = (slam: number) =>
+      (sudden.slam = Math.max(sudden.slam, clamp((slam - 0.9) / 1.6, 0, 1)));
     pilots.boat.ride?.(seconds, calm, wind.airAt(sailing.x, sailing.z));
     boat.position.set(sailing.x, (sailing.heave ?? 0) - BOAT.sunk, sailing.z);
     boat.rotation.set(sailing.roll ?? 0, -sailing.heading, sailing.pitch ?? 0, 'YXZ');
     disturb(sea, BOAT, sailing, { slam: sailing.slam ?? 0 }, seconds);
+    if (vehicle === 'boat') struck(sailing.slam ?? 0);
     sea.uniforms.hulls.value[0].set(
       sailing.x,
       sailing.z,
@@ -1724,6 +1732,7 @@ export async function createWorldStage(
       const slam = Math.max(keels.plane.floats.slam, (flying.slam ?? 0) * 2.5);
       // Its propeller turns in the air, so it leaves the water alone.
       disturb(sea, keels.plane.hull, { ...flying, throttle: undefined }, { slam }, seconds);
+      if (vehicle === 'plane') struck(slam);
     }
     sea.uniforms.hulls.value[1].set(
       afloat ? flying.x : 1e6,
@@ -2722,6 +2731,46 @@ export async function createWorldStage(
   }
   const facing = new THREE.Vector3();
 
+  /** What was over in a moment, kept until someone listens. */
+  const sudden = { slam: 0, flash: false };
+  /** How far away a fire is still heard. */
+  const CRACKLES = 26;
+  function hear(): Heard {
+    const { position } = camera;
+    const steered = vehicle && driving() ? vehicle : null;
+    const craft = steered && pilots[steered].craft;
+    const bank = Math.min(
+      leftOf(waters, now.x, now.z),
+      ...harbours.map(({ x, z, radius }) => Math.hypot(now.x - x, now.z - z) - radius)
+    );
+    const fire = { close: 0, side: 0 };
+    for (const each of fires) {
+      const close = 1 - each.distanceTo(position) / CRACKLES;
+      if (close <= fire.close) continue;
+      facing.copy(each).applyMatrix4(camera.matrixWorldInverse).normalize();
+      Object.assign(fire, { close, side: facing.x });
+    }
+    const { rain, snow, snowCover } = weather;
+    const heard: Heard = {
+      ...{ rain, snow, snowCover, fire, ...sudden },
+      height: position.y,
+      wind: wind.now.speed + wind.now.gust,
+      night: sky.now.lamps,
+      month: new Date(moment).getMonth(),
+      shore: clamp(1 - bank / 45, 0, 1),
+      vehicle: steered,
+      speed: craft?.speed ?? 0,
+      power: craft?.throttle ?? 0,
+      aloft: craft?.y ?? 0,
+      strain: steered === 'boat' ? clamp(Math.abs(craft?.roll ?? 0) / 0.4, 0, 1) : 0,
+      hoist: craft?.rig?.hoist ?? 0,
+      flutter: craft?.rig?.flutter ?? 0,
+      stall: steered === 'plane' && Boolean(pilots.plane.reading?.().stall),
+    };
+    Object.assign(sudden, { slam: 0, flash: false });
+    return heard;
+  }
+
   /** Seconds until the lightning is over. */
   let bolt = 3;
   /** Everything that moves by itself, or goes along with the camera. */
@@ -2746,6 +2795,7 @@ export async function createWorldStage(
       fall.step(weather, wind.airAt(camera.position.x, camera.position.z), glimmer, seconds, tall);
       // Slow, soft and rare: flashing light is a danger to some people.
       if (weather.thunder > 0.5) {
+        if (bolt >= 0.9 && bolt - seconds < 0.9) sudden.flash = true;
         bolt -= seconds;
         if (bolt < 0) bolt = 7 + Math.random() * 11;
       } else bolt = 3;
@@ -3151,6 +3201,7 @@ export async function createWorldStage(
       held = false;
       dirty = true;
     },
+    hear,
     recolor,
     destroy() {
       destroyed = true;
