@@ -7,6 +7,7 @@ import { cutSheets, sheetTop } from '../src/lib/world-land.js';
 import { bedOf, headingAt, pathFinder, PACE, ribbon } from '../src/lib/world-paths.js';
 import { findSpots, readLoops } from '../src/lib/world-stage.js';
 import { THEMES, TINTS } from '../src/lib/world-themes.js';
+import { trailsTo } from '../src/lib/world-trails.js';
 
 const home: Pick<WorldPlace, 'kind' | 'items'>[] = [
   { kind: 'cabin', items: [{ id: 'a', label: 'A', href: '#' }] },
@@ -157,5 +158,54 @@ describe('bake', () => {
     red.color.set(0x00ff00);
     recolor();
     expect([color.getX(0), color.getY(0)]).toEqual([0, 1]);
+  });
+});
+
+describe('trails', () => {
+  const dock = { x: 9, z: 0 };
+  const goals = [
+    { x: -6, z: 2 },
+    { x: 5, z: 1 },
+    { x: -5, z: -4 },
+  ];
+
+  it('lead from the dock to the nearest place, and branch off from there', () => {
+    const [first, ...others] = trailsTo(goals, { dock });
+    expect(first.stops).toEqual([dock, goals[1]]);
+    expect(others.map(({ off }) => off)).toEqual([['trail-0'], ['trail-0', 'trail-1']]);
+  });
+
+  it('leave a road where there is one', () => {
+    for (const { stops, off } of trailsTo(goals, { off: ['road'] })) {
+      expect(stops).toHaveLength(1);
+      expect(off).toContain('road');
+    }
+  });
+
+  it('start from what is already there, where that is easiest', () => {
+    const find = pathFinder((x, z) => (Math.hypot(x, z) > 10 ? 0 : 2), 24);
+    const from = Array.from({ length: 13 }, (_, index) => ({ x: index - 6, z: -5 }));
+    const path = find({ from, stops: [{ x: 4, z: 5 }], blocks: [] });
+    expect(Math.abs(path[0].x - 4)).toBeLessThan(1.5);
+    expect(path[0].z).toBeCloseTo(-5, 0);
+  });
+
+  it('wind up a steep hill instead of going straight up', () => {
+    const cone = (x: number, z: number) => Math.max(0.5, 9 - Math.hypot(x, z));
+    const path = pathFinder(
+      cone,
+      24
+    )({
+      stops: [
+        { x: 8, z: 0 },
+        { x: 0, z: 0 },
+      ],
+      blocks: [],
+      steep: 24,
+    });
+    const long = path
+      .slice(1)
+      .reduce((sum, { x, z }, index) => sum + Math.hypot(x - path[index].x, z - path[index].z), 0);
+    expect(long).toBeGreaterThan(8 * 1.25);
   });
 });

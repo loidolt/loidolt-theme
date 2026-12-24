@@ -4,6 +4,7 @@ import type { Cover, LandShape } from './world-land.js';
 import type { Joiner } from './world-join.js';
 import type { Step, Waypoint } from './world-paths.js';
 import type { PlaceKit } from './world-places.js';
+import { paveTrails, trailsTo } from './world-trails.js';
 import { homestead } from './world-homestead.js';
 import { airfield, campfire, cosmos, plywood, resort, toytown, worksite } from './world-scenery.js';
 
@@ -32,12 +33,16 @@ export interface Route {
   stops: Waypoint[];
   /** How much further it goes to spare a climb. */
   steep?: number;
+  /** The routes before it that it branches off, wherever that is easiest. */
+  off?: string[];
 }
 
 /** What is known before the land is shaped. */
 export interface Plan {
   dock: Waypoint;
   site(id: string): Waypoint;
+  /** Where someone who comes to a site stops, before the things on it. */
+  front(id: string): Waypoint;
   /** In front of the doors, from the dock on. */
   doors: Waypoint[];
   /** Points around the island, with its middle on the right. */
@@ -57,6 +62,7 @@ export interface Scene {
   dock: Waypoint;
   site(id: string): Standing;
   places: Standing[];
+  /** Laid by `routes`; there is none for a name that isn't among them. */
   path(id: string): Step[];
   groundAt(x: number, z: number): number;
   /** Open ground for small things, at least `gap` from everything else. */
@@ -103,7 +109,13 @@ export const TINTS: Record<WorldTint, string> = {
 };
 
 export const THEMES: Record<WorldTheme, Theme> = {
-  village: { room: 0, sites: [], pines: 90 },
+  village: {
+    room: 0,
+    sites: [],
+    pines: 90,
+    routes: ({ dock, doors }) => trailsTo(doors, { dock }),
+    furnish: (scene) => paveTrails(scene, scene.kit.paint('trail')),
+  },
   homestead,
   airfield: {
     ...airfield,

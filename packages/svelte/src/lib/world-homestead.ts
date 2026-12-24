@@ -1,10 +1,10 @@
 /** The family's own island: a campsite with their trailer, and a small chapel in the trees. */
 import type { Joiner, Turn } from './world-join.js';
-import type { Waypoint } from './world-paths.js';
 import type { PlaceKit } from './world-places.js';
 import { gable } from './world-roofs.js';
 import { fleet, hearth, standOn } from './world-scenery.js';
 import { TINTS, type Scene, type Standing, type Theme } from './world-themes.js';
+import { paveTrails, trailsTo } from './world-trails.js';
 import { wheels } from './world-toys.js';
 
 /** Where the camp's things stand around its middle; the fire is out in front. */
@@ -352,19 +352,6 @@ function chapel(scene: Scene, spot: Standing) {
   for (const x of [-0.24, 0.24]) seat.box(paint('bark'), [0.05, 0.36, 0.16], x, -0.1, -0.02);
 }
 
-/** The nearest door first, then the nearest from there, so that the walk doesn't cross the hill twice. */
-function inTurn(from: Waypoint, doors: Waypoint[]): Waypoint[] {
-  const left = [...doors];
-  const order: Waypoint[] = [];
-  let here = from;
-  while (left.length) {
-    const far = left.map(({ x, z }) => Math.hypot(x - here.x, z - here.z));
-    [here] = left.splice(far.indexOf(Math.min(...far)), 1);
-    order.push(here);
-  }
-  return order;
-}
-
 export const homestead: Theme = {
   room: 5,
   pines: 86,
@@ -373,20 +360,11 @@ export const homestead: Theme = {
     { id: 'camp', radius: 2.3, where: 'front' },
     { id: 'chapel', radius: 1.5, where: 'high' },
   ],
-  routes: ({ dock, site, doors }) => [
-    {
-      id: 'walk',
-      width: 0.5,
-      steep: 4,
-      stops: [dock, site('camp'), ...inTurn(site('camp'), doors)],
-    },
-    { id: 'quiet', width: 0.4, steep: 3, stops: [site('camp'), site('chapel')] },
-  ],
+  routes: ({ dock, site, doors }) => trailsTo([site('camp'), site('chapel'), ...doors], { dock }),
   furnish(scene) {
-    const { kit, small, site, path, pave, random } = scene;
+    const { kit, small, site, random } = scene;
     const { THREE, paint } = kit;
-    pave(paint('trail'), path('walk'), { width: 0.42, lift: 0.03 });
-    pave(paint('trail'), path('quiet'), { width: 0.32, lift: 0.03 });
+    paveTrails(scene, paint('trail'));
     campsite(scene, site('camp'));
     // Its door is where the path from the camp arrives.
     const spot = site('chapel');
