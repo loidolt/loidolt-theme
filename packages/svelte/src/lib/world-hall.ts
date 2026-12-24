@@ -14,7 +14,7 @@ import {
   spotAt,
   type HallPlan,
 } from './world-hall-plan.js';
-import { buildHall } from './world-hall-room.js';
+import { buildHall, GLASS } from './world-hall-room.js';
 import { prepareModel } from './world-models.js';
 import { ITEM_SIZE, showItem, type PlaceKit, type PlacePaint } from './world-places.js';
 import { guessQuality } from './world-quality.js';
@@ -59,6 +59,8 @@ export interface WorldHall {
   turn(radians: number): void;
   zoom(factor: number): void;
   recolor(): void;
+  /** Shows a sky of this color through the windows. */
+  setOutlook(css: string): void;
   destroy(): void;
 }
 
@@ -643,6 +645,10 @@ export async function createWorldHall(
       aim();
     },
     recolor,
+    setOutlook(css) {
+      kit.lamp(GLASS).color.set(css);
+      dirty = true;
+    },
     destroy() {
       destroyed = true;
       sizes.disconnect();

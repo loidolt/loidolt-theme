@@ -168,6 +168,8 @@ export interface WorldStage {
   cove(): string | null;
   /** How dark it is, from 0 by day to 1 in the dead of night. */
   darkness(): number;
+  /** Color of the sky through a window. */
+  outlook(): string;
   /** Lets the vehicle find its own way to an island and dock there. */
   sailTo(island: string): void;
   setWeather(weather: Weather): void;
@@ -3394,6 +3396,7 @@ export async function createWorldStage(
       return waters.coves.find(within)?.id ?? null;
     },
     darkness: () => sky.uniforms.night.value,
+    outlook: () => `#${sky.now.horizon.clone().lerp(sky.now.zenith, 0.35).getHexString()}`,
     sailTo,
     setWeather(next) {
       const first = !forecast;

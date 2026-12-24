@@ -814,6 +814,7 @@
         item={found.item?.id ?? null}
         calm={paused}
         quiet={open}
+        outlook={() => stage?.outlook()}
         {keys}
         {hrefFor}
         ongo={(next) => go(next)}
@@ -984,6 +985,7 @@
       <!-- A name under the pointer doesn't stop someone from zooming or moving the view. -->
       <div
         class="ldt-world__labels"
+        data-covered={hall ? '' : undefined}
         bind:this={labels}
         role="presentation"
         {onpointerdown}

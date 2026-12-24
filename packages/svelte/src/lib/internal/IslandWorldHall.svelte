@@ -19,6 +19,8 @@
     calm: boolean;
     /** A page is open on top of it. */
     quiet: boolean;
+    /** Color of the sky outside. */
+    outlook: () => string | undefined;
     /** Someone uses the keyboard. */
     keys: boolean;
     hrefFor: (path: string | null) => string;
@@ -38,6 +40,7 @@
     item,
     calm,
     quiet,
+    outlook,
     keys,
     hrefFor,
     ongo,
@@ -86,6 +89,8 @@
         await came;
         if (gone) return next.destroy();
         unobserve = observeColorScheme(() => next.recolor());
+        const sky = outlook();
+        if (sky) next.setOutlook(sky);
         next.visit(item);
         ready = true;
         hall = next;
