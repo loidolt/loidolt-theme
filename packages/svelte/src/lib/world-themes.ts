@@ -8,7 +8,8 @@ import type { PlaceKit } from './world-places.js';
 import { paveTrails, trailsTo } from './world-trails.js';
 import type { Seat } from './world-relief.js';
 import { homestead } from './world-homestead.js';
-import { airfield, campfire, cosmos, plywood, resort, toytown, worksite } from './world-scenery.js';
+import { airfield, cosmos, plywood, resort, toytown, worksite } from './world-scenery.js';
+import { campfire } from './world-songbook.js';
 
 export interface SiteWish {
   id: string;
@@ -69,6 +70,8 @@ export interface Scene {
   /** Laid by `routes`; there is none for a name that isn't among them. */
   path(id: string): Step[];
   groundAt(x: number, z: number): number;
+  /** A point in the drawing of the land. */
+  at(seat: Seat): Waypoint;
   /** Open ground for small things, at least `gap` from everything else. */
   scatter(count: number, gap: number, fits?: (x: number, z: number, y: number) => boolean): any[];
   /** Lays a strip along a path. */
@@ -96,6 +99,8 @@ export interface Theme {
   land?: LandShape;
   /** What everything on it is made of, if it isn't painted like the others. */
   finish?: Finish;
+  /** What its land is made of, if that is something else again. */
+  ground?: Finish;
   /** Cut from sheets instead of grown. */
   sheets?: boolean;
   sites: SiteWish[];
@@ -177,10 +182,11 @@ export const THEMES: Record<WorldTheme, Theme> = {
   campfire: {
     ...campfire,
     covers: {
-      sand: mix('sequential-1', 70, 'sequential-2'),
-      rock: mix('series-7', 30, 'muted'),
-      grass: mix('series-3', 60, 'series-4'),
-      top: mix('series-3', 74, 'sequential-2'),
+      // All of it is paper.
+      sand: '#f1e8d5',
+      rock: '#eadfc6',
+      grass: '#f1e8d5',
+      top: '#f1e8d5',
     },
   },
 };

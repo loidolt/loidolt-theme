@@ -10,6 +10,8 @@ import {
   showItem,
   type PlaceKit,
 } from '../src/lib/world-places.js';
+import { crownOf } from '../src/lib/world-crowns.js';
+import { joiner } from '../src/lib/world-join.js';
 import { clashes } from './same-plane.js';
 
 const paints = new Map<string, THREE.Material>();
@@ -133,6 +135,19 @@ describe.each([...roomy, ...closed])('the outside of a %s', (kind) => {
     warm(0);
     expect(meshes(group)).toBe(parts);
   });
+});
+
+it('keeps the giraffe outside of its stable', () => {
+  const [kit, yard, width] = [createKit(), new THREE.Group(), 3];
+  const outside = joiner(kit, yard);
+  crownOf.stable(kit, { width, lid: joiner(kit, new THREE.Group()), yard: outside } as never);
+  outside.done();
+  for (const { geometry } of yard.children as THREE.Mesh[]) {
+    const points = geometry.attributes.position;
+    for (let index = 0; index < points.count; index += 1) {
+      expect(Math.abs(points.getX(index))).toBeGreaterThan(width / 2 - 0.1);
+    }
+  }
 });
 
 describe('showItem', () => {

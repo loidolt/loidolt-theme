@@ -1,13 +1,36 @@
 import type { PlacePaint } from './world-places.js';
 
 /**
- * What an island is made of, when it isn't painted like the others: printed in plastic, or cut from
- * plywood by a laser. A finish changes the colors of all paints and adds the marks of the machine.
+ * What an island is made of, when it isn't painted like the others: printed in plastic, cut from
+ * plywood by a laser, or drawn in a journal. A finish changes the colors of all paints and adds the
+ * marks of the tool. `page` is the paper that things in `sketch` are drawn on.
  */
-export type Finish = 'print' | 'ply';
+export type Finish = 'print' | 'ply' | 'sketch' | 'page';
 
-/** The paints in each finish: spools of filament, and kinds and shades of wood. */
+/** Washes of ink and watercolor on cream paper. */
+const WASHES: Record<PlacePaint, string> = {
+  paper: '#efe5d1',
+  foam: '#f6f0e2',
+  ink: '#38404f',
+  slate: '#66778a',
+  stone: '#bcb09b',
+  wood: '#c79f6d',
+  bark: '#7d5538',
+  leaf: '#73895c',
+  lime: '#a9ad6c',
+  trail: '#cbaa79',
+  accent: '#3a6892',
+  sun: '#e2a146',
+  red: '#b05f45',
+  sky: '#79a9a8',
+  ice: '#bcd3cf',
+  lake: '#2f5b6b',
+};
+
+/** The paints in each finish: spools of filament, kinds and shades of wood, and watercolors. */
 export const FINISHES: Record<Finish, Record<PlacePaint, string>> = {
+  sketch: WASHES,
+  page: WASHES,
   print: {
     paper: '#e9e2d3',
     foam: '#ece6d8',
@@ -48,6 +71,33 @@ export const FINISHES: Record<Finish, Record<PlacePaint, string>> = {
 
 const AT = '#include <normal_fragment_begin>';
 
+/** Pencil lines on whatever turns away from the light, `apart` from each other. */
+const pencil = (apart: number, strong: number) => `
+  vec3 upright = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+  vec3 lamp = (viewMatrix * vec4(-0.52, 0.64, 0.56, 0.0)).xyz;
+  float flatness = smoothstep(0.9, 0.985, dot(normal, upright));
+  float dark = (1.0 - flatness) * smoothstep(0.95, 0.1, dot(normal, lamp));
+  float shaky = drawNoise(madeAt.xz * 1.7 + madeAt.y) * 0.9;
+  float hatch = dot(madeAt, vec3(0.62, 1.0, 0.38)) / ${apart.toFixed(3)} + shaky;
+  float broken = smoothstep(0.12, 0.45, drawNoise(vec2(floor(hatch) * 7.3, dot(madeAt, vec3(1.0, -0.6, 0.8)) * 1.6)));
+  float line = smoothstep(0.86 - dark * 0.36, 1.0, abs(fract(hatch) - 0.5) * 2.0);
+  float plain = 1.0 - smoothstep(0.35, 0.9, fwidth(hatch));
+  float drawn = dark * ${strong.toFixed(3)} * mix(0.3, line * broken, plain);`;
+const DRAWN = `varying vec3 madeAt;
+  float drawHash(vec2 at) { return fract(sin(dot(at, vec2(41.3, 289.1))) * 4375.85); }
+  float drawNoise(vec2 at) {
+    vec2 cell = floor(at);
+    vec2 part = smoothstep(0.0, 1.0, fract(at));
+    return mix(
+      mix(drawHash(cell), drawHash(cell + vec2(1.0, 0.0)), part.x),
+      mix(drawHash(cell + vec2(0.0, 1.0)), drawHash(cell + vec2(1.0, 1.0)), part.x),
+      part.y
+    );
+  }`;
+/** How high the pages of a journal are stacked; what is higher is drawn on them. */
+const PAGES = 1.3;
+const SEPIA = 'vec3(0.13, 0.078, 0.045)';
+
 const LOOKS: Record<Finish, { vertex: [string, string]; fragment: [string, string] }> = {
   // Thin layers, one on top of the other, and the lines of the last one where it is flat.
   print: {
@@ -65,6 +115,45 @@ const LOOKS: Record<Finish, { vertex: [string, string]; fragment: [string, strin
         float pass = (madeAt.x + madeAt.z) * 0.7071 / 0.055;
         float drawn = (1.0 - smoothstep(0.3, 0.85, fwidth(pass))) * flatness;
         diffuseColor.rgb *= 1.0 - drawn * 0.13 * smoothstep(0.4, 1.0, abs(fract(pass) - 0.5) * 2.0);
+      }`,
+    ],
+  },
+  // Watercolor that dried unevenly, shaded with a pencil.
+  sketch: {
+    vertex: ['varying vec3 madeAt;', 'madeAt = position;'],
+    fragment: [
+      DRAWN,
+      `{
+        ${pencil(0.1, 0.5)}
+        diffuseColor.rgb *= 0.93 + 0.13 * drawNoise(madeAt.xz * 2.6 + madeAt.y * 2.1);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${SEPIA}, drawn);
+      }`,
+    ],
+  },
+  // A ruled page: the edges of all the pages below it at its sides, and hills drawn on it.
+  page: {
+    vertex: ['varying vec3 madeAt;', 'madeAt = position;'],
+    fragment: [
+      DRAWN,
+      `{
+        ${pencil(0.2, 0.85)}
+        float low = smoothstep(${PAGES.toFixed(2)}, ${(PAGES - 0.2).toFixed(2)}, madeAt.y);
+        float leaf = madeAt.y / 0.085;
+        float edge = smoothstep(0.35, 1.0, abs(fract(leaf) - 0.5) * 2.0);
+        edge = mix(edge, 0.35, smoothstep(0.35, 0.9, fwidth(leaf)));
+        drawn = mix(drawn, edge * 0.42 * (1.0 - flatness), low);
+        float row = madeAt.z / 0.62;
+        float ruled = smoothstep(0.055, 0.02, abs(fract(row) - 0.5)) * flatness;
+        ruled *= 1.0 - smoothstep(0.03, 0.12, fwidth(row));
+        float wash = drawNoise(madeAt.xz * 0.21 + 3.7) * 0.7 + drawNoise(madeAt.xz * 0.8) * 0.3;
+        diffuseColor.rgb = mix(
+          diffuseColor.rgb,
+          diffuseColor.rgb * vec3(0.66, 0.8, 0.5),
+          smoothstep(0.42, 0.7, wash) * flatness * 0.8 * step(${(PAGES * 0.6).toFixed(2)}, madeAt.y)
+        );
+        diffuseColor.rgb *= 0.95 + 0.08 * drawNoise(madeAt.xz * 5.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.25, 0.42), ruled * 0.4);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${SEPIA}, drawn);
       }`,
     ],
   },

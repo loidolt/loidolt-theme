@@ -19,6 +19,8 @@ export interface Relief {
   ground(x: number, z: number): number;
   /** How far from the coast the land has its full height: less makes cliffs. */
   slope?: number;
+  /** Layers of land right behind the shore. */
+  rim?: number;
   /** How much a seed may change. */
   loose?: number;
   /** Where buildings may stand. There are more than usual islands need. */
@@ -51,6 +53,26 @@ const cape = (turn: number, at: number, wide: number, out: number) => {
   const off = Math.atan2(Math.sin(turn - at), Math.cos(turn - at)) / wide;
   return out * Math.exp(-off * off);
 };
+
+/** The mountains in the journal: where each stands, how wide it is and how high. */
+export const SUMMITS = [
+  [-0.46, -0.44, 0.27, 4.3],
+  [-0.2, -0.5, 0.2, 3],
+  [-0.7, -0.5, 0.18, 2.3],
+  [0.2, -0.5, 0.2, 2.7],
+  [0.44, -0.45, 0.25, 3.7],
+  [0.7, -0.5, 0.18, 2],
+] as const;
+/** How far out the cover of the journal lies. */
+export const journal = (turn: number) =>
+  (Math.abs(Math.cos(turn) / 0.95) ** 9 + Math.abs(Math.sin(turn) / 0.75) ** 9) ** (-1 / 9);
+/** About how far a point lies from the edge of the cover, wherever that is nearest. */
+export const inJournal = (x: number, z: number) =>
+  (1 - Math.hypot(x, z) / journal(Math.atan2(z, x))) * WITHIN;
+/** How far in its middle is, by that measure. */
+export const WITHIN = 0.8;
+/** How much of the cover shows around the pages, and where they are as high as elsewhere. */
+export const MARGIN = [0.03, 0.12] as const;
 
 export const RELIEFS = {
   /** A crescent of hills around a green that is open to the front. */
@@ -261,32 +283,31 @@ export const RELIEFS = {
       [-0.34, -0.8],
     ],
   },
-  /** Curved steps of grass, as in an old theatre, that look down on the fire and the water. */
+  /** An open journal: two pages that rise from the fold, and mountains that are drawn on them. */
   campfire: {
-    coast: (turn) => 0.96 + cape(turn, 1.5, 0.42, -0.14) + 0.04 * Math.cos(turn * 3),
+    coast: journal,
     ground: (x, z) => {
-      const out = Math.hypot(x, z - 0.24) - 0.05 * x;
-      const back = from(0.6, 0.1, z);
-      return (
-        0.4 +
-        (1.15 * from(0.36, 0.44, out) +
-          1.15 * from(0.62, 0.7, out) +
-          1.15 * from(0.88, 0.96, out)) *
-          back
+      const fold = Math.abs(x);
+      const page = 0.85 + 1.1 * from(0, 0.26, fold) - 0.3 * from(0.35, 0.9, fold);
+      const foot = SUMMITS.map(
+        ([cx, cz, wide, high]) => 0.5 * high * from(wide, wide * 0.2, Math.hypot(x - cx, z - cz))
       );
+      return (page + Math.max(...foot)) * from(0.06, 0.115, inJournal(x, z));
     },
-    slope: 0.18,
-    loose: 0.6,
+    slope: 0.09,
+    rim: 0.3,
+    loose: 0,
     seats: [
-      [0.52, 0.02],
-      [-0.26, -0.3],
-      [-0.6, 0.02],
-      [0.24, -0.34],
-      [0.58, 0.44],
-      [0.04, -0.7],
-      [0.56, -0.46],
-      [-0.54, -0.5],
-      [-0.5, 0.56],
+      // None of them looks into the mountains.
+      [0.34, 0.03],
+      [-0.34, 0.03],
+      [0, 0.56],
+      [0.74, 0.54],
+      [-0.74, 0.54],
+      [0.16, 0.6],
+      [-0.16, 0.6],
+      [0.84, 0],
+      [-0.84, 0],
     ],
   },
 } satisfies Record<string, Relief>;
@@ -315,7 +336,7 @@ export function landOf(
   dockAngle: number
 ): (x: number, z: number) => number {
   const key = hashSeed(seed);
-  const { slope = 0.22, loose = 1 } = relief;
+  const { slope = 0.22, loose = 1, rim = 0.8 } = relief;
   const [dockX, dockZ] = [Math.cos(dockAngle) * 0.92, Math.sin(dockAngle) * 0.92];
   return (x, z) => {
     const [right, front] = [x / frame.unit, z / frame.unit];
@@ -323,7 +344,7 @@ export function landOf(
     const coast =
       relief.coast(turn) +
       (noise(key, Math.cos(turn) * 1.6 + 20, Math.sin(turn) * 1.6 + 20) - 0.5) * 0.14 * loose +
-      (noise(key + 1, right * 5 + 40, front * 5 + 40) - 0.5) * 0.05;
+      (noise(key + 1, right * 5 + 40, front * 5 + 40) - 0.5) * (loose && 0.05);
     // No point of it so far out that it would be cut off.
     const inland = Math.min(1.1, coast) - Math.hypot(right, front);
     if (inland < 0) return 0;
@@ -332,7 +353,7 @@ export function landOf(
     const high = relief.ground(right * frame.side, front) + rough;
     return Math.min(
       LAYERS + 0.4,
-      0.5 + 0.8 * from(0, 0.09, inland) + Math.max(0, high) * from(0, slope, inland) * low
+      0.5 + rim * from(0, 0.09, inland) + Math.max(0, high) * from(0, slope, inland) * low
     );
   };
 }

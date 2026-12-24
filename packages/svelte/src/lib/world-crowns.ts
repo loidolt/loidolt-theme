@@ -259,14 +259,15 @@ export const crownOf: Record<ThemedKind, (kit: PlaceKit, site: Site) => void> = 
     }
   },
 
-  /** A barn with someone tall behind it. */
+  /** A barn with someone tall beside it. */
   stable(kit, { width, lid, yard }) {
     const { paint } = kit;
     const side = width / 2;
     gable(kit, lid, width, 0.95, 'bark', 'sun');
     // A door to the hay, with some of it left outside.
     lid.box(paint('paper'), [0.62, 0.1, 0.06], 0, 0.02, DEPTH + 0.02);
-    smallAnimal(kit, yard.at(-side - 0.2, 0, -1.05, 1.1, 1.75), 'giraffe');
+    // Clear of the wall, also with its head.
+    smallAnimal(kit, yard.at(-side - 0.4, 0, -0.72, -1.62, 1.65), 'giraffe');
     yard.rod(paint('sun'), [0.2, 0.2, 0.4, 12], side + 0.1, 0.2, -0.95, [0, 0, -Math.PI / 2]);
     yard.box(paint('bark'), [0.3, 0.2, 0.62], side + 0.25, 0, -0.2);
     yard.box(paint('sky'), [0.22, 0.03, 0.54], side + 0.25, 0.18, -0.2);
