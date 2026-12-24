@@ -2363,9 +2363,17 @@ export async function createWorldStage(
     aside: [number, number];
     step: number[];
     edge?: 'left' | 'right';
+    stands: Stands;
+    /** For how many seconds it has stood like that, and has been shown or hidden. */
+    since: number;
+    held: number;
     shown: boolean;
   }
+  /** At an edge, at the top because of the haze, or by what it names. */
+  type Stands = 'left' | 'right' | 'ahead' | 'there';
   const placings = new WeakMap<Element, Placed>();
+  /** It waits until the others have made room. */
+  const FADE = { duration: 260, delay: 160, fill: 'backwards', easing: 'ease-out' } as const;
   const columns: Record<'left' | 'right', HTMLElement[]> = { left: [], right: [] };
   function letter(seconds = 0) {
     const glide = calm ? 1 : smooth(9, seconds);
@@ -2403,22 +2411,35 @@ export async function createWorldStage(
         spot.project(camera);
         const [x, y] = [((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height];
         // One that has been at the edge has to be well in view to leave it.
-        const inset = last?.edge ? 28 : 0;
-        const off =
+        const inset = last?.edge || last?.shown === false ? 28 : 0;
+        let off =
           behind ||
           x < inset ||
           x > width - inset ||
           y < margins.top + inset ||
           y > height - margins.bottom - inset;
+        let hazy = away > seen;
+        // Shown at the edge when it is out of view: the focus, and the way to other islands.
+        const kept = focused || element.dataset.keep !== undefined;
+        let stands: Stands = off ? edgeOf(bearing, last?.edge) : hazy ? 'ahead' : 'there';
+        if (last?.shown && stands !== last.stands && !calm && kept) {
+          // In a turn, the reason to stand elsewhere is often gone again in a moment.
+          if (last.since < 0.7 && (last.edge || !behind)) {
+            stands = last.stands;
+            off = last.edge !== undefined;
+            hazy = stands === 'ahead';
+            dirty = true;
+          }
+        }
         return {
           element,
           focused,
           last,
-          // Shown at the edge when it is out of view: the focus, and the way to other islands.
-          pinned: off && (focused || element.dataset.keep !== undefined),
+          stands,
+          pinned: off && kept,
           // One that made room for another goes on doing so when they are about as far away.
           rank: focused ? 0 : away * (last?.step.some(Boolean) ? 1.15 : 1),
-          hazy: away > seen,
+          hazy,
           bearing,
           off,
           x,
@@ -2429,9 +2450,11 @@ export async function createWorldStage(
     // At the edges first. They stand in a column there, which the others keep clear of.
     const spots = new Map<HTMLElement, { left: number; top: number }>();
     const edges = new Map<HTMLElement, 'left' | 'right'>();
-    for (const { element, pinned, bearing, last } of entries) {
-      if (pinned) edges.set(element, edgeOf(bearing, last?.edge));
+    for (const { element, pinned, stands } of entries) {
+      if (pinned && (stands === 'left' || stands === 'right')) edges.set(element, stands);
     }
+    /** Those that change places with another one in their column. */
+    const passing = new Set<HTMLElement>();
     for (const side of ['left', 'right'] as const) {
       const names = entries
         .filter(({ element }) => edges.get(element) === side)
@@ -2440,7 +2463,10 @@ export async function createWorldStage(
           return { name: element, bearing, width: w, height: h };
         });
       const ordered = inOrder(names, columns[side]);
+      const before = columns[side].filter((name) => edges.get(name) === side);
       columns[side] = ordered.map(({ name }) => name);
+      const stayed = columns[side].filter((name) => before.includes(name));
+      stayed.forEach((name, at) => name !== before[at] && passing.add(name));
       const area = { width, top: margins.top, bottom: height - margins.bottom };
       const stacked = stackNames(ordered, side, { ...area, taken: margins.taken });
       for (const { name, width: w, height: h } of ordered) {
@@ -2452,12 +2478,13 @@ export async function createWorldStage(
     }
     // Near ones first: a label that would cover another one steps back until there is room.
     entries.sort((a, b) => a.rank - b.rank);
-    for (const { element, focused, pinned, x, y, hazy, off, last } of entries) {
+    for (const { element, focused, pinned, stands, x, y, hazy, off, last } of entries) {
       const [w, h] = sizeOf(element);
       const edge = 8;
       const bottom = height - margins.bottom;
       let [left, top] = [x - w / 2, y - h];
       let step: number[] | undefined = [0, 0];
+      let fits = (_step: number[], _room?: number) => true;
       const place = spots.get(element);
       if (place) {
         ({ left, top } = place);
@@ -2477,7 +2504,7 @@ export async function createWorldStage(
           left = Math.min(width - w - edge, Math.max(edge, left));
           top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
         }
-        const fits = ([dx, dy]: number[], room = 4) =>
+        fits = ([dx, dy]: number[], room = 4) =>
           left + dx >= edge &&
           left + dx + w <= width - edge &&
           top + dy >= margins.top &&
@@ -2517,21 +2544,35 @@ export async function createWorldStage(
         }
       }
       const side = edges.get(element);
-      const tucked = !focused && ((off && !pinned) || !step);
+      let tucked = !focused && ((off && !pinned) || !step);
+      if (last && !last.shown && !tucked && !focused && !calm && last.held < 0.4) {
+        // Hidden a moment ago. Coming back at once would be a flicker.
+        tucked = dirty = true;
+      }
       const [dx, dy] = step ?? [0, 0];
-      if (!tucked) placed.push([left + dx, top + dy, left + dx + w, top + dy + h]);
-      // Glides there, unless it wasn't in the picture. To and from an edge would be a long way
-      // across the others, so there it fades in instead (see the styles).
+      // Glides there. Where that would be a long way, or across another name, it fades in instead.
       let aside: [number, number] = [dx, dy];
-      if (last?.shown && !tucked && last.edge === side) {
+      let fades = !tucked && last !== undefined;
+      if (last?.shown && !tucked && last.stands === stands) {
         // In view, it goes along with what it names. At the edge, it only goes to its place.
         const from = side ? [last.left - left, last.top - top] : last.aside;
-        aside = [from[0] + (dx - from[0]) * glide, from[1] + (dy - from[1]) * glide];
-        if (Math.hypot(aside[0] - dx, aside[1] - dy) < 0.5) aside = [dx, dy];
-        else dirty = true;
+        const on = [from[0] + (dx - from[0]) * glide, from[1] + (dy - from[1]) * glide];
+        const far = Math.hypot(from[0] - dx, from[1] - dy) > 130;
+        fades = far || passing.has(element) || !fits(on, 0);
+        if (!fades && Math.hypot(on[0] - dx, on[1] - dy) >= 0.5) {
+          aside = [on[0], on[1]];
+          dirty = true;
+        }
       }
+      if (fades && !calm) element.animate({ opacity: [0, 1] }, FADE);
+      if (!tucked) placed.push([left + dx, top + dy, left + dx + w, top + dy + h]);
       [left, top] = [left + aside[0], top + aside[1]];
-      placings.set(element, { left, top, aside, step: [dx, dy], edge: side, shown: !tucked });
+      const same = last?.stands === stands;
+      placings.set(element, {
+        ...{ left, top, aside, step: [dx, dy], edge: side, stands, shown: !tucked },
+        since: same ? last.since + seconds : 0,
+        held: last?.shown === !tucked ? last.held + seconds : 0,
+      });
       element.toggleAttribute('data-tucked', tucked);
       if (hazy && !off) element.dataset.edge = 'ahead';
       else if (side) element.dataset.edge = side;
