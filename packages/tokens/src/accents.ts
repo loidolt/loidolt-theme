@@ -13,71 +13,71 @@ const onDark = '#161814';
 
 /**
  * Someone's own colour, for their part of a site: `data-accent="teal"` on `<html>` or on any
- * element. They go with every built-in preset, light and dark, at WCAG AA.
+ * element. They are natural, weathered tones: lichen, heather, slate and clay. They go with every built-in preset, light and dark, at WCAG AA.
  */
 export const accents = {
   teal: {
     light: {
-      accent: '#0f766e',
-      accentHover: '#0b5f59',
+      accent: '#3d665e',
+      accentHover: '#2f514a',
       onAccent: '#ffffff',
-      textAccent: '#0b625c',
-      focusRing: '#0f766e',
+      textAccent: '#33574f',
+      focusRing: '#3d665e',
     },
     dark: {
-      accent: '#3fb8ac',
-      accentHover: '#66cfc5',
+      accent: '#8ab5aa',
+      accentHover: '#a9cbc2',
       onAccent: onDark,
-      textAccent: '#66cfc5',
-      focusRing: '#66cfc5',
+      textAccent: '#a9cbc2',
+      focusRing: '#a9cbc2',
     },
   },
   purple: {
     light: {
-      accent: '#6d3fc0',
-      accentHover: '#5831a3',
+      accent: '#6b5581',
+      accentHover: '#554367',
       onAccent: '#ffffff',
-      textAccent: '#5f36ad',
-      focusRing: '#6d3fc0',
+      textAccent: '#5b476f',
+      focusRing: '#6b5581',
     },
     dark: {
-      accent: '#ab8df2',
-      accentHover: '#c3adf8',
+      accent: '#b3a0c6',
+      accentHover: '#cabbd9',
       onAccent: onDark,
-      textAccent: '#c3adf8',
-      focusRing: '#c3adf8',
+      textAccent: '#cabbd9',
+      focusRing: '#cabbd9',
     },
   },
   blue: {
     light: {
-      accent: '#1f5fc4',
-      accentHover: '#184ca0',
+      accent: '#41637f',
+      accentHover: '#334f66',
       onAccent: '#ffffff',
-      textAccent: '#1a53ac',
-      focusRing: '#1f5fc4',
+      textAccent: '#37556d',
+      focusRing: '#41637f',
     },
     dark: {
-      accent: '#6aa5f5',
-      accentHover: '#93bfff',
+      accent: '#93b2ca',
+      accentHover: '#b0c8da',
       onAccent: onDark,
-      textAccent: '#93bfff',
-      focusRing: '#93bfff',
+      textAccent: '#b0c8da',
+      focusRing: '#b0c8da',
     },
   },
   pink: {
     light: {
-      accent: '#b8326f',
-      accentHover: '#97255a',
+      accent: '#96505a',
+      accentHover: '#7a3f48',
       onAccent: '#ffffff',
-      textAccent: '#a32a61',
-      focusRing: '#b8326f',
+      textAccent: '#82444d',
+      focusRing: '#96505a',
     },
     dark: {
-      accent: '#ee7fb3',
-      accentHover: '#f7a8cb',
+      accent: '#d9a0a5',
+      accentHover: '#e6bcbf',
       onAccent: onDark,
-      textAccent: '#f7a8cb',
-      focusRing: '#f7a8cb',
+      textAccent: '#e6bcbf',
+      focusRing: '#e6bcbf',
     },
   },
 } as const satisfies Record<string, { light: AccentRoles; dark: AccentRoles }>;
