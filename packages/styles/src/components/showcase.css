@@ -1900,7 +1900,7 @@
   width: max-content;
   max-width: var(--wide);
   min-height: 1.5rem;
-  padding: 0.125rem var(--loidolt-space-2);
+  padding: 0.125rem var(--loidolt-space-2); /* @literal hugs one line of a small label */
   border-radius: var(--loidolt-radius-control);
   background: var(--loidolt-surface);
   color: var(--loidolt-text);
