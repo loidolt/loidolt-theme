@@ -1020,7 +1020,7 @@ export async function createWorldStage(
         land.faces,
         theme.covers ?? COVERS[island.palette ?? 'warm'],
         random,
-        theme.finish
+        theme.ground ?? theme.finish
       );
       heightAt = land.heightAt;
       groundAt = theme.furnish ? surfaceOf(Object.values(land.faces), span * 1.12) : heightAt;
@@ -1140,6 +1140,7 @@ export async function createWorldStage(
         places: standing.slice(0, spots.length).map(toStand),
         path: (id) => paths.get(id)!,
         groundAt,
+        at: (seat) => placed(seat, frame),
         scatter(count, gap, fits = () => true) {
           const open: Array<{ x: number; y: number; z: number }> = [];
           for (let attempt = 0; attempt < count * 30 && open.length < count; attempt += 1) {

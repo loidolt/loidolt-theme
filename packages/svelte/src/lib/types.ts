@@ -328,7 +328,7 @@ export interface WorldPlace {
  * - `worksite`: a tower crane, diggers, a fire engine and a road for them
  * - `plywood`: stacked sheets around a lake, cut by a laser
  * - `toytown`: a road around a small town with toy cars on it
- * - `campfire`: a fire with string lights, tents and a songbook
+ * - `campfire`: a band's open journal, with mountains drawn on it and a scene for each song
  */
 export type WorldTheme =
   | 'village'

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorldPlace } from '../src/lib/types.js';
 import { cutFromSheets, partsOf } from '../src/lib/world-finish.js';
 import { bake, moving, stillParts } from '../src/lib/world-bake.js';
-import { cutSheets, sheetTop } from '../src/lib/world-land.js';
+import { cutSheets, shapeLand, sheetTop } from '../src/lib/world-land.js';
 import { bedOf, headingAt, pathFinder, PACE, ribbon } from '../src/lib/world-paths.js';
 import {
   frameOf,
@@ -301,5 +301,34 @@ describe('trails', () => {
       .slice(1)
       .reduce((sum, { x, z }, index) => sum + Math.hypot(x - path[index].x, z - path[index].z), 0);
     expect(long).toBeGreaterThan(8 * 1.25);
+  });
+});
+
+describe('land with a shelf', () => {
+  it('stays low there, whatever is built next to it, but for the way up from the dock', () => {
+    const flats = [
+      { x: 8, z: 0, level: 3, radius: 3 },
+      { x: -10, z: 0, level: 1, radius: 1 },
+    ];
+    const shape = (shelf?: (right: number) => boolean) =>
+      shapeLand(
+        () => 2,
+        30,
+        0.6,
+        flats,
+        () => 0.5,
+        { rough: 0, shelf }
+      ).heightAt(10, 0);
+    expect(shape()).toBeGreaterThan(1);
+    expect(shape((right) => right > 0.75)).toBeLessThan(0.2);
+    const { heightAt } = shapeLand(
+      () => 2,
+      30,
+      0.6,
+      flats,
+      () => 0.5,
+      { shelf: () => true }
+    );
+    expect(heightAt(-10, 0)).toBeGreaterThan(0.2);
   });
 });
