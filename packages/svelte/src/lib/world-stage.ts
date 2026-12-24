@@ -45,7 +45,7 @@ import {
 import { createFloat, type Hull } from './world-float.js';
 import { createShore, GROUNDS, layLake, leftOf } from './world-lake.js';
 import { createSea } from './world-sea.js';
-import { shoreMap } from './world-shore.js';
+import { shoreMapInSteps } from './world-shore.js';
 import { mergeParts } from './world-merge.js';
 import { createPace, guessQuality } from './world-quality.js';
 import { disturb } from './world-wake.js';
@@ -1322,7 +1322,8 @@ export async function createWorldStage(
 
   await breathe();
   const size = (waters.widest + 16) * 2;
-  const shores = shoreMap(
+  const shores = await shoreMapInSteps(
+    breathe,
     (x, z) =>
       leftOf(waters, x, z) < 0.3 ||
       lands.some((land) => {
@@ -2730,11 +2731,17 @@ export async function createWorldStage(
   let clock = 0;
   // Everything in its place, also for whoever wants nothing to move.
   for (const { step } of lively) step(0);
-  /** The most frames to draw in a second. */
+  /** The most frames to draw in a second while the view stands still. */
   let most = Infinity;
+  /** Whether the view is being moved, or still on its way: that takes every frame to look smooth. */
+  const moving = () =>
+    drag !== null ||
+    Math.hypot(goal.x - now.x, goal.y - now.y, goal.z - now.z) > now.distance * 0.003 ||
+    Math.abs(goal.distance - now.distance) > now.distance * 0.003 ||
+    Math.abs(goal.theta - now.theta) + Math.abs(goal.phi - now.phi) > 0.003;
   function frame(time: number) {
     // Screens are never quite on time, so a frame that comes a little early counts.
-    if (time - last < 1000 / most - 4) return;
+    if (time - last < 1000 / most - 4 && !moving()) return;
     const seconds = Math.min(0.05, (time - last) / 1000);
     // Without motion, frames come only when something changes, which tells nothing about speed.
     // Neither do frames that were left out.
