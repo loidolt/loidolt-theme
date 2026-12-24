@@ -926,9 +926,6 @@
   max-width: calc(100% - 7.5rem);
 }
 /* Under the button. */
-.ldt-world__menu ~ .ldt-world__helm .ldt-world__panel {
-  margin-block-start: calc(2.75rem + var(--loidolt-space-2));
-}
 .ldt-game-menu {
   width: min(26rem, 100vw - 2 * var(--loidolt-space-3));
   max-height: calc(100dvh - 2 * var(--loidolt-space-3));
@@ -1155,11 +1152,11 @@
   display: grid;
   /* Along the edges, and never over what is steered. The conditions are above the hint. */
   grid-template:
-    'panel .' 2rem
-    'panel hint' auto
-    'panel air' 1fr
-    'call call' auto
-    'grips grips' auto / minmax(0, 32rem) minmax(17rem, 1fr);
+    '. . .' 2rem
+    '. hint hint' auto
+    'air air air' 1fr
+    'call panel .' auto
+    'grips grips grips' auto / minmax(0, 1fr) auto minmax(0, 1fr);
   gap: var(--loidolt-space-3);
   pointer-events: none;
 }
@@ -1187,84 +1184,105 @@
   align-items: center;
   gap: var(--loidolt-space-2);
 }
-/* What the plane shows and has, besides what steers it. */
+/*
+ * What it shows and has, besides what steers it. Drawn right on the picture, low in the middle, as
+ * thin lines with a dark glow: that keeps them readable over snow and bright water as well.
+ */
+.ldt-world:has(.ldt-world__helm) {
+  --ldt-shade: color-mix(in srgb, var(--loidolt-info) 20%, black);
+
+  :is(
+    .ldt-world__conditions,
+    .ldt-world__view,
+    .ldt-world__hint,
+    .ldt-world__panel,
+    .ldt-world__grips,
+    .ldt-world__stop,
+    .ldt-game-menu-button
+  ) {
+    background: transparent;
+    /* @literal a glow has its own measures: tight for the contrast, wide for the calm around it */
+    text-shadow:
+      0 0 1px var(--ldt-shade),
+      0 0 2px var(--ldt-shade),
+      0 0 3px var(--ldt-shade),
+      0 0 5px var(--ldt-shade),
+      0 0 12px var(--ldt-shade);
+
+    button {
+      text-shadow: inherit;
+    }
+    .ldt-switch__track {
+      box-shadow: 0 0 0 1px var(--ldt-shade); /* @literal a dark line around the light one */
+    }
+    &:focus-visible,
+    :focus-visible {
+      box-shadow: 0 0 0 5px var(--ldt-shade); /* @literal a dark ring around the light one */
+    }
+    svg:not(.ldt-world__dial) {
+      filter: drop-shadow(0 0 1px var(--ldt-shade)) drop-shadow(0 0 2px var(--ldt-shade));
+    }
+  }
+}
 .ldt-world__panel {
   --loidolt-text-muted: var(--ldt-on-water);
   --loidolt-border-control: var(--ldt-on-water);
 
   grid-area: panel;
-  place-self: start;
+  align-self: end;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--loidolt-space-1) var(--loidolt-space-4);
-  padding: var(--loidolt-space-2) var(--loidolt-space-3);
-}
-.ldt-world__panel dl {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--loidolt-space-1) var(--loidolt-space-4);
-  margin: 0;
-}
-.ldt-world__panel dt {
   font-size: var(--loidolt-font-size-xs);
 }
-.ldt-world__panel dd {
-  min-width: 4.5em;
-  margin: 0;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.ldt-world__panel dd > span {
-  margin-inline-start: 0.2em;
-  font-size: var(--loidolt-font-size-xs);
+.ldt-world__knobs {
+  display: grid;
+  justify-items: start;
 }
 .ldt-world__panel .ldt-switch {
   color: inherit;
+  font-size: var(--loidolt-font-size-xs);
 }
-/* The boat from above, with the wind as an arrow at its edge. */
-.ldt-world__panel dd > .ldt-world__wind {
-  display: inline-block;
-  width: 2.25rem;
-  height: 2.25rem;
-  margin-block: -0.75rem;
-  margin-inline-start: var(--loidolt-space-1);
-  vertical-align: middle;
-  fill: var(--ldt-on-water);
-}
-.ldt-world__wind > :first-child {
-  fill: none;
-  stroke: var(--ldt-on-water);
-  stroke-width: 1.5;
-}
-/* Round instruments in a row, each with its name above and its number below. */
-.ldt-world__panel .ldt-world__instruments {
-  flex-wrap: nowrap;
+/* Round instruments in a row, each with its number below. Their names are read out. */
+.ldt-world__instruments {
+  display: flex;
   gap: var(--loidolt-space-2);
+  margin: 0;
   text-align: center;
 }
 .ldt-world__instruments > div {
-  width: var(--ldt-dial, 4.75rem);
+  width: var(--ldt-dial, 3.25rem);
 }
-.ldt-world__panel .ldt-world__instruments dd {
-  min-width: 0;
-  font-size: var(--loidolt-font-size-sm);
+.ldt-world__instruments dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-.ldt-world__instruments .ldt-world__dial {
+.ldt-world__instruments dd {
+  margin: 0;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ldt-world__instruments dd > [data-unit] {
+  margin-inline-start: 0.2em;
+}
+.ldt-world__dial {
   display: block;
   width: 100%;
   height: auto;
-  margin-block-end: var(--loidolt-space-1);
   overflow: hidden;
   border-radius: var(--loidolt-border-radius-pill);
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.ldt-world__dial > circle {
-  fill: color-mix(in srgb, var(--ldt-water) 72%, black);
+.ldt-world__face {
+  fill: color-mix(in srgb, var(--ldt-shade) 15%, transparent);
   stroke: var(--ldt-on-water);
   stroke-width: 2;
 }
@@ -1290,23 +1308,39 @@
   font-family: var(--loidolt-font-utility);
   font-size: 18px;
   text-anchor: middle;
+  text-shadow: none;
+}
+/* The same drawing once more behind itself, wider and dark. */
+.ldt-world__glow {
+  opacity: 0.85;
+}
+.ldt-world__glow :is(circle, path, text) {
+  fill: none;
+  stroke: var(--ldt-shade);
+  stroke-width: 7;
+}
+.ldt-world__glow :is(.ldt-world__wings, .ldt-world__range) {
+  stroke-width: 11;
+  opacity: 1;
+}
+.ldt-world__glow :is(.ldt-world__ground, .ldt-world__tube) {
+  display: none;
 }
 /* In a tube of its own, below the horizon: it stays in the middle of a clean turn. */
 .ldt-world__tube {
-  stroke: color-mix(in srgb, var(--ldt-water) 72%, black);
+  stroke: color-mix(in srgb, var(--ldt-shade) 60%, transparent);
   stroke-width: 15;
 }
 .ldt-world__tube-marks {
   stroke: var(--ldt-on-water);
   stroke-width: 2;
 }
-.ldt-world__dial > .ldt-world__ball {
+.ldt-world__ball {
   fill: var(--ldt-on-water);
-  stroke: none;
 }
-/* Earth below, and the panel's own color for the sky. */
+/* Earth below, and what is behind the glass for the sky. */
 .ldt-world__ground {
-  fill: var(--loidolt-color-warning);
+  fill: color-mix(in srgb, var(--loidolt-color-warning) 75%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   /* From one reading to the next. */
@@ -1321,9 +1355,31 @@
   }
 }
 .ldt-world__warning {
+  order: -1;
   flex-basis: 100%;
   margin: 0;
+  font-size: var(--loidolt-font-size-md);
   text-align: center;
+}
+/* Still there for whoever listens. */
+.ldt-world__warning:empty {
+  position: absolute;
+}
+/* Whoever asks for more contrast gets the panels back. */
+@media (prefers-contrast: more) {
+  .ldt-world:has(.ldt-world__helm)
+    :is(
+      .ldt-world__conditions,
+      .ldt-world__view,
+      .ldt-world__hint,
+      .ldt-world__panel,
+      .ldt-world__stop,
+      .ldt-world__stick,
+      .ldt-world__lever,
+      .ldt-game-menu-button
+    ) {
+    background: var(--ldt-water);
+  }
 }
 .ldt-world__grips,
 .ldt-world__touch {
@@ -1334,9 +1390,13 @@
   width: 8rem;
   height: 8rem;
   flex: none;
-  border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  border: var(--loidolt-border-width) solid var(--ldt-on-water);
   border-radius: var(--loidolt-border-radius-pill);
-  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+  background: color-mix(in srgb, var(--ldt-shade) 15%, transparent);
+  /* @literal a dark line around the light one */
+  box-shadow:
+    0 0 0 1px var(--ldt-shade),
+    inset 0 0 0 1px var(--ldt-shade);
   touch-action: none;
 }
 [data-vehicle='boat'] > .ldt-world__stick {
@@ -1345,14 +1405,17 @@
 .ldt-world__stick > span {
   position: absolute;
   inset: calc(50% - 1.5rem);
+  border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
   border-radius: var(--loidolt-border-radius-pill);
-  background: var(--ldt-on-water);
+  background: color-mix(in srgb, var(--ldt-on-water) 25%, transparent);
   translate: calc(var(--x) * 2.4rem) calc(var(--y) * 2.4rem);
 }
 .ldt-world__lever {
+  --ldt-knob: 1.5rem;
+
   position: relative;
   border-radius: var(--loidolt-border-radius-pill);
-  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
+  background: color-mix(in srgb, var(--ldt-shade) 15%, transparent);
 }
 /* A thumb that comes down on the edge has to move it too, so the space around it is its own. */
 .ldt-world__lever > input {
@@ -1364,20 +1427,51 @@
   height: 8rem;
   writing-mode: vertical-lr;
   direction: rtl;
-  accent-color: var(--ldt-on-water);
+  appearance: none;
+  background: transparent;
   touch-action: none;
+}
+/* A thin line with a ring on it. Each browser has its own name for the two. */
+.ldt-world__lever > input::-webkit-slider-runnable-track {
+  width: 2px; /* @literal a line, as on the dials */
+  margin-block: auto;
+  background: var(--ldt-on-water);
+  box-shadow: 0 0 0 1px var(--ldt-shade); /* @literal a dark line around the light one */
+}
+.ldt-world__lever > input::-moz-range-track {
+  width: 2px; /* @literal a line, as on the dials */
+  background: var(--ldt-on-water);
+  box-shadow: 0 0 0 1px var(--ldt-shade); /* @literal a dark line around the light one */
+}
+.ldt-world__lever > input::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--ldt-knob);
+  height: var(--ldt-knob);
+  margin-block-start: calc(var(--ldt-knob) / -2 + 1px);
+  border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--ldt-shade);
+}
+.ldt-world__lever > input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--ldt-knob);
+  height: var(--ldt-knob);
+  border: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
+  border-radius: var(--loidolt-border-radius-pill);
+  background: var(--ldt-shade);
 }
 /* On the lever, beside where it has to be. */
 .ldt-world__mark {
   position: absolute;
   inset-block-end: calc(
-    var(--loidolt-space-2) + 0.5rem + (100% - 2 * var(--loidolt-space-2) - 1rem) * var(--at)
+    var(--loidolt-space-2) + var(--ldt-knob) / 2 +
+      (100% - 2 * var(--loidolt-space-2) - var(--ldt-knob)) * var(--at)
   );
   inset-inline-start: 100%;
   padding: 0 var(--loidolt-space-2);
   border-inline-start: var(--loidolt-stroke-indicator) solid var(--ldt-on-water);
   color: var(--ldt-on-water);
-  background: color-mix(in srgb, var(--ldt-water) 60%, transparent);
   font-family: var(--loidolt-font-utility);
   font-size: var(--loidolt-font-size-sm);
   line-height: 1.2;
@@ -1390,6 +1484,10 @@
     display: flex;
     justify-content: space-between;
     align-items: end;
+  }
+  /* The lever beside it says the same. */
+  .ldt-world__instruments > [data-dial='Power'] {
+    display: none;
   }
 }
 @media (pointer: coarse) {
@@ -1448,31 +1546,30 @@
     max-width: none;
     margin-inline-start: calc(2.75rem + var(--loidolt-space-2));
   }
-  .ldt-world__menu ~ .ldt-world__helm .ldt-world__panel {
-    margin-block-start: 0;
-  }
   /* Up here the thumbs don't cover it. */
   .ldt-world .ldt-world__helm {
-    grid-template: 'panel' auto 'hint' auto 'call' auto 'air' 1fr 'grips' auto / minmax(0, 1fr);
+    grid-template:
+      'panel panel' auto 'hint call' auto 'air air' 1fr 'grips grips' auto / minmax(0, 1fr)
+      auto;
     gap: var(--loidolt-space-2);
   }
   .ldt-world__panel {
     justify-self: stretch;
+    gap: var(--loidolt-space-1) var(--loidolt-space-2);
     margin-inline-end: calc(-2.75rem - var(--loidolt-space-2));
   }
-  .ldt-world__panel dl {
-    gap: var(--loidolt-space-1) var(--loidolt-space-2);
+  .ldt-world__warning {
+    order: 1;
   }
-  .ldt-world__panel dd {
-    min-width: 3.4em;
-  }
-  .ldt-world__panel .ldt-world__instruments {
-    --ldt-dial: min(3.75rem, (100cqw - 4rem) / 6);
+  .ldt-world__instruments {
+    --ldt-dial: min(3rem, (100cqw - 2rem) / 5);
 
     gap: var(--loidolt-space-1);
   }
-  .ldt-world__panel .ldt-world__instruments dd {
-    font-size: var(--loidolt-font-size-xs);
+  .ldt-world__knobs {
+    display: flex;
+    align-items: center;
+    gap: var(--loidolt-space-3);
   }
   /* Too long to stand below it. */
   .ldt-world__instruments [data-unit='ft/min'] {
@@ -1482,10 +1579,8 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .ldt-world__hint,
-  .ldt-world__call {
-    justify-self: center;
-    justify-content: center;
+  .ldt-world__hint {
+    place-self: center start;
   }
   @media (pointer: coarse) {
     .ldt-world__panel ~ .ldt-world__call {
@@ -1541,43 +1636,37 @@
   }
   .ldt-world .ldt-world__helm {
     grid-template:
-      'panel .' 2.75rem
-      'panel hint' auto
-      'panel call' auto
+      '. .' 2.75rem
+      '. hint' auto
+      '. call' auto
       'air air' 1fr
-      'grips grips' auto / minmax(0, auto) minmax(17rem, 1fr);
+      'panel panel' auto
+      'grips grips' 0 / minmax(0, 1fr) minmax(17rem, auto);
     gap: var(--loidolt-space-2);
   }
   .ldt-world:has(.ldt-world__helm) .ldt-world__conditions {
     justify-self: end;
     max-width: 16rem;
   }
+  /* Between the thumbs. */
   .ldt-world__panel {
-    gap: var(--loidolt-space-1) var(--loidolt-space-3);
+    justify-self: start;
+    margin-inline-start: 7.5rem;
   }
-  .ldt-world__panel .ldt-world__instruments {
-    --ldt-dial: 2.875rem;
+  .ldt-world__grips:not(:has(> * > .ldt-world__mark)) ~ .ldt-world__panel {
+    margin-inline-start: 5rem;
+  }
+  .ldt-world__instruments {
+    --ldt-dial: 2.75rem;
 
     gap: var(--loidolt-space-1);
   }
-  .ldt-world__panel .ldt-world__instruments dd {
-    font-size: var(--loidolt-font-size-xs);
-  }
-  /* The faces say which is which, and all of it is still read out. */
-  .ldt-world__instruments dt,
   .ldt-world__instruments [data-unit='ft/min'] {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-  .ldt-world__panel dl {
-    flex-wrap: nowrap;
-    gap: var(--loidolt-space-2);
-  }
-  .ldt-world__panel dd {
-    min-width: 3.4em;
   }
   .ldt-world__call {
     --loidolt-pad-control-x: var(--loidolt-space-2);
@@ -1608,14 +1697,6 @@
       overflow: hidden;
       clip-path: inset(50%);
     }
-  }
-}
-@container ldt-world (max-width: 30rem) and (max-height: 38rem) {
-  .ldt-world__panel dl {
-    flex-wrap: nowrap;
-  }
-  .ldt-world__panel dd {
-    min-width: 0;
   }
 }
 @container ldt-world ((max-width: 44rem) and (max-height: 38rem)) or (max-height: 19rem) {

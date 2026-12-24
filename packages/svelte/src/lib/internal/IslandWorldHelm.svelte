@@ -3,8 +3,10 @@
   import type { WorldVehicle } from '../types.js';
   import type { BoatReading, PlaneReading } from '../world-pilot.js';
   import type { WorldStage } from '../world-stage.js';
+  import { follow } from '../world-view.js';
   import Button from '../components/Button.svelte';
   import Switch from '../components/Switch.svelte';
+  import Dial, { hand, swept, ticks } from './Dial.svelte';
   import Instruments from './Instruments.svelte';
 
   /** What someone steers with: the keys, or a stick and a lever under their thumbs. */
@@ -20,12 +22,19 @@
 
   const uid = $props.id();
   let helm = $state<HTMLElement | null>(null);
+  /** The hints are long. They fold to one line once someone has steered for a while. */
+  let folded = $state(false);
+  let folding: ReturnType<typeof setTimeout> | undefined;
+  const FOLDS = 15_000;
+  $effect(() => () => clearTimeout(folding));
   const verb = $derived(vehicle === 'plane' ? 'Land' : 'Dock');
 
   const REAL = 'loidolt-world-real';
   const MOTOR = 'loidolt-world-motor';
   /** What the boat's and the wind's speeds are in knots. A knot is 0.514 metres a second. */
   const KNOTS = { boat: 0.81, wind: 1.944 };
+  /** Where the boat's speed dial ends, in knots. */
+  const FASTEST = 12;
   /** Where the power lever makes the plane take off, and where it lets it land. */
   const [FLIES, LANDS] = [0.7, 0.28];
   const FLAPS = ['Up', 'Half', 'Full'];
@@ -35,6 +44,7 @@
   /** Whether the boat goes by its engine instead of its sails. Remembered in the same way. */
   let motor = $state(recall(MOTOR));
   let log = $state.raw<BoatReading | null>(null);
+  const wind = $derived.by(follow(() => ((log?.wind?.angle ?? 0) * 180) / Math.PI));
   /** Said to screen readers, because the key for it changes something elsewhere. */
   let switched = $state('');
   /** Where someone holds the power lever of the plane. Otherwise it is where the plane has it. */
@@ -105,6 +115,8 @@
   const past = (value: number, rest: number) =>
     Math.abs(value) < rest ? 0 : (value - Math.sign(value) * rest) / (1 - rest);
   function steer() {
+    const steers = stick.x || stick.y || lever || put || Object.values(held).some(Boolean);
+    if (steers) folding ??= setTimeout(() => (folded = true), FOLDS);
     const on = (name: string) => Number(held[name] ?? false);
     const turn = on('right') - on('left') || past(stick.x, 0.12);
     const push = on('ahead') - on('back');
@@ -179,6 +191,7 @@
       held[way] = true;
       steer();
     } else if (event.key === 'Escape') onstop();
+    else if (event.key === '?') folded = !folded;
     else if (vehicle === 'boat' && event.code === 'KeyM') {
       if (!event.repeat) setMotor(!motor);
     } else if (real && event.code === 'KeyF') {
@@ -244,23 +257,6 @@
     };
 </script>
 
-{#snippet dial(name: string, value: number | string, unit: string, from?: number)}
-  <div>
-    <dt>{name}</dt>
-    <dd>
-      {value}<span>{unit}</span>
-      {#if from !== undefined}
-        <!-- The boat from above, bow up, and the wind blowing over it. -->
-        <svg class="ldt-world__wind" viewBox="-15 -15 30 30" aria-hidden="true">
-          <path d="M0-7C5-2 5 4 3 7H-3C-5 4-5-2 0-7Z" />
-          <path d="M0-8L-4-14H4Z" style:rotate={`${from.toFixed(2)}rad`} />
-        </svg>
-        <span class="ldt-sr-only">{bearing(from)}</span>
-      {/if}
-    </dd>
-  </div>
-{/snippet}
-
 <div class="ldt-world__helm">
   <!-- An `application`, because the arrow keys steer instead of moving the reader. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -274,9 +270,20 @@
     {onkeydown}
     {onkeyup}
     {onblur}
+    onclick={() => (folded = !folded)}
     bind:this={helm}
   >
-    <p id={`${uid}-keys`}>
+    {#if folded}
+      <p aria-hidden="true">
+        <span class="ldt-world__keys"
+          >{vehicle === 'plane'
+            ? 'W and S power, arrows steer'
+            : `A and D steer, W and S ${motor ? 'engine' : 'sails'}`}, ? for more</span
+        >
+        <span class="ldt-world__touch">How to {vehicle === 'plane' ? 'fly' : 'sail'}</span>
+      </p>
+    {/if}
+    <p id={`${uid}-keys`} class={{ 'ldt-sr-only': folded }}>
       <span class="ldt-world__keys"
         >{#if real}
           W and S are the throttle, A and D extra rudder, F and Shift+F the flaps. The arrow keys
@@ -367,14 +374,33 @@
   {#if vehicle === 'boat'}
     <div class="ldt-world__panel" data-covers="panel">
       {#if log}
-        <dl>
-          {@render dial('Speed', Math.abs(Math.round(log.speed * KNOTS.boat)), 'knots')}
+        {@const knots = Math.abs(Math.round(log.speed * KNOTS.boat))}
+        <dl class="ldt-world__instruments">
+          <Dial name="Speed" value={String(knots)} unit="knots">
+            <path class="ldt-world__ticks" d={ticks(7)} />
+            {@render hand(swept(Math.abs(log.speed * KNOTS.boat) / FASTEST))}
+          </Dial>
           {#if log.wind}
-            {@render dial('Wind', Math.round(log.wind.speed * KNOTS.wind), 'knots', log.wind.angle)}
+            {@const blowing = Math.round(log.wind.speed * KNOTS.wind)}
+            <Dial
+              name="Wind"
+              value={`${blowing} knots`}
+              spoken={`${blowing} knots, ${bearing(log.wind.angle)}`}
+            >
+              <!-- The boat from above, bow up, and the wind blowing over it. -->
+              <path class="ldt-world__wings" d="M0-20C12-7 13 9 8 19H-8C-13 9-12-7 0-20Z" />
+              <path
+                class="ldt-world__hand"
+                d="M0-24L-10-45H10Z"
+                style:rotate={`${wind.toFixed(1)}deg`}
+              />
+            </Dial>
           {/if}
         </dl>
       {/if}
-      <Switch bind:checked={motor} onCheckedChange={setMotor}>Motor</Switch>
+      <div class="ldt-world__knobs">
+        <Switch bind:checked={motor} onCheckedChange={setMotor}>Motor</Switch>
+      </div>
       <p class="ldt-world__warning" role="status">
         {#if log?.caught}Head to wind: turn away.{/if}
       </p>
@@ -385,12 +411,14 @@
       {#if reading}
         <Instruments {reading} {power} marks={{ flies: FLIES, lands: LANDS }} full={real} />
       {/if}
-      {#if real}
-        <Button size="sm" variant="ghost" onclick={() => setFlaps((flaps + 1) % FLAPS.length)}
-          >Flaps: {FLAPS[flaps]}</Button
-        >
-      {/if}
-      <Switch bind:checked={wanted} onCheckedChange={change}>Real controls</Switch>
+      <div class="ldt-world__knobs">
+        {#if real}
+          <Button size="sm" variant="ghost" onclick={() => setFlaps((flaps + 1) % FLAPS.length)}
+            >Flaps: {FLAPS[flaps]}</Button
+          >
+        {/if}
+        <Switch bind:checked={wanted} onCheckedChange={change}>Real controls</Switch>
+      </div>
       <p class="ldt-world__warning" role="status">
         {#if reading?.mishap}
           That was a hard landing. You are back at a dock.

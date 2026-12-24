@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { PlaneReading } from '../world-pilot.js';
+  import { follow } from '../world-view.js';
+  import Dial, { arc, hand, swept, ticks } from './Dial.svelte';
 
   /** A few round instruments of the plane, each with its number below. */
   interface Props {
@@ -14,17 +16,9 @@
 
   let { reading, power, marks, full }: Props = $props();
 
-  /** Hands go from the lower left round to the lower right, like on a car's speedometer. */
-  const SWEEP = 270;
   const [SLOWEST, FASTEST] = [64, 160];
   const TOP_SPEED = 200;
-  const swept = (part: number) => (Math.min(1, Math.max(0, part)) - 0.5) * SWEEP;
 
-  /** The short way round to an angle, so that no hand goes back through a whole turn at north. */
-  function follow(angle: () => number) {
-    let at = 0;
-    return () => (at += ((((angle() - at + 180) % 360) + 360) % 360) - 180);
-  }
   const card = $derived.by(follow(() => -reading.heading));
   const bank = $derived.by(follow(() => -reading.roll));
 
@@ -42,39 +36,7 @@
       Math.abs(nose) < 2 ? 'nose level' : `nose ${Math.abs(nose)}° ${nose > 0 ? 'up' : 'down'}`,
     ].join(', ')
   );
-
-  const point = (degrees: number, radius: number) => {
-    const angle = (degrees * Math.PI) / 180;
-    return `${(Math.sin(angle) * radius).toFixed(2)} ${(-Math.cos(angle) * radius).toFixed(2)}`;
-  };
-  const arc = (from: number, to: number) =>
-    `M${point(from, 40)}A40 40 0 ${to - from > 180 ? 1 : 0} 1 ${point(to, 40)}`;
-  const ticks = (count: number, sweep = SWEEP) =>
-    Array.from({ length: count }, (_, at) => {
-      const angle = (at / (sweep === 360 ? count : count - 1) - 0.5) * sweep;
-      return `M${point(angle, 46)}L${point(angle, 38)}`;
-    }).join('');
 </script>
-
-{#snippet face(name: string, drawing: import('svelte').Snippet, value: string, unit: string)}
-  <div>
-    <dt>{name}</dt>
-    <dd>
-      <svg class="ldt-world__dial" viewBox="-50 -50 100 100" aria-hidden="true">
-        <circle class="ldt-world__face" r="48" />
-        {@render drawing()}
-      </svg>
-      {value}<span data-unit={unit}>{unit}</span>
-    </dd>
-  </div>
-{/snippet}
-{#snippet hand(angle: number, long = true)}
-  <path
-    class="ldt-world__hand"
-    d={long ? 'M0-40L3 8H-3Z' : 'M0-24L5 6H-5Z'}
-    style:rotate={`${angle.toFixed(1)}deg`}
-  />
-{/snippet}
 
 {#snippet airspeed()}
   <!-- The thick part is where it flies well. -->
@@ -131,24 +93,16 @@
 {/snippet}
 
 <dl class="ldt-world__instruments">
-  {@render face('Airspeed', airspeed, String(speed), 'mph')}
-  <div>
-    <dt>Horizon</dt>
-    <dd>
-      <svg class="ldt-world__dial" viewBox="-50 -50 100 100" aria-hidden="true">
-        <circle class="ldt-world__face" r="48" />
-        {@render horizon()}
-      </svg>
-      <span aria-hidden="true"
-        >{Math.abs(leaning) < 3
-          ? 'Level'
-          : `${Math.abs(leaning)}° ${leaning > 0 ? 'right' : 'left'}`}</span
-      >
-      <span class="ldt-sr-only">{attitude}</span>
-    </dd>
-  </div>
-  {@render face('Altitude', height, String(altitude), 'ft')}
-  {@render face('Heading', compass, heading, '°')}
-  {#if full}{@render face('Climb', rise, String(climb), 'ft/min')}{/if}
-  {@render face('Power', engine, String(Math.round(power * 100)), '%')}
+  <Dial name="Airspeed" value={String(speed)} unit="mph">{@render airspeed()}</Dial>
+  <Dial
+    name="Horizon"
+    value={Math.abs(leaning) < 3
+      ? 'level'
+      : `${Math.abs(leaning)}° ${leaning > 0 ? 'right' : 'left'}`}
+    spoken={attitude}>{@render horizon()}</Dial
+  >
+  <Dial name="Altitude" value={String(altitude)} unit="ft">{@render height()}</Dial>
+  <Dial name="Heading" value={`${heading}°`}>{@render compass()}</Dial>
+  {#if full}<Dial name="Climb" value={String(climb)} unit="ft/min">{@render rise()}</Dial>{/if}
+  <Dial name="Power" value={`${Math.round(power * 100)}%`}>{@render engine()}</Dial>
 </dl>

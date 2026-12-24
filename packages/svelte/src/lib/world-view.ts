@@ -142,7 +142,7 @@ export function inOrder<T>(names: EdgeName<T>[], before: T[]): EdgeName<T>[] {
       const [upper, lower] = [list[at - 1], list[at]];
       const fresh = !before.includes(upper.name) || !before.includes(lower.name);
       const ahead = Math.abs(upper.bearing) - Math.abs(lower.bearing);
-      if (ahead > (fresh ? 0 : 0.12)) [list[at - 1], list[at]] = [lower, upper];
+      if (ahead > (fresh ? 0 : 0.2)) [list[at - 1], list[at]] = [lower, upper];
     }
   }
   return list;
@@ -190,4 +190,13 @@ export function stackNames<T>(
     if (left.length === 0) break;
   }
   return spots;
+}
+
+/**
+ * An angle in degrees by the short way round from where it was, so that no hand on a dial goes back
+ * through a whole turn at north.
+ */
+export function follow(angle: () => number) {
+  let at = 0;
+  return () => (at += ((((angle() - at + 180) % 360) + 360) % 360) - 180);
 }

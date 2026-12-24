@@ -226,7 +226,7 @@ describe('the helm of IslandWorld', () => {
     stage.log.mockReturnValue({ speed: 0, motor: false, hoist: 1, wind, caught: true });
     await takeHelm();
     expect(await screen.findByText('Head to wind: turn away.')).toBeVisible();
-    expect(screen.getByText('from the left')).toBeInTheDocument();
+    expect(screen.getByText('10 knots, from the left')).toBeInTheDocument();
     stage.log.mockReturnValue(null);
   });
 

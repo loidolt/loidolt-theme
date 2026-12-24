@@ -2499,14 +2499,18 @@ export async function createWorldStage(
           left = Math.min(width - w - edge, Math.max(edge, left));
           top = margins.top + edge;
           for (const box of margins.taken) {
-            const beside = left > box[2] || left + w < box[0];
+            // Once below it, it comes back up only well beside it.
+            const clear = last?.stands === 'ahead' && last.top > margins.top + edge + 4 ? 24 : 0;
+            const beside = left > box[2] + clear || left + w < box[0] - clear;
             if (!beside && top < box[3] && top + h > box[1]) top = box[3] + edge;
           }
         } else if (!off) {
           left = Math.min(width - w - edge, Math.max(edge, left));
           top = Math.min(bottom - h - edge, Math.max(margins.top + edge, top));
         }
-        fits = ([dx, dy]: number[], room = 4) =>
+        // One that was hidden comes back only where there is plenty of room.
+        const spare = last && !last.shown && !focused ? 12 : 4;
+        fits = ([dx, dy]: number[], room = spare) =>
           left + dx >= edge &&
           left + dx + w <= width - edge &&
           top + dy >= margins.top &&
@@ -2547,7 +2551,7 @@ export async function createWorldStage(
       }
       const side = edges.get(element);
       let tucked = !focused && ((off && !pinned) || !step);
-      if (last && !last.shown && !tucked && !focused && !calm && last.held < 0.4) {
+      if (last && !last.shown && !tucked && !focused && !calm && last.held < 1.05) {
         // Hidden a moment ago. Coming back at once would be a flicker.
         tucked = dirty = true;
       }
@@ -2556,8 +2560,13 @@ export async function createWorldStage(
       let aside: [number, number] = [dx, dy];
       let fades = !tucked && last !== undefined;
       if (last?.shown && !tucked && last.stands === stands) {
-        // In view, it goes along with what it names. At the edge, it only goes to its place.
-        const from = side ? [last.left - left, last.top - top] : last.aside;
+        // In view, it goes along with what it names. At the edge, it only goes to its place. At the
+        // top it does both: its height is its own.
+        const from = side
+          ? [last.left - left, last.top - top]
+          : stands === 'ahead'
+            ? [last.aside[0], last.top - top]
+            : last.aside;
         const on = [from[0] + (dx - from[0]) * glide, from[1] + (dy - from[1]) * glide];
         const far = Math.hypot(from[0] - dx, from[1] - dy) > 130;
         fades = far || passing.has(element) || !fits(on, 0);
