@@ -6,7 +6,7 @@ import {
   type Controls,
   type Vector,
 } from './world-flight.js';
-import { inwardOf, leftOf, type Waters } from './world-lake.js';
+import { airOf, roomwardOf, inwardOf, leftOf, type Waters } from './world-lake.js';
 import {
   angleTo,
   clamp,
@@ -157,37 +157,64 @@ export function createPlanePilot(
   }
   /**
    * The edge of the airspace, where the plane brings itself round. Once begun, a turn goes on to the
-   * same side until the plane points back at the open water.
+   * same side until the plane points back at the open water. Gives the side, 0 to fly straight on,
+   * or null to leave the turns to whoever flies.
    */
-  function homeward(real: boolean) {
-    const left = leftOf(sea, craft.x, craft.z);
-    const home = angleTo(inwardOf(sea, craft.x, craft.z), craft.heading);
+  function homeward(real: boolean): number | null {
+    // A turn takes this much, in a bank of 45 degrees or as tight as easy mode makes it.
+    const banked = flight.airspeed ** 2 / 9.81 / METRES;
+    const room = real ? banked : Math.max(20, banked * 0.55);
     const wet = flight.afloat > 0;
     if (wet && flight.airspeed < 11) {
       // Taxiing it turns on the spot, so whoever steers has the water almost up to the beach.
-      if (left > SHALLOWS || Math.abs(home) < 1.3) return (homing = 0);
-      return (homing ||= Math.sign(home) || 1);
+      const home = angleTo(inwardOf(sea, craft.x, craft.z), craft.heading);
+      if (leftOf(sea, craft.x, craft.z) > SHALLOWS || Math.abs(home) < 1.3) homing = 0;
+      else homing ||= Math.sign(home) || 1;
+      return homing || null;
     }
-    if (homing) {
-      if (Math.abs(home) < 0.6) homing = 0;
-      return homing;
+    const leftAt = wet && sea.shore ? leftOf : airOf;
+    const left = leftAt(sea, craft.x, craft.z);
+    if (!sea.shore) {
+      const home = angleTo(inwardOf(sea, craft.x, craft.z), craft.heading);
+      if (homing ? Math.abs(home) < 0.6 : left > -AIRSPACE || Math.abs(home) < 0.6) homing = 0;
+      else homing ||= Math.sign(home) || 1;
+      return homing || null;
     }
-    // Beyond the shore every way but back is wrong. Before it, only what leads there.
-    const over = left < (sea.shore ? -BEYOND : -AIRSPACE);
-    const outward = Math.abs(home) - Math.PI / 2;
-    if (over ? Math.abs(home) < 0.6 : outward <= 0 || !sea.shore) return 0;
-    // A turn takes this much, in a bank of 45 degrees or as tight as easy mode makes it. It ends
-    // along the shore, so the straighter it flies at it, the sooner it has to begin.
-    const banked = flight.airspeed ** 2 / 9.81 / METRES;
-    const room = real ? banked : Math.max(20, banked * 0.55);
     // Close to the water it has to climb before it can bank, and on it, to slow down or take off.
     const low = 1 - clamp((flight.at.y / METRES - 0.4) / 3, 0, 1);
-    const needs =
-      room * (1 - Math.cos(outward)) +
-      craft.speed * (0.9 + low * 0.9) * Math.sin(outward) +
-      (wet ? 14 : real ? 9 : 13);
-    if (!over && left > needs) return 0;
-    return (homing = Math.sign(home) || 1);
+    const straight = craft.speed * ((real ? 0.8 : 0.8) + low * 0.9);
+    // Nowhere near the end of it, which is where it nearly always is.
+    if (!homing && left > straight + room * 2 + 12) return null;
+    const home = angleTo(roomwardOf(sea, craft.x, craft.z, !wet), craft.heading);
+    /** With a turn held it would only circle out here, further and further from the water. */
+    const back = left < 0 ? 0 : null;
+    if (Math.abs(home) < 0.6) homing = 0;
+    if (homing || Math.abs(home) < 0.6) return homing || back;
+    if (left < -BEYOND) return (homing = Math.sign(home) || 1);
+    const airAt = (out: number, aside: number) => {
+      const [alongX, alongZ] = [Math.cos(craft.heading), Math.sin(craft.heading)];
+      return leftAt(
+        sea,
+        craft.x + alongX * out - alongZ * aside,
+        craft.z + alongZ * out + alongX * aside
+      );
+    };
+    if (airAt(straight + room, 0) > left - 1) return back;
+    /** The least room that a turn leaves which begins now, until it leads back. */
+    const leaves = (side: number) => {
+      let least = Math.min(airAt(straight / 2, 0), airAt(straight, 0));
+      const whole = side * home > 0 ? Math.abs(home) : Math.PI * 2 - Math.abs(home);
+      for (let turned = 0.4; turned < whole; turned += 0.4) {
+        const [out, aside] = [Math.sin(turned) * room, (1 - Math.cos(turned)) * room];
+        least = Math.min(least, airAt(straight + out, aside * side));
+      }
+      return least;
+    };
+    const near = Math.sign(home) || 1;
+    const [one, other] = [leaves(near), leaves(-near)];
+    // Whoever still has room for a turn to either side goes on.
+    if (Math.max(one, other) > (wet ? 10 : real ? 5 : 7)) return back;
+    return (homing = one > other - 6 ? near : -near);
   }
 
   /**
@@ -362,6 +389,8 @@ export function createPlanePilot(
       hold = Math.max(height, LEVEL);
     }
     if (easy === 'landing' && wet && flight.airspeed < 22) easy = 'resting';
+    // Skimming over the water at the shore it stops, instead of trying to get up in time.
+    if (homing && wet) easy = 'resting';
 
     // Land ahead comes first, whatever is asked for.
     let least = -Infinity;
@@ -596,9 +625,9 @@ export function createPlanePilot(
     const round = homeward(real);
     // It needs some height to bank, so it isn't held down for that long either.
     const push = real ? helm.push : Math.max(0, helm.push);
-    const steered = round ? { ...helm, turn: round, push, rudder: undefined } : helm;
+    const steered = round !== null ? { ...helm, turn: round, push, rudder: undefined } : helm;
     if (!real) assist(seconds, steered);
-    else if (round && flight.afloat === 0) {
+    else if (round !== null && flight.afloat === 0) {
       const [trimmed, before] = [trim, controls.throttle];
       hands(seconds, helm);
       trim = trimmed;
